@@ -1,0 +1,460 @@
+// DriftPhysics: NFSU2-style driving physics for GTA V Legacy (build 3725), ScriptHookVDotNet v3.
+// Design and order of work: driving-physics-plan.md at the workspace root.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Windows.Forms;
+using GTA;
+using GTA.UI;
+
+namespace DriftPhysics
+{
+    enum DriveMode { Grip, Drift, Adaptive, Vanilla }
+
+    public class DriftPhysicsScript : Script
+    {
+        const string Title = "~b~DriftPhysicsV~w~";
+
+        readonly string iniPath;
+        readonly string dataDir;
+        readonly VehicleState state = new VehicleState();
+        readonly Telemetry telemetry;
+        readonly HandlingEditor editor = new HandlingEditor();
+        readonly SlidePower slidePower = new SlidePower();
+        readonly YawAssist yawAssist = new YawAssist();
+        readonly SteeringAssist steeringAssist = new SteeringAssist();
+        readonly DriftAssist driftAssist = new DriftAssist();
+        readonly StabilityAssist stabilityAssist = new StabilityAssist();
+        readonly DriftSet driftSet = new DriftSet();
+        readonly AdaptiveMode adaptiveMode = new AdaptiveMode();
+        DriveMode mode = DriveMode.Adaptive;
+        int modeVehicle;
+        float driftBlend;
+        readonly HandlingLayer layer = new HandlingLayer();
+        readonly AirControl airControl = new AirControl();
+        DriftMenu menu;
+        bool loaded, applyPending;
+        Config config;
+
+        public DriftPhysicsScript()
+        {
+            iniPath = Path.Combine(BaseDirectory, "DriftPhysicsV.ini");
+            dataDir = Path.Combine(BaseDirectory, "DriftPhysics");
+            telemetry = new Telemetry(Path.Combine(dataDir, "logs"));
+            LoadSettings();
+            telemetry.Overlay = config.OverlayAtStart;
+            menu = BuildMenu();
+
+            Tick += OnTick;
+            KeyUp += OnKeyUp;
+            Aborted += OnAborted;
+        }
+
+        void OnAborted(object sender, EventArgs e)
+        {
+            // Runs on a script reload too: undo in-game handling edits, since the next instance can't.
+            NitroLink.ClearPresence();
+            telemetry.Dispose();
+            steeringAssist.Restore();
+            driftAssist.Restore();
+            stabilityAssist.Restore();
+            driftSet.Restore();
+            editor.Apply(null, null, "reset");
+            layer.RestoreAll();
+        }
+
+        void LoadSettings()
+        {
+            // The handling layer applies on the next tick, from the handlings as loaded.
+            steeringAssist.Restore();
+            driftAssist.Restore();
+            stabilityAssist.Restore();
+            driftSet.Restore();
+            applyPending = true;
+            config = Config.Load(iniPath);
+            HandlingInfo.LoadNames(config, dataDir);
+            slidePower.Load(config.Ini);
+            yawAssist.Load(config.Ini);
+            steeringAssist.Load(config.Ini);
+            driftAssist.Load(config.Ini, !loaded);
+            airControl.Load(config.Ini);
+            stabilityAssist.Load(config.Ini);
+            adaptiveMode.Load(config.Ini);
+            driftSet.Load(config.Ini);
+            loaded = true;
+        }
+
+        void OnTick(object sender, EventArgs e)
+        {
+            if (applyPending)
+            {
+                applyPending = false;
+                ApplyHandling();
+            }
+            bool hasCar = state.Update(Game.Player.Character.CurrentVehicle, config.MinSlipSpeed);
+            if (hasCar && state.Vehicle.Driver == Game.Player.Character && layer.EnsureApplied(state.Vehicle))
+            {
+                // An add-on handling got rules on first sight; fields read at spawn need a new car.
+                Notify(VehicleRespawn.Respawn(state.Vehicle) != null ? "handling " + state.HandlingName + " changed; car respawned." : "~r~respawn failed");
+                return;
+            }
+            state.Diagnosis = hasCar ? layer.Diagnose(state.Vehicle) : null;
+            state.Policy = hasCar ? layer.PolicyOf(state.Handling.MemoryAddress) : HandlingPolicy.None;
+            if (hasCar && state.Vehicle.Handle != modeVehicle)
+            {
+                // Each car starts in its own default mode.
+                modeVehicle = state.Vehicle.Handle;
+                mode = DefaultMode(state.HandlingName);
+                adaptiveMode.Reset();
+                driftBlend = mode == DriveMode.Drift ? 1f : 0f;
+            }
+            // Vanilla mode: the modules see no car, so they restore the handling and act on nothing; telemetry still
+            // measures. Without DriftPhysics' presence, RealisticNitro applies its own torque.
+            bool vanilla = mode == DriveMode.Vanilla;
+            bool physics = hasCar && !vanilla;
+            if (!vanilla)
+            {
+                NitroLink.PostPresence();
+            }
+            UpdateBlend(hasCar);
+            state.DriftBlend = driftBlend;
+            state.DriftMode = driftBlend >= 0.5f;
+            driftAssist.Blend = driftBlend;
+            airControl.Update(state, physics);
+            slidePower.Kick = mode == DriveMode.Adaptive ? adaptiveMode.KickTorque : 0f;
+            slidePower.UpdatePlayer(state, physics);
+            if (!vanilla)
+            {
+                slidePower.UpdateNpcs(state.Vehicle);
+            }
+            yawAssist.Update(state, physics);
+            steeringAssist.EdgeLatchAngle = physics ? stabilityAssist.EdgeLatchAngle(state.HandlingName) : 0f;
+            steeringAssist.Update(state, physics);
+            driftAssist.Update(state, physics);
+            stabilityAssist.Update(state, physics, driftBlend, driftAssist.Player.Active ? driftAssist.Player.GripFactor : 0f,
+                mode == DriveMode.Adaptive && adaptiveMode.Armed);
+            driftSet.Update(state, physics, driftBlend);
+            state.ApplySpin();
+            telemetry.ModeName = ModeName();
+            telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
+            telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, config, hasCar);
+            CheckMenuPad();
+            menu.Process();
+        }
+
+        bool menuPadHeld;
+
+        /// <summary>Opens or closes the menu when the MenuPad buttons are all held, once per press.</summary>
+        void CheckMenuPad()
+        {
+            if (config.MenuPad.Length == 0)
+            {
+                return;
+            }
+            bool held = true;
+            foreach (GTA.Input.ControlAction action in config.MenuPad)
+            {
+                held &= GTA.Input.Controls.IsDisabledControlPressed(GTA.Input.ControlType.PlayerControl, action);
+            }
+            if (held && !menuPadHeld && Game.LastInputMethod == InputMethod.GamePad)
+            {
+                menu.Visible = !menu.Visible;
+            }
+            menuPadHeld = held;
+        }
+
+        void OnKeyUp(object sender, KeyEventArgs e)
+        {
+            Keys key = e.KeyData;
+            if (key == Keys.None)
+            {
+                return;
+            }
+            if (key == config.MenuKey)
+            {
+                menu.Visible = !menu.Visible;
+            }
+            else if (key == config.ReloadKey)
+            {
+                Reload();
+            }
+            else if (key == config.OverlayKey)
+            {
+                NextOverlay();
+            }
+            else if (key == config.SlidePowerKey)
+            {
+                SetSlidePower(!slidePower.On);
+            }
+            else if (key == config.YawAssistKey)
+            {
+                SetYawAssist(!yawAssist.On);
+            }
+            else if (key == config.AirControlKey)
+            {
+                SetAirControl(!airControl.On);
+            }
+            else if (key == config.ModeKey)
+            {
+                SetMode(NextMode());
+            }
+            else if (key == config.SteeringAssistKey)
+            {
+                SetSteeringAssist(!steeringAssist.On);
+            }
+            else if (config.Debug && key == config.LogKey)
+            {
+                ToggleLog();
+            }
+            else if (config.Debug && key == config.MarkKey)
+            {
+                Mark();
+            }
+            else if (config.Debug && key == config.DumpKey)
+            {
+                Dump();
+            }
+            else if (config.Debug && key == config.EditKey)
+            {
+                Edit();
+            }
+        }
+
+        DriftMenu BuildMenu()
+        {
+            var m = new DriftMenu("NFSU2-style driving");
+            m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
+            m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
+            m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
+            m.AddAction(() => "Mode: " + ModeName(),
+                "Grip: stability assist and grip balance. Drift: drift assist, drift set, and less downforce when sideways. Adaptive: grip until a drift entry, then drift until the slide ends or the throttle is lifted. Vanilla: the game's physics, with every assist off.",
+                () => SetMode(NextMode()), false);
+            m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
+            m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
+            m.AddAction(() => "Overlay: " + telemetry.Overlay, "Off, Minimal: mode, speed, drift angle, and inputs, or Full: every measurement.", NextOverlay, false);
+            if (config.Debug)
+            {
+                m.AddAction(() => telemetry.IsLogging ? "Stop log" : "Start log", "Records the player's car to a CSV file each frame.", ToggleLog, false);
+                m.AddAction(() => "Mark maneuver", "Starts the next maneuver in the log, with a label.", Mark, true);
+                m.AddAction(() => "Dump handling", "Writes the current car's handling memory to a file.", Dump, false);
+                m.AddAction(() => "Edit handling", "Changes handling fields of the current car.", Edit, true);
+                m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
+            }
+            m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
+            return m;
+        }
+
+        void SetSlidePower(bool on)
+        {
+            slidePower.On = on;
+            Notify("slide power " + OnOff(on));
+        }
+
+        void SetYawAssist(bool on)
+        {
+            yawAssist.On = on;
+            Notify("yaw assist " + OnOff(on));
+        }
+
+        void SetSteeringAssist(bool on)
+        {
+            steeringAssist.On = on;
+            Notify("steering assist " + OnOff(on));
+        }
+
+        void SetMode(DriveMode next)
+        {
+            mode = next;
+            adaptiveMode.Reset();
+            Notify((next == DriveMode.Drift ? "~o~drift" : next == DriveMode.Adaptive ? "~g~adaptive"
+                : next == DriveMode.Vanilla ? "~c~vanilla" : "~b~grip") + "~w~ mode");
+        }
+
+        void NextOverlay()
+        {
+            telemetry.Overlay = telemetry.Overlay == OverlayMode.Off ? OverlayMode.Minimal
+                : telemetry.Overlay == OverlayMode.Minimal ? OverlayMode.Full : OverlayMode.Off;
+        }
+
+        DriveMode NextMode() => mode == DriveMode.Grip ? DriveMode.Drift : mode == DriveMode.Drift ? DriveMode.Adaptive
+            : mode == DriveMode.Adaptive ? DriveMode.Vanilla : DriveMode.Grip;
+
+        string ModeName() => mode == DriveMode.Drift ? "Drift" : mode == DriveMode.Adaptive ? "Adaptive"
+            : mode == DriveMode.Vanilla ? "Vanilla" : "Grip";
+
+        /// <summary>Moves the drift blend toward the mode's target: in over BlendIn seconds, out over BlendOut seconds.</summary>
+        void UpdateBlend(bool hasCar)
+        {
+            if (mode == DriveMode.Adaptive)
+            {
+                adaptiveMode.Update(state, hasCar);
+            }
+            AdaptiveModeSettings s = adaptiveMode.For(hasCar ? state.HandlingName : "");
+            float target = mode == DriveMode.Drift || (mode == DriveMode.Adaptive && adaptiveMode.Drifting) ? 1f
+                : mode == DriveMode.Adaptive && adaptiveMode.Armed ? s.ArmBlend : 0f;
+            float blendOut = mode == DriveMode.Adaptive && adaptiveMode.LiftedOut ? s.LiftBlendOut : s.BlendOut;
+            float dt = Game.LastFrameTime;
+            driftBlend = target > driftBlend
+                ? Math.Min(target, driftBlend + dt / Math.Max(0.01f, s.BlendIn))
+                : Math.Max(target, driftBlend - dt / Math.Max(0.01f, blendOut));
+        }
+
+        /// <summary>The Mode key of the car's [Handling.NAME] section, else Default of [Mode].</summary>
+        DriveMode DefaultMode(string handlingName)
+        {
+            string global = config.Ini.GetValue("Mode", "Default", "Adaptive");
+            string text = config.Ini.GetValue("Handling." + handlingName, "Mode", global);
+            switch (text.Trim().ToLowerInvariant())
+            {
+                case "drift": return DriveMode.Drift;
+                case "grip": return DriveMode.Grip;
+                case "vanilla": return DriveMode.Vanilla;
+                default: return DriveMode.Adaptive;
+            }
+        }
+
+        void SetEdge(bool on)
+        {
+            stabilityAssist.EdgeOn = on;
+            Notify("edge of grip " + OnOff(on));
+        }
+
+        void SetAirControl(bool on)
+        {
+            airControl.On = on;
+            Notify("air control limit " + OnOff(on));
+        }
+
+        static string OnOff(bool on) => on ? "~g~on" : "~r~off";
+
+        void Reload()
+        {
+            bool debug = config.Debug;
+            LoadSettings();
+            if (config.Debug != debug)
+            {
+                if (!config.Debug && telemetry.IsLogging)
+                {
+                    ToggleLog();
+                }
+                // The debug switch adds or removes menu items.
+                bool visible = menu.Visible;
+                menu.Visible = false;
+                menu = BuildMenu();
+                menu.Visible = visible;
+            }
+            Notify("settings reloaded.");
+        }
+
+        void ToggleLog()
+        {
+            if (telemetry.IsLogging)
+            {
+                Notify("log saved to ~y~" + Relative(telemetry.StopLog()));
+            }
+            else
+            {
+                telemetry.StartLog();
+                Notify("logging." + (config.MarkKey != Keys.None ? " Mark: " + Config.KeyName(config.MarkKey) : ""));
+            }
+        }
+
+        void Mark()
+        {
+            if (!telemetry.IsLogging)
+            {
+                Notify("start the log first.");
+                return;
+            }
+            // The game keeps running while the text box is open. Prefilled with the last label; Esc cancels.
+            string label = Game.GetUserInput(WindowTitle.EnterMessage60, telemetry.CurrentLabel, 60);
+            if (label != null)
+            {
+                telemetry.Mark(label);
+                Notify("mark " + telemetry.CurrentMark + " " + telemetry.CurrentLabel);
+            }
+        }
+
+        void Survey()
+        {
+            string path = HandlingSurvey.Write(Path.Combine(dataDir, "dumps"), out int count);
+            Notify(count + " vehicles surveyed to ~y~" + Relative(path));
+        }
+
+        void Dump()
+        {
+            if (RequireCar())
+            {
+                string path = HandlingDump.Write(state, Path.Combine(dataDir, "dumps"), out string lockCopies);
+                Notify("handling dumped to ~y~" + Relative(path) + "~w~~n~steering lock at " + lockCopies);
+            }
+        }
+
+        void Edit()
+        {
+            if (!RequireCar())
+            {
+                return;
+            }
+            string input = Game.GetUserInput(WindowTitle.EnterMessage60, editor.Last, 60);
+            var messages = new List<string>();
+            foreach (string statement in (input ?? "").Split(';'))
+            {
+                string message = statement.Trim().Equals("respawn", StringComparison.OrdinalIgnoreCase)
+                    ? (VehicleRespawn.Respawn(state.Vehicle) != null ? "respawned" : "~r~respawn failed")
+                    : editor.Apply(state.Vehicle, state.Handling, statement);
+                if (message != null)
+                {
+                    messages.Add(message);
+                }
+            }
+            if (input != null && input.Trim().Length > 0)
+            {
+                editor.Last = input.Trim();
+            }
+            if (messages.Count > 0)
+            {
+                Notify(state.HandlingName + ": " + string.Join("~n~", messages));
+            }
+        }
+
+        /// <summary>Applies the handling policies; respawns the player's car when its handling changed.</summary>
+        void ApplyHandling()
+        {
+            HashSet<IntPtr> changed = layer.Apply(config);
+            foreach (string message in layer.Messages)
+            {
+                Notify("~r~" + message);
+            }
+            Ped player = Game.Player.Character;
+            Vehicle car = player.CurrentVehicle;
+            if (car != null && car.Exists() && car.Driver == player && car.HandlingData.IsValid
+                && changed.Contains(car.HandlingData.MemoryAddress))
+            {
+                string name = HandlingInfo.Name(car, car.HandlingData);
+                Notify(VehicleRespawn.Respawn(car) != null ? "handling " + name + " changed; car respawned." : "~r~respawn failed");
+            }
+        }
+
+        bool RequireCar()
+        {
+            if (state.Handling != null)
+            {
+                return true;
+            }
+            Notify("get in a car first.");
+            return false;
+        }
+
+        string Relative(string path)
+        {
+            return path.StartsWith(BaseDirectory) ? "scripts" + path.Substring(BaseDirectory.Length) : path;
+        }
+
+        static void Notify(string message)
+        {
+            Notification.PostTicker(Title + " " + message, false);
+        }
+    }
+}

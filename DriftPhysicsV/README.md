@@ -1,0 +1,96 @@
+# DriftPhysicsV
+
+DriftPhysicsV overhauls the driving physics of GTA V Legacy and adds NFS-style drifting. Vehicle handling is based on NFSU2, adapted for modern GTA.
+
+## Installation
+
+Requires ScriptHookVDotNet 3.7.0 nightly (3.7.0.206) or later; 3.6.0 doesn't work. Tested with GTA V Legacy build 3725.
+
+**Not compatible:** Drive V, InversePower, other mods that change handling. Uninstall them first.
+
+To install DriftPhysicsV, download the latest [Release](https://github.com/KawaiiFiveO/GTAV-Mods/releases/latest) and copy to the game's `scripts/` folder:
+
+```
+DriftPhysicsV.dll
+DriftPhysicsV.ini
+LemonUI.SHVDN3.dll
+```
+
+To build and install from source, run in this folder:
+
+```
+dotnet build -c Release -t:Deploy
+```
+
+An existing `scripts/DriftPhysicsV.ini` is kept. To load a new build while the game runs, enter `Reload()` in the ScriptHookVDotNet console (**F4**).
+
+For nitro, install [RealisticNitro](../RealisticNitro/), a port of Eddlm's Realistic Nitro (included in the release).
+
+### Surface grip
+
+Optional `materials.dat`: road surfaces, painted lines, potholes, and rumble strips get equal tire grip. Rain lowers it by 5%. Off-road surfaces keep the game's values. This allows for more consistent drifting.
+
+**Warning:** The install overwrites the game's `materials.dat` and other mods' changes to it. Back up the file first.
+
+To install, in OpenIV, replace `common/data/materials/materials.dat` in `mods/update/update.rpf` with `materials/materials.dat`.
+
+## Configuration
+
+Settings are described in [DriftPhysicsV.ini](DriftPhysicsV.ini). **F7** opens the menu.
+
+## Modes
+
+| Mode | Behavior |
+|---|---|
+| Grip | Stability assist, grip balance, and edge of grip |
+| Drift | Drift assist and drift set, and less downforce while sideways |
+| Adaptive | Grip settings until a drift starts, by handbrake, braking, feint, throttle, or a large slide, then drift settings; default |
+| Vanilla | Game's physics with every assist off |
+
+## Assists
+
+| Assist | Mode | Effect |
+|---|---|---|
+| Slide power | Both | Extra engine torque while sliding, similar to InversePower |
+| Yaw assist | Both | Rotation damping and alignment toward the front wheels, as NFSU2 |
+| Steering assist | Both | Countersteer lock, as NFSU2; front tire slip limit in grip driving |
+| Stability assist | Grip | Rear grip rises after hitting another car, as NFSU2 |
+| Grip balance | Grip | Front grip rises at the cornering limit |
+| Edge of grip | Grip | Rear steps out at the cornering limit; slides held under 14° |
+| Drift assist | Drift | Rear grip and yaw damping of NFSU2's drift events |
+| Drift set | Drift | RWD cars send 15% of drive to the front, FWD cars to the rear |
+| Air control limit | Both | Limits rotating the car in the air |
+
+Grip, steering lock, and drive bias changes apply to every car with the player's handling (including AI traffic).
+
+## Handling layer
+
+Edits handling in memory after the game loads, by policy:
+
+| Policy | Effect |
+|---|---|
+| Rules | Steering, grip curve, inertia, and brake fields adjusted, per class and drivetrain; default for vanilla road cars, SUVs, and emergency vehicles |
+| Profile | Values from the car's INI section; example provided for vsoreny's RX-7 FD |
+| None | Unchanged; default for add-on cars and Rockstar's drift tunes |
+
+The full overlay shows the class used for the current car, and for add-ons, invalid values and values unusual for vanilla cars.
+
+## Debug tools
+
+With Debug `Enabled = true`, the menu also holds:
+
+- **Start log:** writes the player's car to a CSV file in `scripts/DriftPhysics/logs/`, one row per frame
+- **Dump handling:** writes the current car's handling memory to `scripts/DriftPhysics/dumps/`, for `tools/handling_dump.py`
+- **Survey vanilla handling:** writes every vanilla vehicle's class, size, and handling values to a CSV file in the same folder
+- **Edit handling:** changes the current car's handling until `reset`
+
+Handling editor input, statements separated by `;`:
+
+| Input | Change |
+|---|---|
+| `DriveBiasFront=0.3` | ScriptHookVDotNet `HandlingData` property, in memory units |
+| `0x48=0.15`, `0x48:i=5`, `0x128:x=440010` | Float, integer, or hex at a `CHandlingData` offset |
+| `v0x8A0=0.785` | Float at a vehicle offset |
+| `wSteeringLimitMultiplier=1.25`, `w0x1C0=0.785` | Property or float of each steered wheel |
+| `reset` | Restores every changed field |
+| `respawn` | Replaces the car with a new one of the same model, mods, and colors |

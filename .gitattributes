@@ -1,0 +1,2 @@
+# The game reads materials.dat with CRLF line endings; store it byte for byte.
+DriftPhysicsV/materials/materials.dat -text

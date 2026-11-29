@@ -1,0 +1,67 @@
+# Builds every mod on each push and pull request. A tag like v1.0.0 also packages the release zip and publishes a
+# GitHub release with it.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+env:
+  SHVDN_VERSION: v3.7.0-nightly.206
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # The mods compile against the ScriptHookVDotNet3.dll the game loads; the nightly release holds it.
+      - name: Download ScriptHookVDotNet
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\shvdn.zip"
+          Invoke-WebRequest "https://github.com/scripthookvdotnet/scripthookvdotnet-nightly/releases/download/$env:SHVDN_VERSION/ScriptHookVDotNet-$env:SHVDN_VERSION.zip" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP\shvdn"
+          "GAME_DIR=$env:RUNNER_TEMP\shvdn" >> $env:GITHUB_ENV
+
+      - name: Set version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          else { $v = '1.0.0-dev.' + $env:GITHUB_SHA.Substring(0, 7) }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Build DriftPhysicsV
+        run: dotnet build DriftPhysicsV -c Release -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
+
+      - name: Build RealisticNitro
+        run: dotnet build RealisticNitro -c Release -p:GameDir="${{ env.GAME_DIR }}"
+
+      - name: Set up MSBuild
+        if: hashFiles('GTAVSpeedo/Speedo.sln') != ''
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build GTAVSpeedo
+        if: hashFiles('GTAVSpeedo/Speedo.sln') != ''
+        run: msbuild GTAVSpeedo/Speedo.sln -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+
+      - name: Package
+        run: python release/package.py ${{ env.VERSION }} dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriftPhysicsV-${{ env.VERSION }}
+          path: dist/*.zip
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip

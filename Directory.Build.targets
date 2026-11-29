@@ -1,0 +1,9 @@
+<Project>
+  <!-- Fail early with a readable message instead of a wall of "type or namespace not found" errors. -->
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences;Deploy">
+    <Error Condition="'$(GameDir)' == ''"
+           Text="GameDir is not set. Copy GameDir.props.example to GameDir.props in $(MSBuildThisFileDirectory) and set your GTA V install path, or pass -p:GameDir=&quot;...&quot;." />
+    <Error Condition="'$(GameDir)' != '' And !Exists('$(GameDir)\ScriptHookVDotNet3.dll')"
+           Text="ScriptHookVDotNet3.dll not found in GameDir ($(GameDir)). Check the path in GameDir.props and that ScriptHookVDotNet is installed." />
+  </Target>
+</Project>

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>DriftPhysicsV</AssemblyName>
+    <RootNamespace>DriftPhysics</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>1.0.0</Version>
+    <!-- GameDir comes from ..\GameDir.props via ..\Directory.Build.props. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile against the SHVDN v3 API that the game actually loads. Not copied to output. -->
+    <Reference Include="ScriptHookVDotNet3">
+      <HintPath>$(GameDir)\ScriptHookVDotNet3.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- LemonUI draws the in-game menu; LemonUI.SHVDN3.dll is deployed next to DriftPhysicsV.dll. -->
+    <PackageReference Include="LemonUI.SHVDN3" Version="2.2.0" />
+    <!-- LemonUI's ScriptHookVDotNet3 package dependency is left out: the game's own ScriptHookVDotNet3.dll is used. -->
+    <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" ExcludeAssets="all" />
+  </ItemGroup>
+
+  <!-- dotnet build -t:Deploy : copies the DLL into scripts\. The INI is only copied if none exists, so your settings are kept. -->
+  <Target Name="Deploy" DependsOnTargets="Build">
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(GameDir)\scripts" />
+    <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(GameDir)\scripts" Condition="!Exists('$(GameDir)\scripts\DriftPhysicsV.ini')" />
+    <Message Importance="high" Text="Deployed to $(GameDir)\scripts" />
+  </Target>
+
+</Project>

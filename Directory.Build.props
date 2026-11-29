@@ -1,0 +1,6 @@
+<Project>
+  <!-- Imported automatically by every project under this folder.
+       Per-machine settings (the game install path) live in GameDir.props, which is not committed.
+       Create it from GameDir.props.example. -->
+  <Import Project="$(MSBuildThisFileDirectory)GameDir.props" Condition="Exists('$(MSBuildThisFileDirectory)GameDir.props')" />
+</Project>

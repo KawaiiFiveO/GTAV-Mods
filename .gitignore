@@ -1,0 +1,13 @@
+# Per-machine game path (see GameDir.props.example)
+GameDir.props
+
+# Build output
+bin/
+obj/
+dist/
+
+# refs
+CLAUDE.md
+references/
+RealisticNitro/original/
+previews/

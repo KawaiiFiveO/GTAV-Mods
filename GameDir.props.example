@@ -1,0 +1,6 @@
+<Project>
+  <!-- Copy this file to GameDir.props and set the path to your GTA V install (the folder with GTA5.exe). -->
+  <PropertyGroup>
+    <GameDir>C:\Path\To\Grand Theft Auto V</GameDir>
+  </PropertyGroup>
+</Project>
