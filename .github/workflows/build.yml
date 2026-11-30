@@ -1,5 +1,5 @@
-# Builds every mod on each push and pull request. A tag like v1.0.0 also packages the release zip and publishes a
-# GitHub release with it.
+# Builds every mod on each push and pull request. A tag like v1.0.0 also packages the release zip and creates a
+# draft GitHub release with it.
 name: Build
 
 on:
@@ -60,8 +60,9 @@ jobs:
           name: DriftPhysicsV-${{ env.VERSION }}
           path: dist/*.zip
 
-      - name: Publish release
+      - name: Create draft release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           files: dist/*.zip

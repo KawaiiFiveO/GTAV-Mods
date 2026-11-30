@@ -55,8 +55,11 @@ Off-road surfaces keep the game's values. Applies to every vehicle. This allows 
 
 WARNING: The install replaces the game's materials.dat and other mods' changes to it. Back up the file first.
 
-To install, in OpenIV, replace common/data/materials/materials.dat in mods/update/update.rpf with
-Optional/Surface grip/materials.dat.
+To install, in OpenIV, replace:
+
+mods/update/update.rpf/common/data/materials/materials.dat
+
+with Optional/Surface grip/materials.dat.
 
 
 Optional: NFS Heat Gauge
@@ -64,7 +67,9 @@ Optional: NFS Heat Gauge
 
 A speedometer in the style of Need for Speed: Heat. Shows RealisticNitro's nitro level.
 
-To install, in OpenIV, add Optional/Gauge/driftgauge.ytd to x64/textures/script_txds.rpf in mods/update/update.rpf.
+To install, in OpenIV, add Optional/Gauge/driftgauge.ytd to:
+
+mods/update/update.rpf/x64/textures/script_txds.rpf/
 
 Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
 
