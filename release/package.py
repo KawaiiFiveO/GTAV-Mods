@@ -1,6 +1,6 @@
 """Packages the release zip from Release builds of DriftPhysicsV, RealisticNitro, and, when present, GTAVSpeedo.
 
-usage: package.py <version> <out_dir>
+usage: package.py [--standalone | --with-lemonui] <version> <out_dir>
 
 Run from the repo root after building:
 
@@ -10,10 +10,19 @@ Run from the repo root after building:
 
 GTAVSpeedo is included when it is a submodule and GTAVSpeedo/Speedo/bin/iktSpeedo.asi exists; its source link in
 readme.txt is the submodule's URL and commit.
+
+--standalone packages DriftPhysicsV and surface grip only, as DriftPhysicsV-<version>-standalone.zip, with no LemonUI,
+RealisticNitro, or GTAVSpeedo; only DriftPhysicsV needs building. Its readme.txt lists LemonUI as a requirement.
+
+--with-lemonui is the same with LemonUI included, as DriftPhysicsV-<version>-lemonui.zip.
+
+In readme.txt, lines between #<tag>-begin and #<tag>-end are kept when the tag applies. Tags are lemonui, no-lemonui,
+extras (RealisticNitro and GTAVSpeedo), and speedo.
 """
+import argparse
 import os
+import re
 import subprocess
-import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,41 +40,59 @@ def speedo_url():
         return None
 
 
+def section(text, tag, keep):
+    """Keeps or drops every #<tag>-begin to #<tag>-end block in text; the marker lines are removed either way."""
+    return re.sub(rf"^#{tag}-begin\n(.*?)^#{tag}-end\n", r"\1" if keep else "", text, flags=re.DOTALL | re.MULTILINE)
+
+
 def main():
-    version, out_dir = sys.argv[1], sys.argv[2]
+    parser = argparse.ArgumentParser()
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--standalone", action="store_true")
+    variant.add_argument("--with-lemonui", action="store_true")
+    parser.add_argument("version")
+    parser.add_argument("out_dir")
+    args = parser.parse_args()
+    version, out_dir = args.version, args.out_dir
+    lemonui = not args.standalone
+    extras = not args.standalone and not args.with_lemonui
+    suffix = "-standalone" if args.standalone else "-lemonui" if args.with_lemonui else ""
     name = f"DriftPhysicsV-{version}"
     files = {
         "scripts/DriftPhysicsV.dll": "DriftPhysicsV/bin/Release/DriftPhysicsV.dll",
         "scripts/DriftPhysicsV.ini": "DriftPhysicsV/DriftPhysicsV.ini",
-        "scripts/LemonUI.SHVDN3.dll": "DriftPhysicsV/bin/Release/LemonUI.SHVDN3.dll",
-        "Optional/RealisticNitro/scripts/RealisticNitro.dll": "RealisticNitro/bin/Release/RealisticNitro.dll",
-        "Optional/RealisticNitro/scripts/RealisticNitro.ini": "RealisticNitro/RealisticNitro.ini",
         "Optional/Surface grip/materials.dat": "DriftPhysicsV/materials/materials.dat",
         "Licenses/DriftPhysicsV.txt": "LICENSE.txt",
-        "Licenses/LemonUI.txt": "release/licenses/LemonUI.txt",
     }
+    if lemonui:
+        files["scripts/LemonUI.SHVDN3.dll"] = "DriftPhysicsV/bin/Release/LemonUI.SHVDN3.dll"
+        files["Licenses/LemonUI.txt"] = "release/licenses/LemonUI.txt"
+    if extras:
+        files["Optional/RealisticNitro/scripts/RealisticNitro.dll"] = "RealisticNitro/bin/Release/RealisticNitro.dll"
+        files["Optional/RealisticNitro/scripts/RealisticNitro.ini"] = "RealisticNitro/RealisticNitro.ini"
 
     url = speedo_url()
-    speedo = url is not None and os.path.isfile(os.path.join(ROOT, "GTAVSpeedo/Speedo/bin/iktSpeedo.asi"))
+    speedo = extras and url is not None and os.path.isfile(os.path.join(ROOT, "GTAVSpeedo/Speedo/bin/iktSpeedo.asi"))
     readme = open(os.path.join(ROOT, "release/readme.txt"), encoding="utf-8").read()
-    begin, end = readme.index("#speedo-begin\n"), readme.index("#speedo-end\n")
+    readme = section(readme, "speedo", speedo)
+    readme = section(readme, "extras", extras)
+    readme = section(readme, "lemonui", lemonui)
+    readme = section(readme, "no-lemonui", not lemonui)
     if speedo:
         files["Optional/GTAVSpeedo/iktSpeedo.asi"] = "GTAVSpeedo/Speedo/bin/iktSpeedo.asi"
         files["Licenses/GTAVSpeedo.txt"] = "GTAVSpeedo/LICENSE"
         for path in git("-C", "GTAVSpeedo", "ls-files", "settings/iktSpeedo").splitlines():
             files["Optional/GTAVSpeedo/iktSpeedo/" + path[len("settings/iktSpeedo/"):]] = "GTAVSpeedo/" + path
         commit = git("-C", "GTAVSpeedo", "rev-parse", "HEAD")
-        readme = readme[:begin] + readme[begin + len("#speedo-begin\n"):end] + readme[end + len("#speedo-end\n"):]
         web = url.removesuffix(".git").replace("git@github.com:", "https://github.com/")
         readme = readme.replace("{speedo_source}", f"{web}/tree/{commit}")
         readme = readme.replace("{speedo_license}", ", and GTAVSpeedo.txt for GTAVSpeedo (MPL-2.0)")
     else:
-        readme = readme[:begin] + readme[end + len("#speedo-end\n"):]
         readme = readme.replace("{speedo_license}", "")
     readme = readme.replace("{version}", version)
 
     os.makedirs(out_dir, exist_ok=True)
-    zip_path = os.path.join(out_dir, name + ".zip")
+    zip_path = os.path.join(out_dir, name + suffix + ".zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{name}/readme.txt", readme.replace("\n", "\r\n"))
         for dest, src in files.items():

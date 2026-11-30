@@ -11,6 +11,9 @@ Requirements
 - GTA V Legacy, build 3725 or later
 - ScriptHookV
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
+#no-lemonui-begin
+- LemonUI 2.2.0 or later
+#no-lemonui-end
 - OpenIV (optional, for surface grip)
 
 Not compatible: Drive V, InversePower, other mods that change handling. Uninstall them first.
@@ -23,7 +26,9 @@ To install, copy the following files into the scripts/ folder, next to GTA5.exe:
 
     scripts/DriftPhysicsV.dll
     scripts/DriftPhysicsV.ini
+#lemonui-begin
     scripts/LemonUI.SHVDN3.dll
+#lemonui-end
 
 
 Usage
@@ -53,6 +58,7 @@ WARNING: The install replaces the game's materials.dat and other mods' changes t
 To install, in OpenIV, replace common/data/materials/materials.dat in mods/update/update.rpf with
 Optional/Surface grip/materials.dat.
 
+#extras-begin
 
 Optional: RealisticNitro
 ------------------------
@@ -85,6 +91,7 @@ To install, copy the contents of Optional/GTAVSpeedo into the game folder:
 F8 opens the menu. Source: {speedo_source}
 
 #speedo-end
+#extras-end
 
 Uninstallation
 --------------
