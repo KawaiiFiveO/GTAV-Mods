@@ -25,6 +25,7 @@ namespace DriftPhysics
 
         public OverlayMode Overlay;
         readonly MinimalHud hud = new MinimalHud();
+        readonly Gauge gauge = new Gauge();
         /// <summary>Mode shown and logged, and what started the current Adaptive mode drift; set by the script each frame.</summary>
         public string ModeName = "Grip", AdaptiveTrigger = "";
         StreamWriter log;
@@ -33,6 +34,9 @@ namespace DriftPhysics
         string label = "";
 
         public bool IsLogging => log != null;
+
+        /// <summary>Whether driftgauge.ytd is installed, for the overlay choices.</summary>
+        public GaugeTexturesState GaugeTextures => gauge.Textures;
 
         public Telemetry(string logDir)
         {
@@ -45,7 +49,18 @@ namespace DriftPhysics
             {
                 WriteRow(s, power, yaw, steering, drift, air, stability, driftSet);
             }
-            if (Overlay == OverlayMode.Minimal)
+            gauge.Probe();
+            if (Overlay == OverlayMode.Gauge && gauge.Textures == GaugeTexturesState.Missing)
+            {
+                // Asked for at start in the INI, but not installed.
+                Overlay = OverlayMode.Off;
+                Notification.PostTicker("~b~DriftPhysicsV~w~: gauge textures not found. Install driftgauge.ytd.", false);
+            }
+            if (Overlay == OverlayMode.Gauge)
+            {
+                gauge.Update(s, hasCar, config);
+            }
+            else if (Overlay == OverlayMode.Minimal)
             {
                 hud.X = config.MinimalX;
                 hud.Y = config.MinimalY;
@@ -282,6 +297,7 @@ namespace DriftPhysics
         public void Dispose()
         {
             StopLog();
+            gauge.Release();
         }
     }
 }

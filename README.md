@@ -7,7 +7,7 @@ Mods for Grand Theft Auto V (Legacy).
 - GTA V Legacy, build 3725 or later
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later, for DriftPhysicsV and RealisticNitro; 3.6.0 won't work
-- OpenIV, for DriftPhysicsV's optional surface grip file
+- OpenIV, for DriftPhysicsV's optional surface grip and gauge files
 
 ## Mods
 
@@ -16,6 +16,8 @@ Mods for Grand Theft Auto V (Legacy).
 DriftPhysicsV overhauls the driving physics of GTA V and adds Need for Speed-style drifting.
 
 The improvements apply to both vanilla and add-on vehicles. Per-vehicle profiles are fully customizable.
+
+Includes an optional NFS Heat-style gauge.
 
 **Not compatible:** Drive V, InversePower, other mods that change handling.
 

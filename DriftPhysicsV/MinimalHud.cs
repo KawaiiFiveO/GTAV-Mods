@@ -4,8 +4,8 @@ using GTA.UI;
 
 namespace DriftPhysics
 {
-    /// <summary>Telemetry overlay: off, the minimal panel, or every measurement.</summary>
-    enum OverlayMode { Off, Minimal, Full }
+    /// <summary>Telemetry overlay: off, the gauge, the minimal panel, or every measurement.</summary>
+    enum OverlayMode { Off, Gauge, Minimal, Full }
 
     /// <summary>
     /// Minimal overlay: mode and drift state, speed, gear, RPM, drift angle, and the player's inputs, in one small panel.

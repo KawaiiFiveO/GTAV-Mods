@@ -21,6 +21,12 @@ namespace DriftPhysics
         public float MinimalX, MinimalY, MinimalScale;
         public bool SpeedMph;
         public float OverlayX, OverlayY, OverlayScale;
+        public GaugeAnchor GaugeAnchor;
+        /// <summary>Gauge center's distance from the anchor, pixels of a 720-high screen, and size.</summary>
+        public float GaugeX, GaugeY, GaugeScale;
+        /// <summary>Gauge moves with the car's g-force, by GaugeSwayAmount times the usual distance.</summary>
+        public bool GaugeSway;
+        public float GaugeSwayAmount;
         public float MinSlipSpeed;
         /// <summary>Shows the CSV log, handling dump, and handling editor, in the menu and on their keys.</summary>
         public bool Debug;
@@ -55,6 +61,13 @@ namespace DriftPhysics
                 OverlayX = ini.GetValue("Telemetry", "OverlayX", 20f),
                 OverlayY = ini.GetValue("Telemetry", "OverlayY", 200f),
                 OverlayScale = ini.GetValue("Telemetry", "OverlayScale", 0.3f),
+                GaugeAnchor = Enum.TryParse(ini.GetValue("Telemetry", "GaugeAnchor", "BottomRight").Trim(), true, out GaugeAnchor anchor)
+                    ? anchor : GaugeAnchor.BottomRight,
+                GaugeX = ini.GetValue("Telemetry", "GaugeX", 160f),
+                GaugeY = ini.GetValue("Telemetry", "GaugeY", 140f),
+                GaugeScale = ini.GetValue("Telemetry", "GaugeScale", 1f),
+                GaugeSway = ini.GetValue("Telemetry", "GaugeSway", false),
+                GaugeSwayAmount = Math.Max(0f, ini.GetValue("Telemetry", "GaugeSwayAmount", 1f)),
                 MinSlipSpeed = ini.GetValue("Telemetry", "MinSlipSpeed", 1f),
                 Debug = ini.GetValue("Debug", "Enabled", false),
             };
@@ -141,6 +154,7 @@ namespace DriftPhysics
         {
             switch (text.Trim().ToLowerInvariant())
             {
+                case "gauge": return OverlayMode.Gauge;
                 case "minimal": return OverlayMode.Minimal;
                 case "full": return OverlayMode.Full;
                 default: return OverlayMode.Off;

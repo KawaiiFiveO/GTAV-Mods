@@ -34,6 +34,8 @@ namespace DriftPhysics
         readonly HandlingLayer layer = new HandlingLayer();
         readonly AirControl airControl = new AirControl();
         DriftMenu menu;
+        /// <summary>Gauge texture state the menu was built for; the gauge's items show only once it's installed.</summary>
+        GaugeTexturesState menuGauge;
         bool loaded, applyPending;
         Config config;
 
@@ -139,6 +141,10 @@ namespace DriftPhysics
             telemetry.ModeName = ModeName();
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, config, hasCar);
+            if (telemetry.GaugeTextures != menuGauge)
+            {
+                RebuildMenu();
+            }
             CheckMenuPad();
             menu.Process();
         }
@@ -232,7 +238,16 @@ namespace DriftPhysics
                 () => SetMode(NextMode()), false);
             m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
             m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
-            m.AddAction(() => "Overlay: " + telemetry.Overlay, "Off, Minimal: mode, speed, drift angle, and inputs, or Full: every measurement.", NextOverlay, false);
+            menuGauge = telemetry.GaugeTextures;
+            bool gauge = menuGauge == GaugeTexturesState.Installed;
+            m.AddAction(() => "Overlay: " + telemetry.Overlay,
+                (gauge ? "Off, Gauge: tachometer, speed, gear, nitro, and car health, " : "Off, ")
+                + "Minimal: mode, speed, drift angle, and inputs, or Full: every measurement.",
+                NextOverlay, false);
+            if (gauge)
+            {
+                m.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, SetGaugeSway);
+            }
             if (config.Debug)
             {
                 m.AddAction(() => telemetry.IsLogging ? "Stop log" : "Start log", "Records the player's car to a CSV file each frame.", ToggleLog, false);
@@ -271,10 +286,28 @@ namespace DriftPhysics
                 : next == DriveMode.Vanilla ? "~c~vanilla" : "~b~grip") + "~w~ mode");
         }
 
+        /// <summary>Next overlay, skipping the gauge when driftgauge.ytd isn't installed.</summary>
         void NextOverlay()
         {
-            telemetry.Overlay = telemetry.Overlay == OverlayMode.Off ? OverlayMode.Minimal
+            bool gauge = telemetry.GaugeTextures == GaugeTexturesState.Installed;
+            telemetry.Overlay = telemetry.Overlay == OverlayMode.Off ? (gauge ? OverlayMode.Gauge : OverlayMode.Minimal)
+                : telemetry.Overlay == OverlayMode.Gauge ? OverlayMode.Minimal
                 : telemetry.Overlay == OverlayMode.Minimal ? OverlayMode.Full : OverlayMode.Off;
+        }
+
+        void SetGaugeSway(bool on)
+        {
+            config.GaugeSway = on;
+            Notify("gauge movement " + OnOff(on));
+        }
+
+        /// <summary>Builds the menu again, for items that come and go, keeping it open or closed.</summary>
+        void RebuildMenu()
+        {
+            bool visible = menu.Visible;
+            menu.Visible = false;
+            menu = BuildMenu();
+            menu.Visible = visible;
         }
 
         DriveMode NextMode() => mode == DriveMode.Grip ? DriveMode.Drift : mode == DriveMode.Drift ? DriveMode.Adaptive
@@ -339,10 +372,7 @@ namespace DriftPhysics
                     ToggleLog();
                 }
                 // The debug switch adds or removes menu items.
-                bool visible = menu.Visible;
-                menu.Visible = false;
-                menu = BuildMenu();
-                menu.Visible = visible;
+                RebuildMenu();
             }
             Notify("settings reloaded.");
         }

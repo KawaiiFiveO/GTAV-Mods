@@ -116,8 +116,10 @@ public class RealisticNitro : Script
             HandleNitroScore(vehicle);
         }
 
-        // iktSpeedo shows its own gauge on vehicles carrying its decorator.
-        if (!Function.Call<bool>(Hash.DECOR_EXIST_ON, vehicle, DecorSpeedoNos))
+        PostLevel(vehicle, NitroScore);
+
+        // iktSpeedo shows its own gauge on vehicles carrying its decorator, and DriftPhysicsV's gauge shows the level.
+        if (!Function.Call<bool>(Hash.DECOR_EXIST_ON, vehicle, DecorSpeedoNos) && !IsGaugeShown())
         {
             Color color = NitroScore > previousScore ? BoostUp : NitroScore < previousScore ? BoostDown : Boost;
             DrawRect(0.5f, NitroBarYPos, MaxNitro * 0.501f, 0.012f, Color.FromArgb(200, 0, 0, 0));
@@ -368,6 +370,10 @@ public class RealisticNitro : Script
     const string LinkFrame = "RealisticNitro.Frame";
     const string LinkVehicle = "RealisticNitro.Vehicle";
     const string LinkMultiplier = "RealisticNitro.TorqueMultiplier";
+    const string DriftPhysicsGaugeFrame = "DriftPhysics.GaugeFrame";
+    const string LevelFrame = "RealisticNitro.LevelFrame";
+    const string LevelVehicle = "RealisticNitro.LevelVehicle";
+    const string Level = "RealisticNitro.Level";
 
     static void PostTorqueMultiplier(Vehicle vehicle, float multiplier)
     {
@@ -377,10 +383,23 @@ public class RealisticNitro : Script
         domain.SetData(LinkMultiplier, multiplier);
     }
 
+    static void PostLevel(Vehicle vehicle, float level)
+    {
+        AppDomain domain = AppDomain.CurrentDomain;
+        domain.SetData(LevelFrame, Game.FrameCount);
+        domain.SetData(LevelVehicle, vehicle.Handle);
+        domain.SetData(Level, level);
+    }
+
     // Scripts tick in an unknown order, so a post from the previous frame still counts.
     static bool IsDriftPhysicsPresent()
     {
         return AppDomain.CurrentDomain.GetData(DriftPhysicsFrame) is int frame && Game.FrameCount - frame <= 1;
+    }
+
+    static bool IsGaugeShown()
+    {
+        return AppDomain.CurrentDomain.GetData(DriftPhysicsGaugeFrame) is int frame && Game.FrameCount - frame <= 1;
     }
 
     static void DrawRect(float x, float y, float width, float height, Color color)

@@ -8,11 +8,13 @@ Run from the repo root after building:
     dotnet build RealisticNitro -c Release
     msbuild GTAVSpeedo/Speedo.sln -p:Configuration=Release -p:Platform=x64
 
+The gauge overlay's textures, DriftPhysicsV/gauge/driftgauge.ytd, are included when present.
+
 GTAVSpeedo is included when it is a submodule and GTAVSpeedo/Speedo/bin/iktSpeedo.asi exists; its source link in
 readme.txt is the submodule's URL and commit.
 
---standalone packages DriftPhysicsV and surface grip only, as DriftPhysicsV-<version>-standalone.zip, with no LemonUI,
-RealisticNitro, or GTAVSpeedo; only DriftPhysicsV needs building. Its readme.txt lists LemonUI as a requirement.
+--standalone packages DriftPhysicsV, surface grip, and the gauge only, as DriftPhysicsV-<version>-standalone.zip, with
+no LemonUI, RealisticNitro, or GTAVSpeedo; only DriftPhysicsV needs building. Its readme.txt lists LemonUI as a requirement.
 
 --with-lemonui is the same with LemonUI included, as DriftPhysicsV-<version>-lemonui.zip.
 
@@ -64,6 +66,11 @@ def main():
         "Optional/Surface grip/materials.dat": "DriftPhysicsV/materials/materials.dat",
         "Licenses/DriftPhysicsV.txt": "LICENSE.txt",
     }
+    gauge = "DriftPhysicsV/gauge/driftgauge.ytd"
+    if os.path.isfile(os.path.join(ROOT, gauge)):
+        files["Optional/Gauge/driftgauge.ytd"] = gauge
+    else:
+        print("warning: " + gauge + " not found; the zip has no gauge textures")
     if lemonui:
         files["scripts/LemonUI.SHVDN3.dll"] = "DriftPhysicsV/bin/Release/LemonUI.SHVDN3.dll"
         files["Licenses/LemonUI.txt"] = "release/licenses/LemonUI.txt"

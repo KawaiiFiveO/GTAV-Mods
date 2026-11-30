@@ -34,9 +34,19 @@ Optional `materials.dat`: road surfaces, painted lines, potholes, and rumble str
 
 To install, in OpenIV, replace `common/data/materials/materials.dat` in `mods/update/update.rpf` with `materials/materials.dat`.
 
+### NFS Heat Gauge
+
+Optional `driftgauge.ytd`: a speedometer in the style of Need for Speed: Heat. Nitro shows with RealisticNitro installed.
+
+To install, in OpenIV, add `gauge/driftgauge.ytd` to `x64/textures/script_txds.rpf` in `mods/update/update.rpf`.
+
+Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
+
+To rebuild the textures, run `gauge/build_gauge_textures.py`; usage is in its docstring.
+
 ## Configuration
 
-Settings are described in [DriftPhysicsV.ini](DriftPhysicsV.ini). **F7** opens the menu.
+Settings are described in [DriftPhysicsV.ini](DriftPhysicsV.ini). **F7** (default) opens the menu.
 
 ## Modes
 
@@ -70,7 +80,7 @@ Edits handling in memory after the game loads, by policy:
 | Policy | Effect |
 |---|---|
 | Rules | Steering, grip curve, inertia, and brake fields adjusted, per class and drivetrain; default for vanilla road cars, SUVs, and emergency vehicles |
-| Profile | Values from the car's INI section; example provided for vsoreny's RX-7 FD |
+| Profile | Values from the car's INI section; example provided for Vsoreny's RX-7 FD |
 | None | Unchanged; default for add-on cars and Rockstar's drift tunes |
 
 The full overlay shows the class used for the current car, and for add-ons, invalid values and values unusual for vanilla cars.
