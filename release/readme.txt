@@ -11,12 +11,9 @@ Requirements
 - GTA V Legacy, build 3725 or later
 - ScriptHookV
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
-#no-lemonui-begin
-- LemonUI 2.2.0 or later
-#no-lemonui-end
 - OpenIV (optional, for NFS Heat Gauge/surface grip)
 
-Not compatible: Drive V, InversePower, other mods that change handling. Uninstall them first.
+Not compatible: Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
 
 
 Installation
@@ -26,9 +23,8 @@ To install, copy the following files into the scripts/ folder, next to GTA5.exe:
 
     scripts/DriftPhysicsV.dll
     scripts/DriftPhysicsV.ini
-#lemonui-begin
     scripts/LemonUI.SHVDN3.dll
-#lemonui-end
+    scripts/DriftPhysics/sounds/
 
 
 Usage
@@ -65,7 +61,7 @@ with Optional/Surface grip/materials.dat.
 Optional: NFS Heat Gauge
 ------------------------
 
-A speedometer in the style of Need for Speed: Heat. Shows RealisticNitro's nitro level.
+A speedometer in the style of Need for Speed: Heat. Shows the nitro level with nitro on. Enable it at startup in the .ini.
 
 To install, in OpenIV, add Optional/Gauge/driftgauge.ytd to:
 
@@ -73,47 +69,26 @@ mods/update/update.rpf/x64/textures/script_txds.rpf/
 
 Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
 
-#extras-begin
 
-Optional: RealisticNitro
-------------------------
+Optional: Nitro
+---------------
 
-Eddlm's Realistic Nitro, ported to ScriptHookVDotNet v3, with NFSU2 defaults: +50% torque and 6s of nitro.
-The boost adds to DriftPhysicsV's extra torque while sliding.
+Nitro defaults: +50% torque and 6 s of nitro, recharged passively and by drifting, air time, and near misses with traffic.
+Off by default; turn it on in the DriftPhysicsV menu, under Nitro. Enable it at startup in the .ini.
 
-To install, copy the scripts folder in Optional/RealisticNitro into the game folder:
+Shift fires nitro; on a gamepad, hold RT and A. Its sounds are in scripts/DriftPhysics/sounds/. The level shows on the
+gauge, or in a small bar when the gauge is off.
 
-    scripts/RealisticNitro.dll
-    scripts/RealisticNitro.ini
+DriftPhysicsV's nitro replaces RealisticNitro. Remove RealisticNitro first.
 
-Shift fires nitro, and Shift+N turns the mod on or off. On a gamepad, hold RT and tap A. While the gauge shows,
-it replaces the nitro bar.
-
-WARNING: Other nitro mods that set engine torque override DriftPhysicsV's extra torque. Remove them first.
-
-#speedo-begin
-
-Optional: GTAVSpeedo
---------------------
-
-A fixed version of ikt's GTAVSpeedo, a speedometer in Need for Speed: Underground style. Shows
-RealisticNitro's nitro level.
-
-To install, copy the contents of Optional/GTAVSpeedo into the game folder:
-
-    iktSpeedo.asi
-    iktSpeedo/
-
-F8 opens the menu. Source: {speedo_source}
-
-#speedo-end
-#extras-end
 
 Uninstallation
 --------------
 
 To uninstall, delete the files listed above. To remove surface grip, restore the backed-up materials.dat file.
 To remove the gauge, delete driftgauge.ytd from script_txds.rpf.
+
+RealisticNitro from earlier versions is removed by deleting scripts/RealisticNitro.dll and scripts/RealisticNitro.ini.
 
 
 Licenses

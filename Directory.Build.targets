@@ -1,6 +1,5 @@
 <Project>
-  <!-- Fail early with a readable message instead of a wall of "type or namespace not found" errors.
-       C# mods only: GTAVSpeedo's .vcxproj also imports this file but does not use GameDir. -->
+  <!-- Fail early with a readable message instead of a wall of "type or namespace not found" errors. C# projects only. -->
   <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences;Deploy"
           Condition="'$(MSBuildProjectExtension)' == '.csproj'">
     <Error Condition="'$(GameDir)' == ''"

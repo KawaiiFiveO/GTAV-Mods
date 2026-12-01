@@ -1,4 +1,0 @@
-[submodule "GTAVSpeedo"]
-	path = GTAVSpeedo
-	url = https://github.com/KawaiiFiveO/GTAVSpeedo.git
-	branch = fix-drag-heat-sprites

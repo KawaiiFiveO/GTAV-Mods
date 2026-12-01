@@ -9,7 +9,6 @@ dist/
 # refs
 CLAUDE.md
 references/
-RealisticNitro/original/
 previews/
 
 # Gauge textures drawn by build_gauge_textures.py; packed into driftgauge.ytd
