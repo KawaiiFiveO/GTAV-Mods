@@ -33,6 +33,11 @@ namespace DriftPhysics
         float driftBlend;
         readonly HandlingLayer layer = new HandlingLayer();
         readonly AirControl airControl = new AirControl();
+        readonly Nitro nitro = new Nitro();
+        readonly ScriptAudio audio;
+        readonly NitroFx nitroFx;
+        int audioMessages;
+        bool realisticNitroWarned;
         DriftMenu menu;
         /// <summary>Gauge texture state the menu was built for; the gauge's items show only once it's installed.</summary>
         GaugeTexturesState menuGauge;
@@ -43,7 +48,9 @@ namespace DriftPhysics
         {
             iniPath = Path.Combine(BaseDirectory, "DriftPhysicsV.ini");
             dataDir = Path.Combine(BaseDirectory, "DriftPhysics");
-            telemetry = new Telemetry(Path.Combine(dataDir, "logs"));
+            audio = new ScriptAudio(Path.Combine(dataDir, "sounds"));
+            nitroFx = new NitroFx(audio);
+            telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio);
             LoadSettings();
             telemetry.Overlay = config.OverlayAtStart;
             menu = BuildMenu();
@@ -56,7 +63,9 @@ namespace DriftPhysics
         void OnAborted(object sender, EventArgs e)
         {
             // Runs on a script reload too: undo in-game handling edits, since the next instance can't.
-            NitroLink.ClearPresence();
+            nitroFx.StopFiring(true);
+            nitroFx.ClearSpeedo();
+            audio.Dispose();
             telemetry.Dispose();
             steeringAssist.Restore();
             driftAssist.Restore();
@@ -84,6 +93,8 @@ namespace DriftPhysics
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
+            nitro.Load(config.Ini, !loaded);
+            nitroFx.Load(config.Ini);
             loaded = true;
         }
 
@@ -112,20 +123,25 @@ namespace DriftPhysics
                 driftBlend = mode == DriveMode.Drift ? 1f : 0f;
             }
             // Vanilla mode: the modules see no car, so they restore the handling and act on nothing; telemetry still
-            // measures. Without DriftPhysics' presence, RealisticNitro applies its own torque.
+            // measures.
             bool vanilla = mode == DriveMode.Vanilla;
             bool physics = hasCar && !vanilla;
-            if (!vanilla)
-            {
-                NitroLink.PostPresence();
-            }
+            audio.Update();
             UpdateBlend(hasCar);
             state.DriftBlend = driftBlend;
             state.DriftMode = driftBlend >= 0.5f;
             driftAssist.Blend = driftBlend;
             airControl.Update(state, physics);
             slidePower.Kick = mode == DriveMode.Adaptive ? adaptiveMode.KickTorque : 0f;
+            nitro.Update(state, hasCar, config);
+            slidePower.NitroInput = nitro.Multiplier;
+            slidePower.NitroInDrift = nitro.InDrift;
             slidePower.UpdatePlayer(state, physics);
+            if (!physics && nitro.Firing)
+            {
+                // Vanilla mode, and vehicles other than cars: nitro alone.
+                nitro.Vehicle.EngineTorqueMultiplier = Math.Min(slidePower.MaxTorqueMultiplier, nitro.Multiplier);
+            }
             if (!vanilla)
             {
                 slidePower.UpdateNpcs(state.Vehicle);
@@ -140,13 +156,31 @@ namespace DriftPhysics
             state.ApplySpin();
             telemetry.ModeName = ModeName();
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
-            telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, config, hasCar);
+            telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
+            nitroFx.Update(nitro, telemetry.GaugeShown);
+            PostMessages();
             if (telemetry.GaugeTextures != menuGauge)
             {
                 RebuildMenu();
             }
             CheckMenuPad();
             menu.Process();
+        }
+
+        /// <summary>Notifies of sound files that failed to load, and once of RealisticNitro running.</summary>
+        void PostMessages()
+        {
+            if (audio.Messages.Count > audioMessages)
+            {
+                Notify("~r~sound files~w~~n~" + string.Join("~n~", audio.Messages.GetRange(audioMessages, audio.Messages.Count - audioMessages)));
+                audioMessages = audio.Messages.Count;
+            }
+            // RealisticNitro posts its level to the script AppDomain each frame the player is in a vehicle.
+            if (!realisticNitroWarned && AppDomain.CurrentDomain.GetData("RealisticNitro.LevelFrame") != null)
+            {
+                realisticNitroWarned = true;
+                Notify("~r~RealisticNitro found.~w~ DriftPhysicsV has its own nitro; remove RealisticNitro.dll and RealisticNitro.ini from scripts.");
+            }
         }
 
         bool menuPadHeld;
@@ -205,6 +239,10 @@ namespace DriftPhysics
             {
                 SetMode(NextMode());
             }
+            else if (key == config.NitroToggleKey)
+            {
+                SetNitro(!nitro.On);
+            }
             else if (key == config.SteeringAssistKey)
             {
                 SetSteeringAssist(!steeringAssist.On);
@@ -238,6 +276,7 @@ namespace DriftPhysics
                 () => SetMode(NextMode()), false);
             m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
             m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
+            m.AddToggle("Nitro", "Nitro on the Nitro key. Recharges from drifting, air time, and near misses with traffic.", () => nitro.On, SetNitro);
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
             m.AddAction(() => "Overlay: " + telemetry.Overlay,
@@ -254,6 +293,7 @@ namespace DriftPhysics
                 m.AddAction(() => "Mark maneuver", "Starts the next maneuver in the log, with a label.", Mark, true);
                 m.AddAction(() => "Dump handling", "Writes the current car's handling memory to a file.", Dump, false);
                 m.AddAction(() => "Edit handling", "Changes handling fields of the current car.", Edit, true);
+                m.AddAction(() => "Fill nitro", "Fills the current vehicle's nitro tank.", nitro.Fill, false);
                 m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
             }
             m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
@@ -351,6 +391,12 @@ namespace DriftPhysics
         {
             stabilityAssist.EdgeOn = on;
             Notify("edge of grip " + OnOff(on));
+        }
+
+        void SetNitro(bool on)
+        {
+            nitro.On = on;
+            Notify("nitro " + OnOff(on));
         }
 
         void SetAirControl(bool on)

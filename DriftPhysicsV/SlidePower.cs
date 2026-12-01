@@ -44,8 +44,8 @@ namespace DriftPhysics
     }
 
     /// <summary>
-    /// Torque multiplier from slide angle and speed, after InversePower 2.0.0, combined with RealisticNitro's
-    /// multiplier into the one SET_VEHICLE_CHEAT_POWER_INCREASE call per car per frame.
+    /// Torque multiplier from slide angle and speed, after InversePower 2.0.0, combined with the nitro multiplier into
+    /// the one SET_VEHICLE_CHEAT_POWER_INCREASE call per car per frame.
     /// </summary>
     sealed class SlidePower
     {
@@ -63,7 +63,8 @@ namespace DriftPhysics
         public bool Npcs;
         public float NpcRange = 100f;
         public float MaxTorqueMultiplier = 6f;
-        /// <summary>False ignores nitro in drift mode, as NFSU2's drift events have none.</summary>
+        /// <summary>Nitro module's multiplier and its [Nitro] InDrift; set by the script each frame.</summary>
+        public float NitroInput = 1f;
         public bool NitroInDrift = true;
 
         public SlidePowerResult Player;
@@ -89,7 +90,6 @@ namespace DriftPhysics
             Npcs = ini.GetValue("SlidePower", "NPCs", false);
             NpcRange = ini.GetValue("SlidePower", "NPCRange", 100f);
             MaxTorqueMultiplier = ini.GetValue("SlidePower", "MaxTorqueMultiplier", 6f);
-            NitroInDrift = ini.GetValue("SlidePower", "NitroInDrift", true);
             ReferencePower = ini.GetValue("SlidePower", "ReferencePower", 0.4f);
         }
 
@@ -122,7 +122,7 @@ namespace DriftPhysics
                 return;
             }
 
-            Nitro = NitroLink.ReadNitro(state.Vehicle.Handle);
+            Nitro = NitroInput;
             if (!NitroInDrift)
             {
                 Nitro += (1f - Nitro) * state.DriftBlend;

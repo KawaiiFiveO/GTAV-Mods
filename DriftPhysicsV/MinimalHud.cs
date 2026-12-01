@@ -29,7 +29,7 @@ namespace DriftPhysics
         public float X = 20f, Y = 20f, Scale = 1f;
         public bool Mph;
 
-        public void Draw(VehicleState s, string modeName, string trigger, float nitro, bool hasCar)
+        public void Draw(VehicleState s, string modeName, string trigger, bool nitro, bool hasCar)
         {
             float height = hasCar ? 135f : 34f;
             Box(0f, 0f, Width + 2f * Pad, height, Panel);
@@ -46,7 +46,7 @@ namespace DriftPhysics
             Text(modeName.ToUpperInvariant(), x, y, 0.32f, Dim);
             Text((b >= 0.5f ? "DRIFT" : "GRIP") + (trigger.Length > 0 && trigger != "armed" ? "  " + trigger.ToUpperInvariant() : ""),
                 x + 70f, y, 0.32f, state);
-            if (nitro > 1.01f)
+            if (nitro)
             {
                 Text("NOS", x + Width, y, 0.32f, NitroColor, Alignment.Right);
             }

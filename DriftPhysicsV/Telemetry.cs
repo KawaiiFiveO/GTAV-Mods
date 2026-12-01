@@ -25,7 +25,7 @@ namespace DriftPhysics
 
         public OverlayMode Overlay;
         readonly MinimalHud hud = new MinimalHud();
-        readonly Gauge gauge = new Gauge();
+        readonly Gauge gauge;
         /// <summary>Mode shown and logged, and what started the current Adaptive mode drift; set by the script each frame.</summary>
         public string ModeName = "Grip", AdaptiveTrigger = "";
         StreamWriter log;
@@ -38,16 +38,20 @@ namespace DriftPhysics
         /// <summary>Whether driftgauge.ytd is installed, for the overlay choices.</summary>
         public GaugeTexturesState GaugeTextures => gauge.Textures;
 
-        public Telemetry(string logDir)
+        /// <summary>The gauge drew this frame, with the nitro level.</summary>
+        public bool GaugeShown { get; private set; }
+
+        public Telemetry(string logDir, ScriptAudio audio)
         {
             this.logDir = logDir;
+            gauge = new Gauge(audio);
         }
 
-        public void Update(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Config config, bool hasCar)
+        public void Update(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro, Config config, bool hasCar)
         {
             if (log != null && hasCar)
             {
-                WriteRow(s, power, yaw, steering, drift, air, stability, driftSet);
+                WriteRow(s, power, yaw, steering, drift, air, stability, driftSet, nitro);
             }
             gauge.Probe();
             if (Overlay == OverlayMode.Gauge && gauge.Textures == GaugeTexturesState.Missing)
@@ -56,27 +60,30 @@ namespace DriftPhysics
                 Overlay = OverlayMode.Off;
                 Notification.PostTicker("~b~DriftPhysicsV~w~: gauge textures not found. Install driftgauge.ytd.", false);
             }
-            if (Overlay == OverlayMode.Gauge)
+            bool gaugeOn = Overlay == OverlayMode.Gauge;
+            if (gaugeOn)
             {
-                gauge.Update(s, hasCar, config);
+                gauge.Update(s, hasCar, config, nitro);
             }
-            else if (Overlay == OverlayMode.Minimal)
+            gauge.RevBeep(s, gaugeOn && gauge.Showing, config);
+            GaugeShown = gaugeOn && gauge.Drawn;
+            if (Overlay == OverlayMode.Minimal)
             {
                 hud.X = config.MinimalX;
                 hud.Y = config.MinimalY;
                 hud.Scale = config.MinimalScale;
                 hud.Mph = config.SpeedMph;
-                hud.Draw(s, ModeName, AdaptiveTrigger, power.Nitro, hasCar);
+                hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar);
             }
             else if (Overlay == OverlayMode.Full)
             {
-                DrawOverlay(s, power, yaw, steering, drift, air, stability, driftSet, config, hasCar);
+                DrawOverlay(s, power, yaw, steering, drift, air, stability, driftSet, nitro, config, hasCar);
             }
         }
 
         // Overlay
 
-        void DrawOverlay(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Config config, bool hasCar)
+        void DrawOverlay(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro, Config config, bool hasCar)
         {
             text.Clear();
             text.Add("DriftPhysicsV telemetry" + (log != null ? $"  ~r~REC~w~ mark {mark} {label}" : ""));
@@ -106,6 +113,15 @@ namespace DriftPhysics
                 text.Add((power.On ? "Slide power" : "Slide power ~y~off~w~")
                     + $"  angle {p.Angle:F1}  speed x{p.SpeedFactor:F2}  angle x{p.AngleFactor:F2}  = {p.Multiplier:F2}");
                 text.Add($"Torque  nitro {power.Nitro:F2}  total {power.Total:F2}");
+                if (nitro.Vehicle != null)
+                {
+                    text.Add($"Nitro  level {nitro.Level:F2}{(nitro.Firing ? "  ~b~firing~w~" : "")}"
+                        + (config.Debug ? $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText(nitro) : ""));
+                }
+                if (config.Debug)
+                {
+                    text.Add("Profile settings 300-310 " + ProfileSettings());
+                }
                 YawAssistResult ya = yaw.Player;
                 text.Add((yaw.On ? "Yaw assist" : "Yaw assist ~y~off~w~")
                     + $"  {(ya.State == 1 ? "on" : ya.State == 2 ? "damp" : "-")}  c {ya.C:F1}  damp {ya.YawDampRate:F1}/s  roll/pitch c {ya.RollPitchC:F1}  align {ya.AlignAccel:F0} deg/s2");
@@ -163,6 +179,28 @@ namespace DriftPhysics
             }
         }
 
+        static string PassText(Nitro nitro)
+        {
+            if (!nitro.HasLastPass)
+            {
+                return "";
+            }
+            NearMissPass p = nitro.LastPass;
+            return $"  last pass gap {p.Gap:F2} m  rel {p.RelativeSpeed:F1} m/s  "
+                + (p.NearMiss ? "~g~near miss~w~" : p.Touched ? "~r~touched~w~" : "too slow");
+        }
+
+        /// <summary>GET_PROFILE_SETTING 300 to 310, to find the game's SFX volume.</summary>
+        static string ProfileSettings()
+        {
+            var sb = new StringBuilder();
+            for (int id = 300; id <= 310; id++)
+            {
+                sb.Append(' ').Append(Function.Call<int>(Hash.GET_PROFILE_SETTING, id));
+            }
+            return sb.ToString();
+        }
+
         static string WheelColumns(VehicleState s, Func<WheelState, string> cell)
         {
             var sb = new StringBuilder();
@@ -192,7 +230,7 @@ namespace DriftPhysics
                 "native_pitch_rate", "native_roll_rate", "native_yaw_rate", "in_air",
                 "steer_in", "throttle_in", "brake_in", "handbrake_in",
                 "steer_angle", "throttle", "brake", "gear", "rpm", "turbo_installed", "turbo", "wheel_speed",
-                "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier",
+                "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier", "nitro_level", "nitro_firing",
                 "yaw_on", "yaw_assist", "yaw_c", "yaw_rollpitch_c", "yaw_damp_rate", "yaw_align_accel", "yaw_rate_world",
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
                 "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum",
@@ -231,7 +269,7 @@ namespace DriftPhysics
         public int CurrentMark => mark;
         public string CurrentLabel => label;
 
-        void WriteRow(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet)
+        void WriteRow(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro)
         {
             Vehicle v = s.Vehicle;
             GTA.Math.Vector3 pos = v.Position;
@@ -247,7 +285,7 @@ namespace DriftPhysics
             Add(s.SteerInput); Add(s.ThrottleInput); Add(s.BrakeInput); Add(s.HandbrakeInput ? 1 : 0);
             Add(s.SteeringAngle); Add(s.Throttle); Add(s.Brake); Add(s.Gear); Add(s.Rpm); Add(s.TurboInstalled ? 1 : 0); Add(s.Turbo); Add(s.WheelSpeed);
             SlidePowerResult p = power.Player;
-            Add(p.Angle); Add(p.SpeedFactor); Add(p.AngleFactor); Add(p.Multiplier); Add(power.Nitro); Add(power.Total);
+            Add(p.Angle); Add(p.SpeedFactor); Add(p.AngleFactor); Add(p.Multiplier); Add(power.Nitro); Add(power.Total); Add(nitro.Level); Add(nitro.Firing ? 1 : 0);
             YawAssistResult y = yaw.Player;
             Add(yaw.On ? 1 : 0); Add(y.State); Add(y.C); Add(y.RollPitchC); Add(y.YawDampRate); Add(y.AlignAccel); Add(s.WorldYawRate);
             SteeringAssistResult c = steering.Player;

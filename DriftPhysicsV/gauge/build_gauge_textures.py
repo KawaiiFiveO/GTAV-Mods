@@ -2,7 +2,7 @@
 
 usage: build_gauge_textures.py <out_dir> [<cs_file>]
 
-Writes face, rpm_glow, nitro_glow, health_glow, line, needle, glyphs, glyphs_shadow, bottle, wrench, and blob to
+Writes face, rpm_glow, nitro_glow, health_glow, line, needle, glyphs, glyphs_shadow, bottle, wrench, blob, and dot to
 out_dir as uncompressed DDS files, so the soft glows and shadows aren't block-compressed, with preview.png and
 preview_nitro.png: the gauge put together from them. With cs_file, also writes the C# constants, normally
 DriftPhysicsV/GaugeTextures.cs.
@@ -391,6 +391,17 @@ def blob():
     return Image.fromarray(img)
 
 
+def dot():
+    """Filled disc, anti-aliased over one texel; the nitro bar's rounded ends, and its middle from the center column."""
+    n = 64
+    x, y, r, _ = grid(n, n, n / 2, n / 2)
+    a = np.clip(n / 2 - r, 0, 1)
+    img = np.zeros((n, n, 4), dtype=np.uint8)
+    img[..., :3] = 255
+    img[..., 3] = (a * 255 + 0.5).astype(np.uint8)
+    return Image.fromarray(img)
+
+
 # Preview: the gauge put together from the textures, as the game draws it.
 
 def preview(textures, rects, glyph_size, state, path):
@@ -531,6 +542,7 @@ def main():
         "bottle": bottle(),
         "wrench": icon(draw_wrench),
         "blob": blob(),
+        "dot": dot(),
     }
     textures["glyphs"], textures["glyphs_shadow"], rects, glyph_size = glyphs()
     for name, img in textures.items():

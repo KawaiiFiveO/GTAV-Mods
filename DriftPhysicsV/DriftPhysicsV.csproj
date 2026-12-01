@@ -29,9 +29,14 @@
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" ExcludeAssets="all" />
   </ItemGroup>
 
-  <!-- dotnet build -t:Deploy : copies the DLL into scripts\. The INI is only copied if none exists, so your settings are kept. -->
+  <!-- dotnet build -t:Deploy : copies the DLL into scripts\ and the sounds into scripts\DriftPhysics\sounds\. The INI is
+       only copied if none exists, so your settings are kept. -->
+  <ItemGroup>
+    <Sound Include="sounds\*.wav" />
+  </ItemGroup>
   <Target Name="Deploy" DependsOnTargets="Build">
     <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(GameDir)\scripts" />
+    <Copy SourceFiles="@(Sound)" DestinationFolder="$(GameDir)\scripts\DriftPhysics\sounds" />
     <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(GameDir)\scripts" Condition="!Exists('$(GameDir)\scripts\DriftPhysicsV.ini')" />
     <Message Importance="high" Text="Deployed to $(GameDir)\scripts" />
   </Target>

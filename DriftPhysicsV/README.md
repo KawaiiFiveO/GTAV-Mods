@@ -24,7 +24,12 @@ dotnet build -c Release -t:Deploy
 
 An existing `scripts/DriftPhysicsV.ini` is kept. To load a new build while the game runs, enter `Reload()` in the ScriptHookVDotNet console (**F4**).
 
-For nitro, install [RealisticNitro](../RealisticNitro/), a port of Eddlm's Realistic Nitro (included in the release).
+For nitro, enable in the `.ini`:
+
+```ini
+[Nitro]
+Enabled = true
+```
 
 ### Surface grip
 
@@ -36,7 +41,7 @@ To install, in OpenIV, replace `common/data/materials/materials.dat` in `mods/up
 
 ### NFS Heat Gauge
 
-Optional `driftgauge.ytd`: a speedometer in the style of Need for Speed: Heat. Nitro shows with RealisticNitro installed.
+Optional `driftgauge.ytd`: a speedometer in the style of Need for Speed: Heat. Nitro level shows with Nitro enabled.
 
 To install, in OpenIV, add `gauge/driftgauge.ytd` to `x64/textures/script_txds.rpf` in `mods/update/update.rpf`.
 

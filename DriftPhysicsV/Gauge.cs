@@ -59,12 +59,27 @@ namespace DriftPhysics
         /// <summary>Empty part of the nitro bottle.</summary>
         static readonly Color Navy = Color.FromArgb(255, 20, 50, 110);
 
+        // Rev beep: fade-out when it stops, seconds; hysteresis below the threshold RPM; after sounding SustainDelay s,
+        // the volume falls to the sustain fraction over SustainFade s.
+        const float BeepFadeOut = 0.02f, BeepHysteresis = 0.03f, SustainDelay = 1f, SustainFade = 2f;
+        /// <summary>Throttle input that counts as the accelerator held, 0 to 1.</summary>
+        const float BeepThrottle = 0.1f;
+
         readonly HudDraw hud = new HudDraw();
+        readonly ScriptAudio audio;
+        SoundClip beep;
+        SoundVoice beepVoice;
+        int beepGear;
+        float beepTime;
         bool requested;
         int requestTime, vehicle, swayVehicle;
 
         /// <summary>Whether driftgauge.ytd is installed; Probe finds out.</summary>
         public GaugeTexturesState Textures { get; private set; }
+        /// <summary>The gauge shows a car this frame, faded in or not; set by Update.</summary>
+        public bool Showing { get; private set; }
+        /// <summary>The gauge drew this frame; set by Update.</summary>
+        public bool Drawn { get; private set; }
         float visibility, time;
 
         // Last shown values, kept for the fade-out.
@@ -77,15 +92,22 @@ namespace DriftPhysics
         float accelRight, accelForward;
         PointF sway, swaySpeed;
 
+        public Gauge(ScriptAudio audio)
+        {
+            this.audio = audio;
+        }
+
         /// <summary>Measures and draws the gauge for this frame.</summary>
-        public void Update(VehicleState s, bool hasCar, Config config)
+        public void Update(VehicleState s, bool hasCar, Config config, Nitro nitroModule)
         {
             float dt = Game.LastFrameTime;
             time += dt;
             bool show = hasCar && s.Vehicle.Driver == Game.Player.Character && !IsHudHidden();
+            Showing = show && Textures == GaugeTexturesState.Installed;
+            Drawn = false;
             if (show)
             {
-                Measure(s, dt);
+                Measure(s, dt, nitroModule);
                 Sway(s, dt, config);
             }
             visibility = Approach(visibility, show ? 1f : 0f, dt / FadeTime);
@@ -101,7 +123,35 @@ namespace DriftPhysics
             Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderBeforeHud);
             Draw(config);
             Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderDefault);
-            NitroLink.PostGauge();
+            Drawn = true;
+        }
+
+        /// <summary>
+        /// Rev beep, a looped buzzer while RPM is at GaugeRevBeepRpm or above in a forward gear with the accelerator
+        /// held, while the gauge shows.
+        /// Call every frame; showing is false when the gauge isn't the overlay.
+        /// </summary>
+        public void RevBeep(VehicleState s, bool showing, Config config)
+        {
+            bool on = config.GaugeRevBeep && showing && s.Vehicle != null && s.Gear >= 1 && s.ThrottleInput >= BeepThrottle;
+            if (beepVoice != null && (!on || s.Gear != beepGear || s.Rpm < config.GaugeRevBeepRpm - BeepHysteresis || !beepVoice.Playing))
+            {
+                audio.Stop(beepVoice, BeepFadeOut);
+                beepVoice = null;
+            }
+            else if (beepVoice == null && on && s.Rpm >= config.GaugeRevBeepRpm)
+            {
+                beep = beep ?? audio.Load("rev_beep");
+                beepVoice = audio.Play(beep, true, config.GaugeRevBeepVolume);
+                beepGear = s.Gear;
+                beepTime = 0f;
+            }
+            if (beepVoice != null)
+            {
+                beepTime += Game.LastFrameTime;
+                float sustain = MathUtil.Ramp(beepTime, SustainDelay, SustainDelay + SustainFade, 1f, config.GaugeRevBeepSustain);
+                audio.SetVolume(beepVoice, config.GaugeRevBeepVolume * sustain);
+            }
         }
 
         /// <summary>
@@ -134,7 +184,6 @@ namespace DriftPhysics
 
         public void Release()
         {
-            NitroLink.ClearGauge();
             if (requested)
             {
                 HudDraw.Release();
@@ -149,14 +198,15 @@ namespace DriftPhysics
                 || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT);
         }
 
-        void Measure(VehicleState s, float dt)
+        void Measure(VehicleState s, float dt, Nitro module)
         {
             Vehicle v = s.Vehicle;
             float h = Clamp01(Math.Min(v.BodyHealth, v.EngineHealth) / 1000f);
             bool newCar = v.Handle != vehicle || visibility <= 0f;
-            hasNitro = NitroLink.ReadLevel(v.Handle, out float level);
+            hasNitro = module.Vehicle == v;
+            float level = hasNitro ? module.Level : 0f;
             bool full = level >= 0.999f;
-            bool nowFiring = NitroLink.IsFiring(v.Handle);
+            bool nowFiring = hasNitro && module.Firing;
             if (newCar)
             {
                 vehicle = v.Handle;

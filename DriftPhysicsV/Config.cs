@@ -10,10 +10,12 @@ namespace DriftPhysics
     /// <summary>Settings from DriftPhysicsV.ini.</summary>
     sealed class Config
     {
-        public Keys MenuKey, OverlayKey, LogKey, MarkKey, DumpKey, EditKey, ReloadKey, SlidePowerKey, YawAssistKey, SteeringAssistKey, ModeKey, AirControlKey;
+        public Keys MenuKey, OverlayKey, LogKey, MarkKey, DumpKey, EditKey, ReloadKey, SlidePowerKey, YawAssistKey, SteeringAssistKey, ModeKey, AirControlKey, NitroToggleKey;
+        /// <summary>Key held to fire nitro, with optional modifiers.</summary>
+        public Keys NitroKey;
 
-        /// <summary>Gamepad buttons held together to open the menu; empty for none.</summary>
-        public GTA.Input.ControlAction[] MenuPad = new GTA.Input.ControlAction[0];
+        /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
+        public GTA.Input.ControlAction[] MenuPad = new GTA.Input.ControlAction[0], NitroPad = new GTA.Input.ControlAction[0];
 
         public ScriptSettings Ini;
 
@@ -27,6 +29,9 @@ namespace DriftPhysics
         /// <summary>Gauge moves with the car's g-force, by GaugeSwayAmount times the usual distance.</summary>
         public bool GaugeSway;
         public float GaugeSwayAmount;
+        /// <summary>Rev beep with the gauge from GaugeRevBeepRpm, at GaugeRevBeepVolume, falling to GaugeRevBeepSustain of it.</summary>
+        public bool GaugeRevBeep;
+        public float GaugeRevBeepRpm, GaugeRevBeepVolume, GaugeRevBeepSustain;
         public float MinSlipSpeed;
         /// <summary>Shows the CSV log, handling dump, and handling editor, in the menu and on their keys.</summary>
         public bool Debug;
@@ -51,6 +56,8 @@ namespace DriftPhysics
                 SteeringAssistKey = GetKey(ini, "SteeringAssist", Keys.None),
                 ModeKey = GetKey(ini, "Mode", Keys.None),
                 AirControlKey = GetKey(ini, "AirControl", Keys.None),
+                NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
+                NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
                 Ini = ini,
 
                 OverlayAtStart = ParseOverlay(ini.GetValue("Telemetry", "OverlayAtStart", "Off")),
@@ -68,19 +75,16 @@ namespace DriftPhysics
                 GaugeScale = ini.GetValue("Telemetry", "GaugeScale", 1f),
                 GaugeSway = ini.GetValue("Telemetry", "GaugeSway", false),
                 GaugeSwayAmount = Math.Max(0f, ini.GetValue("Telemetry", "GaugeSwayAmount", 1f)),
+                GaugeRevBeep = ini.GetValue("Telemetry", "GaugeRevBeep", false),
+                GaugeRevBeepRpm = ini.GetValue("Telemetry", "GaugeRevBeepRpm", 0.95f),
+                GaugeRevBeepVolume = Math.Max(0f, Math.Min(1f, ini.GetValue("Telemetry", "GaugeRevBeepVolume", 0.3f))),
+                GaugeRevBeepSustain = Math.Max(0f, Math.Min(1f, ini.GetValue("Telemetry", "GaugeRevBeepSustain", 0.6f))),
                 MinSlipSpeed = ini.GetValue("Telemetry", "MinSlipSpeed", 1f),
                 Debug = ini.GetValue("Debug", "Enabled", false),
             };
 
-            var pad = new List<GTA.Input.ControlAction>();
-            foreach (string part in ini.GetValue("Keys", "MenuPad", "").Split('+'))
-            {
-                if (Enum.TryParse(part.Trim(), true, out GTA.Input.ControlAction action))
-                {
-                    pad.Add(action);
-                }
-            }
-            s.MenuPad = pad.ToArray();
+            s.MenuPad = GetPad(ini, "MenuPad", "");
+            s.NitroPad = GetPad(ini, "NitroPad", "ScriptRT+ScriptRDown");
 
             // ScriptSettings can't list sections, so read the headers directly.
             if (File.Exists(path))
@@ -95,6 +99,20 @@ namespace DriftPhysics
                 }
             }
             return s;
+        }
+
+        /// <summary>Gamepad buttons joined with +; empty for none.</summary>
+        static GTA.Input.ControlAction[] GetPad(ScriptSettings ini, string name, string fallback)
+        {
+            var pad = new List<GTA.Input.ControlAction>();
+            foreach (string part in ini.GetValue("Keys", name, fallback).Split('+'))
+            {
+                if (Enum.TryParse(part.Trim(), true, out GTA.Input.ControlAction action))
+                {
+                    pad.Add(action);
+                }
+            }
+            return pad.ToArray();
         }
 
         /// <summary>The key set for name; "None" leaves it unbound; missing or unreadable gives fallback.</summary>
