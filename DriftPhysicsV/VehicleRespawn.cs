@@ -48,7 +48,7 @@ namespace DriftPhysics
 
             Ped player = Game.Player.Character;
             old.Delete();
-            Vehicle car = Vehicle.Create(model, position, heading);
+            Vehicle car = GameApi.CreateVehicle(model, position, heading);
             if (car == null)
             {
                 return null;

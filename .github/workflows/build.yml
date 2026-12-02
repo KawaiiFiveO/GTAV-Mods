@@ -1,5 +1,5 @@
-# Builds DriftPhysicsV on each push and pull request. A tag like v1.0.0 also packages the release zip and creates a
-# draft GitHub release with it.
+# Builds DriftPhysicsV on each push and pull request. A tag like v1.0.0 also creates a draft GitHub release
+# with the Legacy and Enhanced zips.
 name: Build
 
 on:
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # DriftPhysicsV compiles against the ScriptHookVDotNet3.dll the game loads; the nightly release holds it.
+      # The same DLL runs on Legacy and Enhanced; it compiles against Legacy's ScriptHookVDotNet3.dll, from the nightly release.
       - name: Download ScriptHookVDotNet
         shell: pwsh
         run: |
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
-          else { $v = '1.3.0-dev.' + $env:GITHUB_SHA.Substring(0, 7) }
+          else { $v = '1.4.0-dev.' + $env:GITHUB_SHA.Substring(0, 7) }
           "VERSION=$v" >> $env:GITHUB_ENV
 
       - name: Build DriftPhysicsV

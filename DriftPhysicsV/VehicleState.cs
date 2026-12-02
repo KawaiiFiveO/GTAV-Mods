@@ -1,6 +1,5 @@
 using System;
 using GTA;
-using GTA.Input;
 using GTA.Math;
 using GTA.Native;
 
@@ -131,10 +130,10 @@ namespace DriftPhysics
 
             // Disabled variants read the player's input even while another script disables the control.
             // The control is -1 for full left; negated so that left is positive, as for steering angle and yaw rate.
-            SteerInput = -Controls.GetDisabledControlNormal(ControlType.PlayerControl, ControlAction.VehicleMoveLeftRight);
-            ThrottleInput = Controls.GetDisabledControlNormal(ControlType.PlayerControl, ControlAction.VehicleAccelerate);
-            BrakeInput = Controls.GetDisabledControlNormal(ControlType.PlayerControl, ControlAction.VehicleBrake);
-            HandbrakeInput = Controls.IsDisabledControlPressed(ControlType.PlayerControl, ControlAction.VehicleHandbrake);
+            SteerInput = -GameApi.GetControlValue(Control.VehicleMoveLeftRight);
+            ThrottleInput = GameApi.GetControlValue(Control.VehicleAccelerate);
+            BrakeInput = GameApi.GetControlValue(Control.VehicleBrake);
+            HandbrakeInput = GameApi.IsControlHeld(Control.VehicleHandbrake);
 
             SteeringAngle = vehicle.SteeringAngle;
             Throttle = vehicle.ThrottlePower;
@@ -162,7 +161,7 @@ namespace DriftPhysics
                 VehicleWheel wheel = vehicle.Wheels[WheelIds[i]];
                 w.Contact = wheel.IsTouchingSurface;
                 w.Driven = wheel.IsDrivingWheel;
-                w.Surface = w.Contact ? wheel.SurfaceMaterial.ToString() : "";
+                w.Surface = w.Contact ? GameApi.GetSurfaceName(wheel) : "";
 
                 // Hub velocity in the car's frame: v + ω × r.
                 Vector3 r = vehicle.GetPositionOffset(vehicle.Bones[WheelBones[i]].Position);

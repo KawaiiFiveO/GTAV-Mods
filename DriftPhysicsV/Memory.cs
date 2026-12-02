@@ -52,7 +52,7 @@ namespace DriftPhysics
             get { InitModule(); return moduleStart; }
         }
 
-        /// <summary>True when the address is inside GTA5.exe's image, where vtables live.</summary>
+        /// <summary>True when the address is inside the game executable's image, where vtables live.</summary>
         public static bool IsInModule(IntPtr address)
         {
             InitModule();

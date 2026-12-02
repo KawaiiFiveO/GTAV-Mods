@@ -1,4 +1,4 @@
-// DriftPhysics: NFSU2-style driving physics for GTA V Legacy (build 3725), ScriptHookVDotNet v3.
+// DriftPhysics: NFSU2-style driving physics for GTA V Legacy and Enhanced, ScriptHookVDotNet v3.
 // Design and order of work: driving-physics-plan.md at the workspace root.
 
 using System;
@@ -7,6 +7,7 @@ using System.IO;
 using System.Windows.Forms;
 using GTA;
 using GTA.UI;
+using Control = GTA.Control;
 
 namespace DriftPhysics
 {
@@ -193,9 +194,9 @@ namespace DriftPhysics
                 return;
             }
             bool held = true;
-            foreach (GTA.Input.ControlAction action in config.MenuPad)
+            foreach (Control action in config.MenuPad)
             {
-                held &= GTA.Input.Controls.IsDisabledControlPressed(GTA.Input.ControlType.PlayerControl, action);
+                held &= GameApi.IsControlHeld(action);
             }
             if (held && !menuPadHeld && Game.LastInputMethod == InputMethod.GamePad)
             {
@@ -541,7 +542,7 @@ namespace DriftPhysics
 
         static void Notify(string message)
         {
-            Notification.PostTicker(Title + " " + message, false);
+            GameApi.Notify(Title + " " + message);
         }
     }
 }

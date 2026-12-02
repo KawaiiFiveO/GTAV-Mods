@@ -1,10 +1,12 @@
 # DriftPhysicsV
 
-DriftPhysicsV overhauls the driving physics of GTA V Legacy and adds NFS-style drifting. Vehicle handling is based on NFSU2, adapted for modern GTA.
+DriftPhysicsV overhauls the driving physics of GTA V and adds NFS-style drifting. Vehicle handling is based on NFSU2, adapted for modern GTA.
 
 ## Installation
 
-Requires ScriptHookVDotNet 3.7.0 nightly (3.7.0.206) or later; 3.6.0 doesn't work. Tested with GTA V Legacy build 3725.
+Legacy: Requires ScriptHookVDotNet 3.7.0 nightly (3.7.0.206) or later; 3.6.0 doesn't work. Tested with GTA V Legacy build 3725.
+
+Enhanced: Requires ScriptHookVDotNet Enhanced 1.1.0.6 or later. Tested with GTA V Enhanced build 1.0.1158.13.
 
 **Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
 
@@ -36,7 +38,9 @@ To install, in OpenIV, replace `common/data/materials/materials.dat` in `mods/up
 
 Optional `driftgauge.ytd`: a speedometer in the style of Need for Speed: Heat. Nitro level shows with Nitro enabled.
 
-To install, in OpenIV, add `gauge/driftgauge.ytd` to `x64/textures/script_txds.rpf` in `mods/update/update.rpf`.
+Legacy: To install, in OpenIV, add `gauge/driftgauge.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
+
+Enhanced: To install, in your RPF editor, add `gauge/enhanced/driftgauge.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
 
 Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using GTA;
+using Control = GTA.Control;
 
 namespace DriftPhysics
 {
@@ -15,7 +16,7 @@ namespace DriftPhysics
         public Keys NitroKey;
 
         /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
-        public GTA.Input.ControlAction[] MenuPad = new GTA.Input.ControlAction[0], NitroPad = new GTA.Input.ControlAction[0];
+        public Control[] MenuPad = new Control[0], NitroPad = new Control[0];
 
         public IniFile Ini;
 
@@ -102,12 +103,12 @@ namespace DriftPhysics
         }
 
         /// <summary>Gamepad buttons joined with +; empty for none.</summary>
-        static GTA.Input.ControlAction[] GetPad(IniFile ini, string name, string fallback)
+        static Control[] GetPad(IniFile ini, string name, string fallback)
         {
-            var pad = new List<GTA.Input.ControlAction>();
+            var pad = new List<Control>();
             foreach (string part in ini.GetValue("Keys", name, fallback).Split('+'))
             {
-                if (Enum.TryParse(part.Trim(), true, out GTA.Input.ControlAction action))
+                if (Enum.TryParse(part.Trim(), true, out Control action))
                 {
                     pad.Add(action);
                 }

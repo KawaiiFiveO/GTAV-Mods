@@ -58,7 +58,7 @@ namespace DriftPhysics
             {
                 // Asked for at start in the INI, but not installed.
                 Overlay = OverlayMode.Off;
-                Notification.PostTicker("~b~DriftPhysicsV~w~: gauge textures not found. Install driftgauge.ytd.", false);
+                GameApi.Notify("~b~DriftPhysicsV~w~: gauge textures not found. Install driftgauge.ytd.");
             }
             bool gaugeOn = Overlay == OverlayMode.Gauge;
             if (gaugeOn)

@@ -8,8 +8,11 @@
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>1.3.0</Version>
-    <!-- GameDir comes from ..\GameDir.props via ..\Directory.Build.props. -->
+    <Version>1.4.0</Version>
+    <!-- GameDir comes from ..\GameDir.props via ..\Directory.Build.props. It is the Legacy game: the DLL is compiled
+         against ScriptHookVDotNet 3.7 nightly and runs on Enhanced too. -->
+    <!-- Game folder that Deploy copies to; the Enhanced folder to test there. -->
+    <DeployDir Condition="'$(DeployDir)' == ''">$(GameDir)</DeployDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,10 +38,10 @@
     <Sound Include="sounds\*.wav" />
   </ItemGroup>
   <Target Name="Deploy" DependsOnTargets="Build">
-    <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(GameDir)\scripts" />
-    <Copy SourceFiles="@(Sound)" DestinationFolder="$(GameDir)\scripts\DriftPhysics\sounds" />
-    <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(GameDir)\scripts" Condition="!Exists('$(GameDir)\scripts\DriftPhysicsV.ini')" />
-    <Message Importance="high" Text="Deployed to $(GameDir)\scripts" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(DeployDir)\scripts" />
+    <Copy SourceFiles="@(Sound)" DestinationFolder="$(DeployDir)\scripts\DriftPhysics\sounds" />
+    <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(DeployDir)\scripts" Condition="!Exists('$(DeployDir)\scripts\DriftPhysicsV.ini')" />
+    <Message Importance="high" Text="Deployed to $(DeployDir)\scripts" />
   </Target>
 
 </Project>

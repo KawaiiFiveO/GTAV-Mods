@@ -199,7 +199,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Finds the SubHandlingData atArray: at its known offset, else by shape, a pointer to 1 to 8 slots, each
-        /// null or an object whose first qword is a vtable in GTA5.exe, at least one not null.
+        /// null or an object whose first qword is a vtable in the game executable, at least one not null.
         /// Returns its offset in CHandlingData, or -1.
         /// </summary>
         static int FindSubHandlingArray(IntPtr handling, out IntPtr items, out int count)

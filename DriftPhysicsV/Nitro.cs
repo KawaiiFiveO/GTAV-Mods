@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
+using Control = GTA.Control;
 
 namespace DriftPhysics
 {
@@ -528,9 +529,9 @@ namespace DriftPhysics
             {
                 return false;
             }
-            foreach (GTA.Input.ControlAction action in config.NitroPad)
+            foreach (Control action in config.NitroPad)
             {
-                if (!GTA.Input.Controls.IsDisabledControlPressed(GTA.Input.ControlType.PlayerControl, action))
+                if (!GameApi.IsControlHeld(action))
                 {
                     return false;
                 }

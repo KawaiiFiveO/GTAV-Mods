@@ -9,7 +9,7 @@ Requirements
 ------------
 
 - GTA V Legacy, build 3725 or later
-- ScriptHookV
+- ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
 - OpenIV (optional, for NFS Heat Gauge/surface grip)
 
@@ -30,7 +30,7 @@ To install, copy the following files into the scripts/ folder, next to GTA5.exe:
 Usage
 -----
 
-F7 opens the menu: driving mode, overlay, and a switch for each assist.
+F7 opens the menu:
 
     Adaptive   Transitions smoothly between grip and drift based on your inputs and vehicle movement; default
     Grip       Stability assists for grip driving
