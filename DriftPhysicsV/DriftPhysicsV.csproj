@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>1.1.0</Version>
+    <Version>1.3.0</Version>
     <!-- GameDir comes from ..\GameDir.props via ..\Directory.Build.props. -->
   </PropertyGroup>
 

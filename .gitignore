@@ -14,3 +14,6 @@ previews/
 # Gauge textures drawn by build_gauge_textures.py; packed into driftgauge.ytd
 DriftPhysicsV/gauge/textures/
 DriftPhysicsV/gauge/*.otf
+
+# Python bytecode
+__pycache__/

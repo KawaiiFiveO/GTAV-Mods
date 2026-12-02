@@ -277,6 +277,9 @@ namespace DriftPhysics
             m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
             m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
             m.AddToggle("Nitro", "Nitro on the Nitro key. Recharges from drifting, air time, and near misses with traffic.", () => nitro.On, SetNitro);
+            m.AddAction(() => "Nitro charges: " + ChargesName(),
+                "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
+                NextCharges, false);
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
             m.AddAction(() => "Overlay: " + telemetry.Overlay,
@@ -397,6 +400,14 @@ namespace DriftPhysics
         {
             nitro.On = on;
             Notify("nitro " + OnOff(on));
+        }
+
+        string ChargesName() => nitro.Charges == 0 ? "Off" : nitro.Charges.ToString();
+
+        void NextCharges()
+        {
+            nitro.Charges = (nitro.Charges + 1) % (Nitro.MaxCharges + 1);
+            Notify("nitro charges " + ChargesName());
         }
 
         void SetAirControl(bool on)

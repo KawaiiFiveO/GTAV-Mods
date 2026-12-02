@@ -115,7 +115,9 @@ namespace DriftPhysics
                 text.Add($"Torque  nitro {power.Nitro:F2}  total {power.Total:F2}");
                 if (nitro.Vehicle != null)
                 {
-                    text.Add($"Nitro  level {nitro.Level:F2}{(nitro.Firing ? "  ~b~firing~w~" : "")}"
+                    text.Add($"Nitro  level {nitro.Level:F2}"
+                        + (nitro.Charges > 0 ? $"  charges {nitro.Ready}/{nitro.Charges}  ring {nitro.Ring:F2}" : "")
+                        + (nitro.Firing ? "  ~b~firing~w~" : "")
                         + (config.Debug ? $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText(nitro) : ""));
                 }
                 if (config.Debug)
@@ -230,7 +232,7 @@ namespace DriftPhysics
                 "native_pitch_rate", "native_roll_rate", "native_yaw_rate", "in_air",
                 "steer_in", "throttle_in", "brake_in", "handbrake_in",
                 "steer_angle", "throttle", "brake", "gear", "rpm", "turbo_installed", "turbo", "wheel_speed",
-                "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier", "nitro_level", "nitro_firing",
+                "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier", "nitro_level", "nitro_firing", "nitro_charges", "nitro_ready", "nitro_ring",
                 "yaw_on", "yaw_assist", "yaw_c", "yaw_rollpitch_c", "yaw_damp_rate", "yaw_align_accel", "yaw_rate_world",
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
                 "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum",
@@ -286,6 +288,7 @@ namespace DriftPhysics
             Add(s.SteeringAngle); Add(s.Throttle); Add(s.Brake); Add(s.Gear); Add(s.Rpm); Add(s.TurboInstalled ? 1 : 0); Add(s.Turbo); Add(s.WheelSpeed);
             SlidePowerResult p = power.Player;
             Add(p.Angle); Add(p.SpeedFactor); Add(p.AngleFactor); Add(p.Multiplier); Add(power.Nitro); Add(power.Total); Add(nitro.Level); Add(nitro.Firing ? 1 : 0);
+            Add(nitro.Charges); Add(nitro.Ready); Add(nitro.Ring);
             YawAssistResult y = yaw.Player;
             Add(yaw.On ? 1 : 0); Add(y.State); Add(y.C); Add(y.RollPitchC); Add(y.YawDampRate); Add(y.AlignAccel); Add(s.WorldYawRate);
             SteeringAssistResult c = steering.Player;

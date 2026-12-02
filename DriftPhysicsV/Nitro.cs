@@ -35,21 +35,32 @@ namespace DriftPhysics
 
     /// <summary>
     /// Nitro after NFSU2's: a tank in seconds of firing, boost as a fraction of engine torque. Recharges over time and
-    /// from tricks: drifting, air time, and near misses with traffic. Each car keeps its own level.
+    /// from tricks: drifting, air time, and near misses with traffic. Each car keeps its own level. With Charges, the
+    /// tank is split into that many charges, and each press of the Nitro key burns one whole charge.
     /// </summary>
     sealed class Nitro
     {
         const float NearMissRange = 15f, NearMissExit = 1f;
         const int NearMissScanMs = 100, PruneMs = 5000;
+        /// <summary>Most charges, as many bottles as fit on the gauge.</summary>
+        public const int MaxCharges = 4;
+        /// <summary>Seconds the ring stays empty after a burn before it shows the next charge.</summary>
+        const float RingReturnDelay = 0.2f;
+        /// <summary>Margin for a level that is a whole number of charges.</summary>
+        const float ChargeEpsilon = 1e-4f;
 
         readonly PerHandling<NitroSettings> settings = new PerHandling<NitroSettings>("Nitro", NitroSettings.Read);
         readonly Dictionary<int, CarLevel> levels = new Dictionary<int, CarLevel>();
         readonly Dictionary<int, PassState> passes = new Dictionary<int, PassState>();
         Vehicle[] nearby = new Vehicle[0];
         int nextScan, nextPrune;
+        bool wasHeld;
+        CarLevel lastCar;
 
         /// <summary>In-game switch; [Nitro] Enabled at game start.</summary>
         public bool On;
+        /// <summary>Charges in a full tank, 1 to MaxCharges; 0 fires the tank while the key is held.</summary>
+        public int Charges;
         public float EmptyCooldown = 2f, PassiveFill, PassiveDelay = 1f, TrickFill = 11f;
         public bool DriftTrick = true, AirTrick = true, NearMissTrick = true;
         public float DriftAngle = 15f, DriftSpeed = 8f, AirMinTime = 0.3f, AirSpeed = 10f;
@@ -62,6 +73,16 @@ namespace DriftPhysics
         /// <summary>Level of the player's vehicle, 0 to 1.</summary>
         public float Level { get; private set; }
         public bool Firing { get; private set; }
+        /// <summary>Charges ready to fire; 0 without Charges.</summary>
+        public int Ready { get; private set; }
+        /// <summary>With Charges: what is left of the burning charge, 0 to 1, and the next charge's refill, 0 to 1.</summary>
+        public float Burn { get; private set; }
+        public float Refill { get; private set; }
+        /// <summary>
+        /// Nitro ring's fill, 0 to 1: the level; with Charges, what is left of the burning charge, full while a charge
+        /// is ready, else the next charge's refill.
+        /// </summary>
+        public float Ring { get; private set; }
         /// <summary>1 + Boost while firing, else 1.</summary>
         public float Multiplier { get; private set; } = 1f;
         /// <summary>Last trick that recharged, for the Full overlay.</summary>
@@ -74,6 +95,8 @@ namespace DriftPhysics
         {
             public int Model;
             public float Level = 1f, Cooldown, SinceFiring = float.MaxValue, AirTime, NearMissLeft;
+            /// <summary>With Charges: what is left of the burning charge, 0 to 1, and seconds left of the ring's delay.</summary>
+            public float Burn, RingHold;
         }
 
         sealed class PassState
@@ -88,6 +111,7 @@ namespace DriftPhysics
             if (atStart)
             {
                 On = ini.GetValue("Nitro", "Enabled", false);
+                Charges = Math.Max(0, Math.Min(MaxCharges, ini.GetValue("Nitro", "Charges", 0)));
             }
             EmptyCooldown = Math.Max(0f, ini.GetValue("Nitro", "EmptyCooldown", 2f));
             PassiveFill = Math.Max(0f, ini.GetValue("Nitro", "PassiveFill", 0f));
@@ -132,6 +156,7 @@ namespace DriftPhysics
                 car.Level = 1f;
                 car.Cooldown = 0f;
                 Level = 1f;
+                Ready = Charges;
             }
         }
 
@@ -144,19 +169,25 @@ namespace DriftPhysics
             Firing = false;
             Multiplier = 1f;
             Vehicle = null;
-            Level = 0f;
+            Level = Ring = Burn = Refill = 0f;
+            Ready = 0;
             Prune();
+            bool held = IsInputHeld(config);
+            bool pressed = held && !wasHeld;
+            wasHeld = held;
             Ped player = Game.Player.Character;
             Vehicle v = player.CurrentVehicle;
             if (!On || v == null || !v.Exists() || v.Driver != player || !IsLand(v) || !player.IsSittingInVehicle(v))
             {
                 passes.Clear();
+                EndBurn(null);
                 return;
             }
             string handlingName = hasCar && state.Vehicle == v ? state.HandlingName : NameOf(v);
             NitroSettings s = For(handlingName);
             if (!s.Enabled)
             {
+                EndBurn(null);
                 return;
             }
             Vehicle = v;
@@ -166,22 +197,31 @@ namespace DriftPhysics
                 car = new CarLevel { Model = v.Model.Hash };
                 levels[v.Handle] = car;
             }
+            EndBurn(car);
 
             float dt = Game.LastFrameTime;
             car.Cooldown = Math.Max(0f, car.Cooldown - dt);
-            if (IsInputHeld(config) && car.Level > 0f && car.Cooldown <= 0f)
+            if (Charges > 0)
             {
-                car.Level -= dt / s.Tank;
-                car.SinceFiring = 0f;
-                if (car.Level <= 0f)
+                FireCharge(car, s, pressed, dt);
+            }
+            else
+            {
+                car.Burn = car.RingHold = 0f;
+                if (held && car.Level > 0f && car.Cooldown <= 0f)
                 {
-                    car.Level = 0f;
-                    car.Cooldown = EmptyCooldown;
-                }
-                else
-                {
-                    Firing = true;
-                    Multiplier = 1f + s.Boost;
+                    car.Level -= dt / s.Tank;
+                    car.SinceFiring = 0f;
+                    if (car.Level <= 0f)
+                    {
+                        car.Level = 0f;
+                        car.Cooldown = EmptyCooldown;
+                    }
+                    else
+                    {
+                        Firing = true;
+                        Multiplier = 1f + s.Boost;
+                    }
                 }
             }
 
@@ -205,6 +245,64 @@ namespace DriftPhysics
                 LastTrick = trick;
             }
             Level = car.Level;
+            if (Charges > 0)
+            {
+                Ready = ReadyCharges(car.Level);
+                Burn = car.Burn;
+                Refill = Math.Max(0f, Math.Min(1f, car.Level * Charges - Ready));
+                Ring = car.Burn > 0f ? car.Burn : car.RingHold > 0f ? 0f : Ready > 0 ? 1f : Refill;
+            }
+            else
+            {
+                Ring = car.Level;
+            }
+        }
+
+        int ReadyCharges(float level) => Math.Min(Charges, (int)Math.Floor(level * Charges + ChargeEpsilon));
+
+        /// <summary>A press takes one ready charge from the level and burns it over Tank / Charges seconds.</summary>
+        void FireCharge(CarLevel car, NitroSettings s, bool pressed, float dt)
+        {
+            car.RingHold = Math.Max(0f, car.RingHold - dt);
+            int ready = ReadyCharges(car.Level);
+            if (pressed && car.Burn <= 0f && ready > 0)
+            {
+                // In whole charges, keeping the next charge's refill.
+                float refill = Math.Max(0f, car.Level * Charges - ready);
+                car.Level = Math.Min(1f, (ready - 1 + refill) / Charges);
+                car.Burn = 1f;
+                car.RingHold = 0f;
+            }
+            if (car.Burn <= 0f)
+            {
+                return;
+            }
+            car.Burn -= dt * Charges / s.Tank;
+            car.SinceFiring = 0f;
+            if (car.Burn > 0f)
+            {
+                Firing = true;
+                Multiplier = 1f + s.Boost;
+            }
+            else
+            {
+                // The ring stays empty a moment, then shows the next charge.
+                car.Burn = 0f;
+                if (ReadyCharges(car.Level) > 0)
+                {
+                    car.RingHold = RingReturnDelay;
+                }
+            }
+        }
+
+        /// <summary>Ends the burn of the car driven last frame when the player no longer drives it.</summary>
+        void EndBurn(CarLevel current)
+        {
+            if (lastCar != null && lastCar != current)
+            {
+                lastCar.Burn = lastCar.RingHold = 0f;
+            }
+            lastCar = current;
         }
 
         /// <summary>The trick that recharges this frame, or null.</summary>

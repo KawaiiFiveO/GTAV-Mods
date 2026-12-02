@@ -28,6 +28,8 @@ namespace DriftPhysics
         const int RpmGlowAlpha = 115, NitroGlowAlpha = 204, NitroFiringGlowAlpha = 255, HealthGlowAlpha = 64, HealthTrackAlpha = 115;
         /// <summary>Nitro bottle's alpha: slightly see-through.</summary>
         const int BottleAlpha = 225;
+        /// <summary>With nitro charges: each bottle's size against the one bottle, and the space between them, pixels.</summary>
+        const float ChargeBottleScale = 0.7f, ChargeBottleSpace = 3.5f;
         /// <summary>Blue glow behind the speed while nitro fires, pixels.</summary>
         const float SpeedGlowWidth = 84f, SpeedGlowHeight = 44f;
 
@@ -83,8 +85,8 @@ namespace DriftPhysics
         float visibility, time;
 
         // Last shown values, kept for the fade-out.
-        float rpm, speed, nitro, health = 1f, trail = 1f, trailHold, flash, glow, firingTime;
-        int gear;
+        float rpm, speed, nitro, nitroBurn, nitroRefill, health = 1f, trail = 1f, trailHold, flash, bottleFlash, glow, firingTime;
+        int gear, charges, nitroReady, wasReady, flashBottle;
         bool hasNitro, firing, wasFull;
 
         // Sway: last velocity, smoothed acceleration in g along the car's right and forward, and the spring's state.
@@ -204,8 +206,9 @@ namespace DriftPhysics
             float h = Clamp01(Math.Min(v.BodyHealth, v.EngineHealth) / 1000f);
             bool newCar = v.Handle != vehicle || visibility <= 0f;
             hasNitro = module.Vehicle == v;
-            float level = hasNitro ? module.Level : 0f;
-            bool full = level >= 0.999f;
+            float ring = hasNitro ? module.Ring : 0f;
+            bool full = ring >= 0.999f;
+            int ready = hasNitro ? module.Ready : 0;
             bool nowFiring = hasNitro && module.Firing;
             if (newCar)
             {
@@ -213,8 +216,9 @@ namespace DriftPhysics
                 rpm = s.Rpm;
                 health = trail = h;
                 trailHold = 0f;
-                flash = glow = 0f;
+                flash = bottleFlash = glow = 0f;
                 wasFull = full;
+                wasReady = ready;
                 firing = nowFiring;
             }
 
@@ -222,16 +226,30 @@ namespace DriftPhysics
             speed = s.Speed;
             gear = s.Gear;
 
-            // Nitro: a white flash when the tank refills, and repeated flashes while it fires.
-            if (hasNitro && full && !wasFull)
+            // Nitro: a white flash of the ring when it fills or a charge refills, and of the bottle that filled: the one
+            // bottle when the tank fills, or the charge's. Repeated flashes while it fires.
+            charges = hasNitro ? module.Charges : 0;
+            bool ringFilled = hasNitro && full && !wasFull && !nowFiring;
+            bool chargeFilled = hasNitro && ready > wasReady;
+            if (ringFilled || chargeFilled)
             {
                 flash = 1f;
+            }
+            if (charges == 0 ? ringFilled : chargeFilled)
+            {
+                bottleFlash = 1f;
+                flashBottle = ready - 1;
             }
             firingTime = nowFiring && !firing ? 0f : firingTime + dt;
             firing = nowFiring;
             wasFull = full;
-            nitro = level;
+            wasReady = ready;
+            nitro = ring;
+            nitroReady = ready;
+            nitroBurn = hasNitro ? module.Burn : 0f;
+            nitroRefill = hasNitro ? module.Refill : 0f;
             flash = Math.Max(0f, flash - dt / FlashTime);
+            bottleFlash = Math.Max(0f, bottleFlash - dt / FlashTime);
             glow = Approach(glow, firing ? 1f : 0f, dt / GlowTime);
 
             // Health: the lost part stays as a trail, then shrinks to the new level.
@@ -391,14 +409,22 @@ namespace DriftPhysics
             // Icons.
             if (hasNitro)
             {
-                // Bottle: dark navy, filled from the bottom to the nitro level by drawing its lower part again.
+                // Bottle: dark navy, filled from the bottom to the nitro level; with charges, a smaller bottle for each.
                 float by = cy + T.BottleY * k, bw = T.BottleWidth * k, bh = T.BottleHeight * k;
-                hud.Sprite("bottle", cx, by, bw, bh, WithAlpha(Navy, BottleAlpha));
-                float v = T.BottleFillBottom - (T.BottleFillBottom - T.BottleFillTop) * Clamp01(nitro);
-                if (v < T.BottleFillBottom)
+                Color empty = WithAlpha(Navy, BottleAlpha);
+                if (charges > 0)
                 {
-                    hud.Sprite("bottle", cx, by - bh / 2f + bh * (1f + v) / 2f, bw, bh * (1f - v),
-                        WithAlpha(nitroColor, BottleAlpha), 0f, 0f, v, 1f, 1f);
+                    // Only the burning bottle flashes while firing.
+                    NitroBottles.Row(hud, cx, by + bh / 2f, bw * ChargeBottleScale, bh * ChargeBottleScale, ChargeBottleSpace * k,
+                        charges, nitroReady, nitroBurn, nitroRefill, empty, WithAlpha(Blue, BottleAlpha), flashBottle,
+                        WithAlpha(Lerp(Blue, Color.White, bottleFlash), BottleAlpha),
+                        WithAlpha(Lerp(BlueFiring, Color.White, strobe), BottleAlpha));
+                }
+                else
+                {
+                    Color baseColor = firing ? BlueFiring : Blue;
+                    NitroBottles.Draw(hud, cx, by, bw, bh, nitro, empty,
+                        WithAlpha(Lerp(baseColor, Color.White, Math.Max(bottleFlash, strobe)), BottleAlpha));
                 }
             }
             PointF w = HudDraw.Polar(cx, cy, T.WrenchRadius * k, T.WrenchAngle);

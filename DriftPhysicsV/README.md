@@ -6,7 +6,7 @@ DriftPhysicsV overhauls the driving physics of GTA V Legacy and adds NFS-style d
 
 Requires ScriptHookVDotNet 3.7.0 nightly (3.7.0.206) or later; 3.6.0 doesn't work. Tested with GTA V Legacy build 3725.
 
-**Not compatible:** Drive V, InversePower, other mods that change handling. Uninstall them first.
+**Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
 
 To install DriftPhysicsV, download the latest [Release](https://github.com/KawaiiFiveO/GTAV-Mods/releases/latest) and copy to the game's `scripts/` folder:
 
@@ -23,13 +23,6 @@ dotnet build -c Release -t:Deploy
 ```
 
 An existing `scripts/DriftPhysicsV.ini` is kept. To load a new build while the game runs, enter `Reload()` in the ScriptHookVDotNet console (**F4**).
-
-For nitro, enable in the `.ini`:
-
-```ini
-[Nitro]
-Enabled = true
-```
 
 ### Surface grip
 
@@ -48,6 +41,17 @@ To install, in OpenIV, add `gauge/driftgauge.ytd` to `x64/textures/script_txds.r
 Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
 
 To rebuild the textures, run `gauge/build_gauge_textures.py`; usage is in its docstring.
+
+### Nitro
+
+For nitro, enable it in the menu, or make it persistent in the `.ini`:
+
+```ini
+[Nitro]
+Enabled = true
+```
+
+You can also choose to enable charges or a screen effect.
 
 ## Configuration
 
