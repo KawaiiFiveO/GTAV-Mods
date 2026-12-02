@@ -17,7 +17,7 @@ namespace DriftPhysics
         /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
         public GTA.Input.ControlAction[] MenuPad = new GTA.Input.ControlAction[0], NitroPad = new GTA.Input.ControlAction[0];
 
-        public ScriptSettings Ini;
+        public IniFile Ini;
 
         public OverlayMode OverlayAtStart;
         public float MinimalX, MinimalY, MinimalScale;
@@ -41,7 +41,7 @@ namespace DriftPhysics
 
         public static Config Load(string path)
         {
-            ScriptSettings ini = ScriptSettings.Load(path);
+            IniFile ini = IniFile.Load(path);
             var s = new Config
             {
                 MenuKey = GetKey(ini, "Menu", Keys.F7),
@@ -102,7 +102,7 @@ namespace DriftPhysics
         }
 
         /// <summary>Gamepad buttons joined with +; empty for none.</summary>
-        static GTA.Input.ControlAction[] GetPad(ScriptSettings ini, string name, string fallback)
+        static GTA.Input.ControlAction[] GetPad(IniFile ini, string name, string fallback)
         {
             var pad = new List<GTA.Input.ControlAction>();
             foreach (string part in ini.GetValue("Keys", name, fallback).Split('+'))
@@ -116,7 +116,7 @@ namespace DriftPhysics
         }
 
         /// <summary>The key set for name; "None" leaves it unbound; missing or unreadable gives fallback.</summary>
-        static Keys GetKey(ScriptSettings ini, string name, Keys fallback)
+        static Keys GetKey(IniFile ini, string name, Keys fallback)
         {
             string text = ini.GetValue("Keys", name, "");
             if (text.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))

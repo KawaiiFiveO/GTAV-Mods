@@ -60,7 +60,7 @@ namespace DriftPhysics
             this.audio = audio;
         }
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             Sound = Enum.TryParse(ini.GetValue("Nitro", "Sound", "Custom").Trim(), true, out NitroSound sound) ? sound : NitroSound.Custom;
             SoundVolume = Clamp01(ini.GetValue("Nitro", "SoundVolume", 0.4f));

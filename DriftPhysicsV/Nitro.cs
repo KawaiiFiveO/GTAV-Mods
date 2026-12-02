@@ -14,7 +14,7 @@ namespace DriftPhysics
         public bool Enabled = true;
         public float Boost = 0.5f, Tank = 6f;
 
-        public static NitroSettings Read(ScriptSettings ini, string section, string prefix, NitroSettings fallback)
+        public static NitroSettings Read(IniFile ini, string section, string prefix, NitroSettings fallback)
         {
             NitroSettings d = fallback ?? new NitroSettings();
             return new NitroSettings
@@ -82,7 +82,7 @@ namespace DriftPhysics
             public NearMissPass Pass;
         }
 
-        public void Load(ScriptSettings ini, bool atStart)
+        public void Load(IniFile ini, bool atStart)
         {
             settings.Load(ini);
             if (atStart)

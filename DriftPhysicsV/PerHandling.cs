@@ -10,12 +10,12 @@ namespace DriftPhysics
     sealed class PerHandling<T> where T : class
     {
         /// <summary>Reads settings from section, keys with prefix, over fallback; fallback null means built-in defaults.</summary>
-        public delegate T Reader(ScriptSettings ini, string section, string prefix, T fallback);
+        public delegate T Reader(IniFile ini, string section, string prefix, T fallback);
 
         readonly string section;
         readonly Reader read;
         readonly Dictionary<string, T> cache = new Dictionary<string, T>();
-        ScriptSettings ini;
+        IniFile ini;
         T global;
 
         public PerHandling(string section, Reader read)
@@ -24,7 +24,7 @@ namespace DriftPhysics
             this.read = read;
         }
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             this.ini = ini;
             global = read(ini, section, "", null);

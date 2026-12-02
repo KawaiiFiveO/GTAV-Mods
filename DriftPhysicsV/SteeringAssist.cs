@@ -32,7 +32,7 @@ namespace DriftPhysics
         public bool SteerSpeedLimit = true;
         public float SteerSpeed = 180f, DriftSteerSpeed = 110f;
 
-        public static SteeringAssistSettings Read(ScriptSettings ini, string section, string prefix, SteeringAssistSettings fallback)
+        public static SteeringAssistSettings Read(IniFile ini, string section, string prefix, SteeringAssistSettings fallback)
         {
             SteeringAssistSettings d = fallback ?? new SteeringAssistSettings();
             return new SteeringAssistSettings
@@ -112,7 +112,7 @@ namespace DriftPhysics
         public bool On = true;
         public SteeringAssistResult Player;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
         }

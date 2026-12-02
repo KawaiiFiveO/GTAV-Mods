@@ -26,7 +26,7 @@ namespace DriftPhysics
         /// <summary>Roll and pitch damping: none below RollPitchMinSpeed, full from RollPitchFullSpeed, m/s; scaled by RollPitchStrength.</summary>
         public float RollPitchMinSpeed = 8.3f, RollPitchFullSpeed = 16.7f, RollPitchStrength = 1f;
 
-        public static YawAssistSettings Read(ScriptSettings ini, string section, string prefix, YawAssistSettings fallback)
+        public static YawAssistSettings Read(IniFile ini, string section, string prefix, YawAssistSettings fallback)
         {
             YawAssistSettings d = fallback ?? new YawAssistSettings();
             return new YawAssistSettings
@@ -82,7 +82,7 @@ namespace DriftPhysics
         public bool On = true;
         public YawAssistResult Player;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
         }

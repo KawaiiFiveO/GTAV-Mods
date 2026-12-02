@@ -35,7 +35,7 @@ namespace DriftPhysics
         public readonly Dictionary<string, float> Targets = new Dictionary<string, float>();
         readonly Dictionary<string, Dictionary<string, float>> factors = new Dictionary<string, Dictionary<string, float>>(StringComparer.OrdinalIgnoreCase);
 
-        public static RuleSettings Read(ScriptSettings ini)
+        public static RuleSettings Read(IniFile ini)
         {
             var s = new RuleSettings
             {

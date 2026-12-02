@@ -34,7 +34,7 @@ namespace DriftPhysics
         public float KickRise = 0.3f, KickSteer = 0.7f, KickTorque = 1.5f, KickTime = 0.4f;
         public float LiftThrottle = 0.2f, LiftTime = 0.35f, TransferSteer = 0.3f, LiftBlendOut = 0.5f;
 
-        public static AdaptiveModeSettings Read(ScriptSettings ini, string section, string prefix, AdaptiveModeSettings fallback)
+        public static AdaptiveModeSettings Read(IniFile ini, string section, string prefix, AdaptiveModeSettings fallback)
         {
             AdaptiveModeSettings d = fallback ?? new AdaptiveModeSettings();
             return new AdaptiveModeSettings
@@ -96,7 +96,7 @@ namespace DriftPhysics
         /// <summary>What started the current drift: handbrake, brake, feint, power, or slide.</summary>
         public string Trigger = "";
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
         }

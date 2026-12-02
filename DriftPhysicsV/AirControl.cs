@@ -10,7 +10,7 @@ namespace DriftPhysics
         /// <summary>Fraction of the player's mid-air rotation kept, per axis: pitch, roll, and yaw.</summary>
         public float Pitch = 0.25f, Roll = 0.25f, Yaw = 0.25f;
 
-        public static AirControlSettings Read(ScriptSettings ini, string section, string prefix, AirControlSettings fallback)
+        public static AirControlSettings Read(IniFile ini, string section, string prefix, AirControlSettings fallback)
         {
             AirControlSettings d = fallback ?? new AirControlSettings();
             return new AirControlSettings
@@ -46,7 +46,7 @@ namespace DriftPhysics
         public bool On = true;
         public AirControlResult Player;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
         }

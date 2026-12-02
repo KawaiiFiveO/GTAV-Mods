@@ -16,7 +16,7 @@ namespace DriftPhysics
         public float SpeedEnd = 35f;
 
         /// <summary>Reads [SlidePower], or with a prefix, the SlidePower.* keys of a handling section over fallback.</summary>
-        public static SlidePowerSettings Read(ScriptSettings ini, string section, string prefix, SlidePowerSettings fallback)
+        public static SlidePowerSettings Read(IniFile ini, string section, string prefix, SlidePowerSettings fallback)
         {
             SlidePowerSettings d = fallback ?? new SlidePowerSettings();
             return new SlidePowerSettings
@@ -53,7 +53,7 @@ namespace DriftPhysics
         readonly Dictionary<string, SlidePowerSettings> perHandlingDrift = new Dictionary<string, SlidePowerSettings>();
         readonly Dictionary<IntPtr, string> npcHandlingNames = new Dictionary<IntPtr, string>();
         SlidePowerSettings global = new SlidePowerSettings(), globalDrift = new SlidePowerSettings();
-        ScriptSettings ini;
+        IniFile ini;
         int nextNpcScan;
         Vehicle[] npcs = new Vehicle[0];
 
@@ -76,7 +76,7 @@ namespace DriftPhysics
         /// <summary>Torque multiplier added by an Adaptive mode kick; set by the script each frame.</summary>
         public float Kick;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             this.ini = ini;
             global = SlidePowerSettings.Read(ini, "SlidePower", "", null);

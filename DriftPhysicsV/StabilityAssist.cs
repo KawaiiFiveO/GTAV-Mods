@@ -15,7 +15,7 @@ namespace DriftPhysics
         /// <summary>Adds |sin pitch| to the boost, as NFSU2.</summary>
         public bool Pitch = true;
 
-        public static StabilityAssistSettings Read(ScriptSettings ini, string section, string prefix, StabilityAssistSettings fallback)
+        public static StabilityAssistSettings Read(IniFile ini, string section, string prefix, StabilityAssistSettings fallback)
         {
             StabilityAssistSettings d = fallback ?? new StabilityAssistSettings();
             return new StabilityAssistSettings
@@ -39,7 +39,7 @@ namespace DriftPhysics
         /// <summary>Largest extra front grip, as a fraction, and how fast it builds up and falls away, per second.</summary>
         public float MaxBoost = 0.25f, Rise = 0.5f, Fall = 1f;
 
-        public static GripBalanceSettings Read(ScriptSettings ini, string section, string prefix, GripBalanceSettings fallback)
+        public static GripBalanceSettings Read(IniFile ini, string section, string prefix, GripBalanceSettings fallback)
         {
             GripBalanceSettings d = fallback ?? new GripBalanceSettings();
             return new GripBalanceSettings
@@ -67,7 +67,7 @@ namespace DriftPhysics
         /// <summary>Countersteer latch angle, degrees, with grip settings.</summary>
         public float LatchAngle = 8f;
 
-        public static EdgeSettings Read(ScriptSettings ini, string section, string prefix, EdgeSettings fallback)
+        public static EdgeSettings Read(IniFile ini, string section, string prefix, EdgeSettings fallback)
         {
             EdgeSettings d = fallback ?? new EdgeSettings();
             return new EdgeSettings
@@ -134,7 +134,7 @@ namespace DriftPhysics
 
         public StabilityAssistResult Player;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
             balanceSettings.Load(ini);

@@ -15,7 +15,7 @@ namespace DriftPhysics
         public bool Downforce = true;
         public float GripMin = 0.4f;
 
-        public static DriftSetSettings Read(ScriptSettings ini, string section, string prefix, DriftSetSettings fallback)
+        public static DriftSetSettings Read(IniFile ini, string section, string prefix, DriftSetSettings fallback)
         {
             DriftSetSettings d = fallback ?? new DriftSetSettings();
             return new DriftSetSettings
@@ -59,7 +59,7 @@ namespace DriftPhysics
 
         public DriftSetResult Player;
 
-        public void Load(ScriptSettings ini)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
         }

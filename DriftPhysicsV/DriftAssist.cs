@@ -35,7 +35,7 @@ namespace DriftPhysics
         public bool Momentum = true;
         public float MomentumRefund = 0.6f, MomentumMinSlide = 10f, MomentumFullSlide = 25f, MomentumMinThrottle = 0.5f;
 
-        public static DriftAssistSettings Read(ScriptSettings ini, string section, string prefix, DriftAssistSettings fallback)
+        public static DriftAssistSettings Read(IniFile ini, string section, string prefix, DriftAssistSettings fallback)
         {
             DriftAssistSettings d = fallback ?? new DriftAssistSettings();
             return new DriftAssistSettings
@@ -113,7 +113,7 @@ namespace DriftPhysics
         public float Blend;
         public DriftAssistResult Player;
 
-        public void Load(ScriptSettings ini, bool first)
+        public void Load(IniFile ini, bool first)
         {
             settings.Load(ini);
         }

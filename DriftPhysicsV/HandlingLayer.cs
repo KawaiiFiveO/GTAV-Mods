@@ -91,7 +91,7 @@ namespace DriftPhysics
         public HashSet<IntPtr> Apply(Config config)
         {
             Messages.Clear();
-            ScriptSettings ini = config.Ini;
+            IniFile ini = config.Ini;
             Enabled = ini.GetValue("HandlingLayer", "Enabled", true);
             vanillaPolicy = ParsePolicy(ini.GetValue("HandlingLayer", "VanillaPolicy", "rules"), HandlingPolicy.Rules);
             addOnPolicy = ParsePolicy(ini.GetValue("HandlingLayer", "AddOnPolicy", "none"), HandlingPolicy.None);
@@ -340,7 +340,7 @@ namespace DriftPhysics
             }
         }
 
-        void ApplyProfile(ScriptSettings ini, string name, IntPtr address)
+        void ApplyProfile(IniFile ini, string name, IntPtr address)
         {
             Entry e = EntryFor(address);
             var block = new HandlingFields.Block((byte[])e.Loaded.Clone());
