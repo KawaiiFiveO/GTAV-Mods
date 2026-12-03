@@ -132,7 +132,7 @@ namespace DriftPhysics
                     + $"  latch {(c.Latched ? "yes" : "no")}  counter {(c.Countersteering ? "~g~yes~w~" : "no")}  lock {c.Lock:F1} base {c.BaseLock:F1}  target {c.Target:F1}  front slip {c.FrontSlip:F1} cap {c.SlipCap:F1}");
                 DriftAssistResult d = drift.Player;
                 text.Add((drift.Blend > 0f ? "Drift assist" : "Drift assist ~y~off~w~")
-                    + (d.Active ? $"  {d.Class.ToString().ToUpperInvariant()}  rear grip x{d.GripFactor:F3} (in {d.GripInput:F2})  yaw damp {d.YawDampRate:F1}/s  momentum {d.Momentum:F1} m/s2" : ""));
+                    + (d.Active ? $"  {d.Class.ToString().ToUpperInvariant()}  rear grip x{d.GripFactor:F3} (in {d.GripInput:F2})  yaw damp {d.YawDampRate:F1}/s  momentum {d.Momentum:F1} turn {d.MomentumTurn:F1} m/s2" : ""));
                 StabilityAssistResult sa = stability.Player;
                 DriftSetResult ds = driftSet.Player;
                 text.Add((sa.Active ? $"Stability assist  rear grip x{sa.GripFactor:F3}  collision {sa.Pulse:F2}  front grip x{sa.FrontFactor:F3}  edge trim x{sa.EdgeTrim:F3} limit {sa.EdgeLimit:F2}" : "Stability assist -")
@@ -235,7 +235,7 @@ namespace DriftPhysics
                 "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier", "nitro_level", "nitro_firing", "nitro_charges", "nitro_ready", "nitro_ring",
                 "yaw_on", "yaw_assist", "yaw_c", "yaw_rollpitch_c", "yaw_damp_rate", "yaw_align_accel", "yaw_rate_world",
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
-                "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum",
+                "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum", "da_momentum_turn",
                 "air_on", "air_active", "air_removed_pitch", "air_removed_roll", "air_removed_yaw",
                 "mode", "drift_blend", "adaptive_trigger", "sa_active", "sa_pulse", "sa_grip_factor", "gb_front_factor", "edge_trim", "edge_limit", "edge_damp_rate", "edge_fade", "ds_active", "ds_drive_bias_front", "df_factor", "rain_level",
             };
@@ -295,7 +295,7 @@ namespace DriftPhysics
             Add(steering.On ? 1 : 0); Add(c.Latched ? 1 : 0); Add(c.Countersteering ? 1 : 0); Add(c.Lock); Add(c.BaseLock); Add(c.Target); Add(c.Correction); Add(c.FrontSlip); Add(c.SlipCap);
             DriftAssistResult d = drift.Player;
             Add(drift.Blend); Add(d.Active ? 1 : 0); Add(d.Active ? d.Class.ToString().ToUpperInvariant() : "");
-            Add(d.GripInput); Add(d.GripFactor); Add(d.YawDampRate); Add(d.Momentum);
+            Add(d.GripInput); Add(d.GripFactor); Add(d.YawDampRate); Add(d.Momentum); Add(d.MomentumTurn);
             AirControlResult a = air.Player;
             Add(air.On ? 1 : 0); Add(a.Active ? 1 : 0); Add(a.Removed.X); Add(a.Removed.Y); Add(a.Removed.Z);
             StabilityAssistResult sa = stability.Player;

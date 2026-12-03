@@ -2,14 +2,14 @@
 
 Mods for Grand Theft Auto V.
 
-## Requirements (Legacy)
+### Requirements (Legacy)
 
 - GTA V Legacy, build 3725 or later
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
 - OpenIV, for DriftPhysicsV's optional add-ons
 
-## Requirements (Enhanced)
+### Requirements (Enhanced)
 
 - GTA V Enhanced, build 1.0.1158.13 or later
 - ScriptHookV, with ASI loader

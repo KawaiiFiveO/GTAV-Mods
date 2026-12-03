@@ -34,6 +34,11 @@ namespace DriftPhysics
         /// </summary>
         public bool Momentum = true;
         public float MomentumRefund = 0.6f, MomentumMinSlide = 10f, MomentumFullSlide = 25f, MomentumMinThrottle = 0.5f;
+        /// <summary>
+        /// From MomentumFadeStart to MomentumFadeEnd, m/s, the refund goes from MomentumRefund to MomentumRefundFast, and
+        /// MomentumTurn of the speed lost, from none, turns the direction of travel toward the nose.
+        /// </summary>
+        public float MomentumRefundFast = 0.2f, MomentumTurn = 0.4f, MomentumFadeStart = 22.2f, MomentumFadeEnd = 33.3f;
 
         public static DriftAssistSettings Read(IniFile ini, string section, string prefix, DriftAssistSettings fallback)
         {
@@ -61,6 +66,10 @@ namespace DriftPhysics
                 MomentumMinSlide = ini.GetValue(section, prefix + "MomentumMinSlide", d.MomentumMinSlide),
                 MomentumFullSlide = ini.GetValue(section, prefix + "MomentumFullSlide", d.MomentumFullSlide),
                 MomentumMinThrottle = ini.GetValue(section, prefix + "MomentumMinThrottle", d.MomentumMinThrottle),
+                MomentumRefundFast = ini.GetValue(section, prefix + "MomentumRefundFast", d.MomentumRefundFast),
+                MomentumTurn = ini.GetValue(section, prefix + "MomentumTurn", d.MomentumTurn),
+                MomentumFadeStart = ini.GetValue(section, prefix + "MomentumFadeStart", d.MomentumFadeStart),
+                MomentumFadeEnd = ini.GetValue(section, prefix + "MomentumFadeEnd", d.MomentumFadeEnd),
             };
         }
 
@@ -97,6 +106,8 @@ namespace DriftPhysics
         public float YawDampRate;
         /// <summary>Speed given back this frame, m/s per second.</summary>
         public float Momentum;
+        /// <summary>Sideways acceleration that turns the direction of travel toward the nose, m/s²; unsigned.</summary>
+        public float MomentumTurn;
     }
 
     /// <summary>
@@ -163,7 +174,15 @@ namespace DriftPhysics
         /// <summary>Speed after the last frame's momentum refund; negative when the previous frame gave none.</summary>
         float lastSpeed = -1f;
 
-        /// <summary>Gives back part of the speed lost while sliding with throttle, along the direction of travel.</summary>
+        /// <summary>Limit on the sideways acceleration from MomentumTurn, m/s², for the speed lost in a crash.</summary>
+        const float MaxTurnAccel = 5f;
+        /// <summary>Countersteering input where MomentumTurn starts to fade, and where it is off.</summary>
+        const float TurnFadeInput = 0.05f, TurnOffInput = 0.3f;
+
+        /// <summary>
+        /// Gives back part of the speed lost while sliding with throttle, along the direction of travel. At high speed,
+        /// gives back less and turns the direction of travel toward the nose instead, except while countersteering.
+        /// </summary>
         void UpdateMomentum(VehicleState state, DriftAssistSettings s)
         {
             Vehicle v = state.Vehicle;
@@ -179,12 +198,24 @@ namespace DriftPhysics
             float loss = lastSpeed - speed;
             if (loss > 0f)
             {
-                float share = Blend * s.MomentumRefund * MathUtil.Ramp(slide, s.MomentumMinSlide, s.MomentumFullSlide, 0f, 1f);
-                float refund = loss * share;
-                v.Velocity = v.Velocity * ((speed + refund) / speed);
-                speed += refund;
                 float dt = Game.LastFrameTime;
+                float strength = Blend * MathUtil.Ramp(slide, s.MomentumMinSlide, s.MomentumFullSlide, 0f, 1f);
+                float fast = MathUtil.Ramp(speed, s.MomentumFadeStart, s.MomentumFadeEnd, 0f, 1f);
+                float refund = loss * strength * (s.MomentumRefund + (s.MomentumRefundFast - s.MomentumRefund) * fast);
+
+                // Travel to the right of the nose (slip > 0) is countered by steering right (input < 0).
+                float counter = -state.SteerInput * Math.Sign(state.SlipAngle);
+                float turn = loss * strength * s.MomentumTurn * fast * MathUtil.Ramp(counter, TurnFadeInput, TurnOffInput, 1f, 0f);
+                turn = Math.Min(turn, MaxTurnAccel * dt);
+
+                // Up × velocity points to the left of travel, toward the nose while slip > 0. Scaled back to the same speed,
+                // so turning adds none.
+                Vector3 velocity = v.Velocity;
+                Vector3 turned = velocity + Vector3.Cross(v.UpVector, velocity) * (Math.Sign(state.SlipAngle) * turn / speed);
+                v.Velocity = turned * ((speed + refund) / turned.Length());
+                speed += refund;
                 Player.Momentum = dt > 0f ? refund / dt : 0f;
+                Player.MomentumTurn = dt > 0f ? turn / dt : 0f;
             }
             lastSpeed = speed;
         }
