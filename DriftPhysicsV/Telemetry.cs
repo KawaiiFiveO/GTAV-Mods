@@ -38,6 +38,8 @@ namespace DriftPhysics
         /// <summary>Whether driftgauge.ytd is installed, for the overlay choices.</summary>
         public GaugeTexturesState GaugeTextures => gauge.Textures;
 
+        /// <summary>For the Full overlay; set by the script.</summary>
+        public NearMissDetector NearMiss;
         /// <summary>The gauge drew this frame, with the nitro level.</summary>
         public bool GaugeShown { get; private set; }
 
@@ -118,7 +120,7 @@ namespace DriftPhysics
                     text.Add($"Nitro  level {nitro.Level:F2}"
                         + (nitro.Charges > 0 ? $"  charges {nitro.Ready}/{nitro.Charges}  ring {nitro.Ring:F2}" : "")
                         + (nitro.Firing ? "  ~b~firing~w~" : "")
-                        + (config.Debug ? $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText(nitro) : ""));
+                        + (config.Debug ? $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText() : ""));
                 }
                 if (config.Debug)
                 {
@@ -181,13 +183,13 @@ namespace DriftPhysics
             }
         }
 
-        static string PassText(Nitro nitro)
+        string PassText()
         {
-            if (!nitro.HasLastPass)
+            if (!NearMiss.HasLastPass)
             {
                 return "";
             }
-            NearMissPass p = nitro.LastPass;
+            NearMissPass p = NearMiss.LastPass;
             return $"  last pass gap {p.Gap:F2} m  rel {p.RelativeSpeed:F1} m/s  "
                 + (p.NearMiss ? "~g~near miss~w~" : p.Touched ? "~r~touched~w~" : "too slow");
         }

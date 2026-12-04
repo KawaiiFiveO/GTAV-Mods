@@ -34,12 +34,18 @@ namespace DriftPhysics
         float driftBlend;
         readonly HandlingLayer layer = new HandlingLayer();
         readonly AirControl airControl = new AirControl();
+        readonly DriftDetector driftDetector = new DriftDetector();
+        readonly NearMissDetector nearMissDetector = new NearMissDetector();
+        readonly AirDetector airDetector = new AirDetector();
         readonly Nitro nitro = new Nitro();
         readonly ScriptAudio audio;
         readonly NitroFx nitroFx;
+        readonly DriftFx driftFx = new DriftFx();
         int audioMessages;
         bool realisticNitroWarned;
         DriftMenu menu;
+        /// <summary>Drift effects test, opened from the debug items.</summary>
+        readonly DriftMenu testMenu;
         /// <summary>Gauge texture state the menu was built for; the gauge's items show only once it's installed.</summary>
         GaugeTexturesState menuGauge;
         bool loaded, applyPending;
@@ -51,10 +57,11 @@ namespace DriftPhysics
             dataDir = Path.Combine(BaseDirectory, "DriftPhysics");
             audio = new ScriptAudio(Path.Combine(dataDir, "sounds"));
             nitroFx = new NitroFx(audio);
-            telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio);
+            telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio) { NearMiss = nearMissDetector };
             LoadSettings();
             telemetry.Overlay = config.OverlayAtStart;
             menu = BuildMenu();
+            testMenu = driftFx.BuildTestMenu();
 
             Tick += OnTick;
             KeyUp += OnKeyUp;
@@ -66,6 +73,7 @@ namespace DriftPhysics
             // Runs on a script reload too: undo in-game handling edits, since the next instance can't.
             nitroFx.StopFiring(true);
             nitroFx.ClearSpeedo();
+            driftFx.Dispose();
             audio.Dispose();
             telemetry.Dispose();
             steeringAssist.Restore();
@@ -94,8 +102,12 @@ namespace DriftPhysics
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
+            driftDetector.Load(config.Ini);
+            nearMissDetector.Load(config.Ini);
+            airDetector.Load(config.Ini);
             nitro.Load(config.Ini, !loaded);
             nitroFx.Load(config.Ini);
+            driftFx.Load(config.Ini, !loaded);
             loaded = true;
         }
 
@@ -134,7 +146,10 @@ namespace DriftPhysics
             driftAssist.Blend = driftBlend;
             airControl.Update(state, physics);
             slidePower.Kick = mode == DriveMode.Adaptive ? adaptiveMode.KickTorque : 0f;
-            nitro.Update(state, hasCar, config);
+            driftDetector.Update(state, hasCar, nitro.On || driftFx.On);
+            nearMissDetector.Update((nitro.On && nitro.NearMissTrick) || driftFx.On);
+            airDetector.Update(state, hasCar, (nitro.On && nitro.AirTrick) || driftFx.On);
+            nitro.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, config);
             slidePower.NitroInput = nitro.Multiplier;
             slidePower.NitroInDrift = nitro.InDrift;
             slidePower.UpdatePlayer(state, physics);
@@ -158,6 +173,8 @@ namespace DriftPhysics
             telemetry.ModeName = ModeName();
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
+            // Before the nitro flames, which are particles on the car too.
+            driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
             nitroFx.Update(nitro, telemetry.GaugeShown);
             PostMessages();
             if (telemetry.GaugeTextures != menuGauge)
@@ -165,6 +182,8 @@ namespace DriftPhysics
                 RebuildMenu();
             }
             CheckMenuPad();
+            // Before the main menu, so the press that opens the test menu doesn't select its first item.
+            testMenu.Process();
             menu.Process();
         }
 
@@ -184,6 +203,16 @@ namespace DriftPhysics
             }
         }
 
+        void ToggleMenu()
+        {
+            if (testMenu.Visible)
+            {
+                testMenu.Visible = false;
+                return;
+            }
+            menu.Visible = !menu.Visible;
+        }
+
         bool menuPadHeld;
 
         /// <summary>Opens or closes the menu when the MenuPad buttons are all held, once per press.</summary>
@@ -200,7 +229,7 @@ namespace DriftPhysics
             }
             if (held && !menuPadHeld && Game.LastInputMethod == InputMethod.GamePad)
             {
-                menu.Visible = !menu.Visible;
+                ToggleMenu();
             }
             menuPadHeld = held;
         }
@@ -214,7 +243,7 @@ namespace DriftPhysics
             }
             if (key == config.MenuKey)
             {
-                menu.Visible = !menu.Visible;
+                ToggleMenu();
             }
             else if (key == config.ReloadKey)
             {
@@ -281,6 +310,8 @@ namespace DriftPhysics
             m.AddAction(() => "Nitro charges: " + ChargesName(),
                 "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
                 NextCharges, false);
+            m.AddToggle("Drift effects", "Cartoon smoke while drifting, which bursts on near misses with traffic; accents on drifts, near misses, and nitro; and wings on jumps.", () => driftFx.On, SetDriftFx);
+            m.AddAction(() => "Drift effect colors: " + driftFx.PaletteName, "Custom: the colors in DriftPhysicsV.ini.", driftFx.NextPalette, false);
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
             m.AddAction(() => "Overlay: " + telemetry.Overlay,
@@ -298,6 +329,7 @@ namespace DriftPhysics
                 m.AddAction(() => "Dump handling", "Writes the current car's handling memory to a file.", Dump, false);
                 m.AddAction(() => "Edit handling", "Changes handling fields of the current car.", Edit, true);
                 m.AddAction(() => "Fill nitro", "Fills the current vehicle's nitro tank.", nitro.Fill, false);
+                m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
                 m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
             }
             m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
@@ -403,6 +435,12 @@ namespace DriftPhysics
             Notify("nitro " + OnOff(on));
         }
 
+        void SetDriftFx(bool on)
+        {
+            driftFx.SetOn(on);
+            Notify("drift effects " + OnOff(on));
+        }
+
         string ChargesName() => nitro.Charges == 0 ? "Off" : nitro.Charges.ToString();
 
         void NextCharges()
@@ -428,6 +466,11 @@ namespace DriftPhysics
                 if (!config.Debug && telemetry.IsLogging)
                 {
                     ToggleLog();
+                }
+                if (!config.Debug)
+                {
+                    testMenu.Visible = false;
+                    driftFx.StopTests();
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();
