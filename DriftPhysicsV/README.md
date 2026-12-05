@@ -2,6 +2,8 @@
 
 DriftPhysicsV overhauls the driving physics of GTA V and adds NFS-style drifting. Vehicle handling is based on NFSU2, adapted for modern GTA.
 
+The information here is for developers or those building from source. If you downloaded a release package, refer to the instructions and paths in its `readme.txt`.
+
 ## Installation
 
 Legacy: Requires ScriptHookVDotNet 3.7.0 nightly (3.7.0.206) or later; 3.6.0 doesn't work. Tested with GTA V Legacy build 3725.
@@ -16,6 +18,7 @@ To install DriftPhysicsV, download the latest [Release](https://github.com/Kawai
 DriftPhysicsV.dll
 DriftPhysicsV.ini
 LemonUI.SHVDN3.dll
+DriftPhysics/sounds/
 ```
 
 To build and install from source, run in this folder:
@@ -32,7 +35,7 @@ Optional `materials.dat`: road surfaces, painted lines, potholes, and rumble str
 
 **Warning:** The install overwrites the game's `materials.dat` and other mods' changes to it. Back up the file first.
 
-To install, in OpenIV, replace `common/data/materials/materials.dat` in `mods/update/update.rpf` with `materials/materials.dat`.
+To install, in OpenIV, replace `mods/update/update.rpf/common/data/materials/materials.dat` with `materials/materials.dat`.
 
 ### NFS Heat Gauge
 
@@ -42,24 +45,44 @@ Legacy: To install, in OpenIV, add `gauge/driftgauge.ytd` to `mods/update/update
 
 Enhanced: To install, in your RPF editor, add `gauge/enhanced/driftgauge.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
 
-Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement moves the gauge slightly with the car's g-force.
+Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement and rev beep can be set in the Gauge menu.
 
 To rebuild the textures, run `gauge/build_gauge_textures.py`; usage is in its docstring.
 
 ### Nitro
 
-For nitro, enable it in the menu, or make it persistent in the `.ini`:
+For nitro, enable it in the menu.
 
-```ini
-[Nitro]
-Enabled = true
-```
+You can also enable charges, toggle the screen effect, or hide the nitro bar.
 
-You can also choose to enable charges or a screen effect.
+### DriftFX
+
+Optional `driftfx.ytd`: cartoon effects inspired by Need for Speed: Unbound. Includes tire smoke, wings on jumps, and drawn accents around the car.
+
+Legacy: To install, in OpenIV, add `driftfx/driftfx.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
+
+Enhanced: To install, in your RPF editor, add `driftfx/enhanced/driftfx.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
+
+Enable effects in the DriftPhysicsV menu, under Drift effects. Colors and effects are set there.
+
+To rebuild the textures, run `driftfx/build_driftfx_textures.py`; usage is in its docstring.
+
+### Light trails
+
+Red light trails behind the taillights while braking, and faint ones at speed when lights are on.
+
+Enable them in the DriftPhysicsV menu, under Light trails. No extra files are needed.
 
 ## Configuration
 
 Settings are described in [DriftPhysicsV.ini](DriftPhysicsV.ini). **F7** (default) opens the menu.
+
+Settings are saved automatically when set in the menu. To disable saving, set:
+
+```ini
+[Menu]
+SaveChanges = false
+```
 
 ## Modes
 
@@ -103,9 +126,12 @@ The full overlay shows the class used for the current car, and for add-ons, inva
 With Debug `Enabled = true`, the menu also holds:
 
 - **Start log:** writes the player's car to a CSV file in `scripts/DriftPhysics/logs/`, one row per frame
+- **Mark maneuver:** adds a tag to the active log, with a label
 - **Dump handling:** writes the current car's handling memory to `scripts/DriftPhysics/dumps/`, for `tools/handling_dump.py`
 - **Survey vanilla handling:** writes every vanilla vehicle's class, size, and handling values to a CSV file in the same folder
 - **Edit handling:** changes the current car's handling until `reset`
+- **Fill nitro:** refills the tank
+- **Drift effects test:** holds debug options for DriftFX, such as viewing effects on demand
 
 Handling editor input, statements separated by `;`:
 

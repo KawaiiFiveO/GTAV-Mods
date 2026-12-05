@@ -152,6 +152,9 @@ namespace DriftPhysics
         const int LandingAccentMs = 3000, DirectionAccentMs = 1000;
         /// <summary>Least slide angle, degrees, that counts as a side; break after which a drift is over, s; and least time of a drift whose end shows.</summary>
         const float SideAngle = 12f, DriftBreak = 0.7f, DriftEndTime = 1.5f;
+        // Cornering at the edge of grip, below a drift: least slide angle, degrees, and speed, m/s, for EdgeTime s. Counts once, until
+        // EdgeRest s without it, and not within EdgeRest s of a drift. Its wheel circles have EdgeCircles of the others' chance.
+        const float EdgeAngle = 7f, EdgeSpeed = 20f, EdgeTime = 0.5f, EdgeRest = 1f, EdgeCircles = 0.5f;
         /// <summary>Time over which the road's plane under the car is averaged, s.</summary>
         const float GroundTime = 0.08f;
         /// <summary>Least speed for the accents of a near miss when not drifting, m/s.</summary>
@@ -205,6 +208,9 @@ namespace DriftPhysics
         /// </summary>
         int driftSide;
         float driftTime, driftBreak;
+        /// <summary>Time at the edge of grip, and since it or a drift, s; its circles had their chance.</summary>
+        float edgeTime, edgeRest;
+        bool edgeCounted;
         /// <summary>Game time from which accents of each event may show again, ms.</summary>
         int driftReadyTime, nearMissReadyTime, nitroReadyTime, landingReadyTime, directionReadyTime;
         /// <summary>Last accents' event, for the test.</summary>
@@ -443,6 +449,7 @@ namespace DriftPhysics
                     StartCircles(true, true);
                 }
                 FollowDrift(state, hasCar, drifting, dt);
+                FollowEdge(state, hasCar, drifting, dt);
             }
             wasFiring = firing;
             // Until all wheels are down, or the car is gone.
@@ -498,7 +505,7 @@ namespace DriftPhysics
             if (missing && !missingNotified)
             {
                 missingNotified = true;
-                GameApi.Notify("~b~DriftPhysicsV~w~: drift effect textures not found. Install driftfx.ytd.");
+                GameApi.Notify("~b~DriftPhysicsV~w~: DriftFX textures not found. Install driftfx.ytd.");
             }
             return false;
         }
@@ -601,7 +608,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Starts accents when a drift or nitro starts, and on a near miss: nitro's while drifting, else a closer and faster
-        /// one; and, by chance, when a jump lands. Each event has its own cooldown.
+        /// one; and, by chance, when a jump lands or nitro ends. Each event has its own cooldown.
         /// </summary>
         void TriggerAccents(VehicleState state, bool drifting, NearMissDetector nearMiss, bool firing, bool landed)
         {
@@ -627,6 +634,10 @@ namespace DriftPhysics
             {
                 nitroReadyTime = Game.GameTime + (int)(nitroCooldown * accents.CooldownScale * 1000f);
                 StartAccents(AccentEvent.Nitro, -1, 0, "start");
+            }
+            if (!firing && wasFiring && state.Speed > NearMissOwnSpeed && accents.NitroEndShows())
+            {
+                StartAccents(AccentEvent.NitroEnd, -1, 0, "end");
             }
             if (landed && Game.GameTime >= landingReadyTime && accents.LandingShows())
             {
@@ -688,10 +699,36 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>Starts wheel circles, by chance.</summary>
-        void StartCircles(bool rear, bool front)
+        /// <summary>Starts circles on the rear wheels now and then, when the car corners fast at the edge of grip.</summary>
+        void FollowEdge(VehicleState state, bool hasCar, bool drifting, float dt)
         {
-            if (ShowCircles && accents.CirclesShow(circleChance))
+            if (!hasCar || drifting)
+            {
+                // A slide that ends is not cornering.
+                edgeCounted = true;
+                edgeTime = edgeRest = 0f;
+                return;
+            }
+            if (state.InAir || state.Speed < EdgeSpeed || state.LocalVelocity.Y <= 0f || Math.Abs(state.SlipAngle) < EdgeAngle)
+            {
+                edgeTime = 0f;
+                edgeRest += dt;
+                edgeCounted &= edgeRest < EdgeRest;
+                return;
+            }
+            edgeRest = 0f;
+            edgeTime += dt;
+            if (!edgeCounted && edgeTime >= EdgeTime)
+            {
+                edgeCounted = true;
+                StartCircles(true, false, EdgeCircles);
+            }
+        }
+
+        /// <summary>Starts wheel circles, by chance.</summary>
+        void StartCircles(bool rear, bool front, float scale = 1f)
+        {
+            if (ShowCircles && accents.CirclesShow(circleChance * scale))
             {
                 circles.Start(rear, front);
             }

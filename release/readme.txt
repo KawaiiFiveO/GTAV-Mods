@@ -11,7 +11,7 @@ Requirements
 - GTA V Legacy, build 3725 or later
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
-- OpenIV (optional, for NFS Heat Gauge/drift effects/surface grip)
+- OpenIV (optional, for NFS Heat Gauge/DriftFX/surface grip)
 
 Not compatible: Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
 
@@ -43,6 +43,8 @@ the driving mode and physics switches.
 Handling rules apply to vanilla road cars, SUVs, and emergency vehicles. Add-on cars keep their own handling unless the INI
 has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an example.
 
+Red light trails for the taillights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
+
 
 Optional: surface grip
 ----------------------
@@ -72,23 +74,22 @@ Enable it in the DriftPhysicsV menu, under Overlay. The Gauge menu has gauge mov
 car's g-force, and a rev beep.
 
 
-Optional: Drift effects
------------------------
+Optional: DriftFX
+-----------------
 
-Cartoon effects inspired by Need for Speed: Unbound: smoke while drifting, wings on jumps, and drawn accents around
-the car.
+Cartoon effects inspired by Need for Speed: Unbound: tire smoke, wings on jumps, and drawn accents around the car.
 
-To install, in OpenIV, add Optional/Drift effects/driftfx.ytd to:
+To install, in OpenIV, add Optional/DriftFX/driftfx.ytd to:
 
 mods/update/update.rpf/x64/textures/script_txds.rpf/
 
-Off by default; turn them on in the DriftPhysicsV menu, under Drift effects. Colors and each effect are set there.
+Off by default; turn them on in the DriftPhysicsV menu, under Drift effects. Colors and effects are set there.
 
 
 Optional: Light trails
 ----------------------
 
-Red light trails behind the taillights while braking, and faint ones at speed with the lights on. Off by default; turn them on
+Red light trails behind the taillights while braking, and faint ones at speed when lights are on. Off by default; turn them on
 in the DriftPhysicsV menu, under Light trails.
 
 
@@ -108,7 +109,7 @@ Uninstallation
 --------------
 
 To uninstall, delete the files listed above. To remove surface grip, restore the backed-up materials.dat file.
-To remove the gauge or drift effects, delete driftgauge.ytd or driftfx.ytd from script_txds.rpf.
+To remove the gauge or DriftFX, delete driftgauge.ytd or driftfx.ytd from script_txds.rpf.
 
 RealisticNitro from earlier versions is removed by deleting scripts/RealisticNitro.dll and scripts/RealisticNitro.ini.
 

@@ -26,8 +26,8 @@ namespace DriftPhysics
         static readonly int[] Sequence = { 0, 1, 2, 1, 2, 3 };
         /// <summary>Radius against the tire's, a cell's half width against the circle's radius, and distance outside the hub as a part of the radius.</summary>
         const float Size = 0.95f, Cover = 0.78f, Out = 0.45f;
-        /// <summary>Least part of its width that a circle shows: seen from behind, flat on the wheel, it would be a line.</summary>
-        const float LeastWidth = 0.36f;
+        /// <summary>Least part of its width that a circle shows: seen from behind, flat on the wheel, it would be a line; and that a steered one shows.</summary>
+        const float LeastWidth = 0.18f, LeastSteered = 0.1f;
 
         public readonly List<WheelCircle> Circles = new List<WheelCircle>();
         readonly Random random;
@@ -61,6 +61,23 @@ namespace DriftPhysics
             Circles.RemoveAll(c => c.Step >= Sequence.Length);
         }
 
+        /// <summary>Axle turned about up by an angle, rad, to the left.</summary>
+        static Vector3 Steer(Vector3 axle, Vector3 up, float angle) => axle * (float)Math.Cos(angle) + Vector3.Cross(up, axle) * (float)Math.Sin(angle);
+
+        /// <summary>Normal, or turned toward the camera until a circle across it shows the least part of its width.</summary>
+        static Vector3 Face(Vector3 normal, Vector3 toCamera, float least)
+        {
+            float facing = Vector3.Dot(normal, toCamera);
+            if (facing >= least)
+            {
+                return normal;
+            }
+            Vector3 across = toCamera - normal * facing;
+            across.Normalize();
+            float turn = (float)(Math.Acos(Math.Max(-1f, facing)) - Math.Acos(least));
+            return normal * (float)Math.Cos(turn) + across * (float)Math.Sin(turn);
+        }
+
         /// <summary>Cell of the atlas, a row for each kind.</summary>
         public static int Cell(WheelCircle c) => c.Kind * Frames + Sequence[c.Step];
 
@@ -72,27 +89,19 @@ namespace DriftPhysics
         {
             center = x = y = Vector3.Zero;
             float side = c.Wheel % 2 == 0 ? -1f : 1f, steer = c.Wheel < DriftSmoke.RearWheels ? 0f : steering;
-            // The axle, outward. A wheel that points left has its right side turned forward.
-            Vector3 normal = (car.Right * (float)Math.Cos(steer) + car.Forward * (float)Math.Sin(steer)) * side;
-            Vector3 toCamera = camera - hub;
+            Vector3 toCamera = camera - hub, normal = car.Right * side;
             toCamera.Normalize();
-            float facing = Vector3.Dot(normal, toCamera);
-            if (c.Step < 0 || facing < -0.6f)
+            if (c.Step < 0 || Vector3.Dot(normal, toCamera) < -0.6f)
             {
                 return false;
             }
-            float turn = 0f;
-            if (facing < LeastWidth)
-            {
-                // Turned toward the camera until that part shows.
-                Vector3 across = toCamera - normal * facing;
-                across.Normalize();
-                turn = (float)(Math.Acos(facing) - Math.Acos(LeastWidth));
-                normal = normal * (float)Math.Cos(turn) + across * (float)Math.Sin(turn);
-            }
+            // Turned toward the camera first, then with the steering: the other way around, seen from behind, it would not show.
+            Vector3 axle = Steer(normal, car.Up, steer);
+            normal = Face(Steer(Face(normal, toCamera, LeastWidth), car.Up, steer), toCamera, LeastSteered);
+            float turned = (float)Math.Sqrt(Math.Max(0f, 1f - Vector3.Dot(normal, axle) * Vector3.Dot(normal, axle)));
             float half = radius * Size * (1f + 0.02f * c.Step);
             // Out of the body, which would hide the half that turns inward.
-            center = hub + car.Right * (side * radius * (Out + 0.8f * (float)Math.Sin(turn)));
+            center = hub + car.Right * (side * radius * (Out + 0.8f * turned));
             Vector3 right = Vector3.Cross(car.Up, normal);
             right.Normalize();
             Vector3 up = Vector3.Cross(normal, right);

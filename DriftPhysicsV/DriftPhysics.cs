@@ -375,6 +375,9 @@ namespace DriftPhysics
         {
             m.AddChoice("While braking", "Always, only at night, or never.", Enum.GetNames(typeof(BrakeTrails)),
                 () => (int)driftFx.Trails.Brake, i => Save("LightTrails", "Brake", (driftFx.Trails.Brake = (BrakeTrails)i).ToString()));
+            var brightness = new[] { 0.5f, 1f, 1.5f, 2f };
+            m.AddChoice("Brightness", "Of all trails; also twice as bright by day.", Array.ConvertAll(brightness, b => b * 100f + "%"),
+                () => Array.IndexOf(brightness, driftFx.Trails.Brightness), i => Save("LightTrails", "Brightness", (driftFx.Trails.Brightness = brightness[i]).ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture)));
             m.AddToggle("At speed", "Faint trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => Save("LightTrails", "AtSpeed", driftFx.Trails.Faint = on));
         }
 
@@ -390,9 +393,9 @@ namespace DriftPhysics
             m.AddChoice("Outline", "Black: around the smoke. Accent A or B: the palette's first or second accent color along its upper edges. Alternate: A and B, changing with each new drift.",
                 new[] { "Black", "Accent A", "Accent B", "Alternate", "Off" },
                 () => (int)driftFx.Outline, i => Save("DriftFx", "Outline", (driftFx.Outline = (SmokeOutline)i).ToString()));
-            m.AddToggle("Accents", "Drawn accents during drifts, when a drift or nitro starts, on near misses, and on some landings, changes of direction, and drift ends.", () => driftFx.ShowAccents, on => Save("DriftFx", "Accents", driftFx.ShowAccents = on));
+            m.AddToggle("Accents", "Drawn accents during drifts, when a drift or nitro starts, on near misses, and on some landings, changes of direction, drift ends, and nitro ends.", () => driftFx.ShowAccents, on => Save("DriftFx", "Accents", driftFx.ShowAccents = on));
             m.AddChoice("Accent amount", "Light: fewer accents and wheel circles, with the same smoke.", Enum.GetNames(typeof(DriftFxPreset)), () => (int)driftFx.Preset, i => Save("DriftFx", "Preset", (driftFx.Preset = (DriftFxPreset)i).ToString()));
-            m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, and landings.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
+            m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, landings, and fast corners at the edge of grip.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
             m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => Save("DriftFx", "Wings", driftFx.ShowWings = on));
         }
 

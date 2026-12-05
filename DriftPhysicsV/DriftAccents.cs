@@ -5,7 +5,7 @@ using GTA.Math;
 namespace DriftPhysics
 {
     /// <summary>What accents are for, which sets their place. Drifting ones are single, the others a burst.</summary>
-    enum AccentEvent { DriftStart, NearMiss, Nitro, Drifting, Landing, DirectionChange, DriftEnd }
+    enum AccentEvent { DriftStart, NearMiss, Nitro, Drifting, Landing, DirectionChange, DriftEnd, NitroEnd }
 
     /// <summary>How often the effects around the smoke show.</summary>
     enum DriftFxPreset { Full, Light }
@@ -44,7 +44,7 @@ namespace DriftPhysics
     /// </summary>
     sealed class DriftAccents
     {
-        public const int MaxAccents = 20, MaxSpikes = 4, Events = 7;
+        public const int MaxAccents = 20, MaxSpikes = 4, Events = 8;
         // Accent atlas: the kinds, in its order, and drawings of each.
         public const int Frames = 4;
         const int Cross = 0, Scribble = 1, Sparks = 2, Streak = 3, Star = 4, TallCross = 5, SmallRing = 6, Hatching = 7, Dashes = 8, Jagged = 9, JaggedCross = 10, Arc = 11, Swoosh = 12;
@@ -58,6 +58,7 @@ namespace DriftPhysics
             new[] { new[] { 1 }, new[] { 1 } },
             new[] { new[] { 4, 2 } },
             new[] { new[] { 3, 2 } },
+            new[] { new[] { 2, 2, 1 } },
             new[] { new[] { 2, 2, 1 } },
         };
         /// <summary>Kinds of each variant of a drift start and of a near miss, picked at random: more of those that are there twice.</summary>
@@ -78,7 +79,7 @@ namespace DriftPhysics
         static readonly double[] StartChance = { 1.0, 0.4 };
         // Chances that a landing, a change of direction, and a drift's end show their accents, and each event its wheel circles,
         // by DriftFxPreset.
-        static readonly double[] LandingChance = { 0.45, 0.2 }, DirectionChance = { 0.6, 0.25 }, EndChance = { 0.6, 0.25 }, CirclesChance = { 0.5, 0.2 };
+        static readonly double[] LandingChance = { 0.45, 0.2 }, DirectionChance = { 0.6, 0.25 }, EndChance = { 0.6, 0.25 }, NitroEndChance = { 0.3, 0.12 }, CirclesChance = { 0.5, 0.2 };
         // Spikes' length, m, and width along the road as a part of it, and height of their start over the road, m: for nitro,
         // one long bundle to each side; for landings, a short one from each wheel, which point away from the car's middle and up.
         const float NitroSpikes = 2.8f, NitroSpread = 1.5f, NitroHeight = 0.35f, LandingSpikes = 1.6f, LandingSpread = 1.2f, LandingHeight = 0.2f;
@@ -128,6 +129,8 @@ namespace DriftPhysics
         public bool DirectionChangeShows() => Chance(DirectionChance);
 
         public bool DriftEndShows() => Chance(EndChance);
+
+        public bool NitroEndShows() => Chance(NitroEndChance);
 
         public bool CirclesShow(float scale) => Chance(CirclesChance, scale);
 
@@ -327,6 +330,14 @@ namespace DriftPhysics
                     offset = new Vector3(side * (max.X + Between(0f, 0.4f)), min.Y * Between(0.5f, 0.9f), middle + Between(0f, 0.4f));
                     outward = new Vector3(side * Between(0.4f, 1.2f), 0f, Between(0.6f, 1.3f));
                     break;
+                case AccentEvent.NitroEnd:
+                    // A fizzle from the back as nitro runs out: small sparks and dashes that trail behind.
+                    a.Kind = random.Next(3) == 0 ? Sparks : Dashes;
+                    a.Size = Between(0.25f, 0.4f);
+                    a.Direction = car.Turn(new Vector3(0.3f * Signed(), -1f, 0.15f));
+                    offset = new Vector3(Between(-0.6f, 0.6f) * max.X, min.Y - 0.15f, Between(0.3f, 0.6f) - car.Height);
+                    outward = new Vector3(Signed() * 0.8f, -Between(0f, 0.5f), Between(0.3f, 0.8f));
+                    break;
                 case AccentEvent.Drifting:
                     // One from a rear wheel, or from along the side.
                     a.Kind = Pick(DriftingKinds);
@@ -350,7 +361,7 @@ namespace DriftPhysics
             a.Velocity = car.Velocity + car.Turn(outward);
             // In still air, it falls behind by about speed * drag * life^2 / 2; as far at any speed, so it is seen as long.
             float life = (float)Frames * a.Hold / fps;
-            a.Drag = Math.Min(MaxDrag, 2f * (b.Event == AccentEvent.Nitro ? NitroFallBehind : FallBehind) / (Math.Max(1f, car.Speed) * life * life));
+            a.Drag = Math.Min(MaxDrag, 2f * (b.Event == AccentEvent.Nitro || b.Event == AccentEvent.NitroEnd ? NitroFallBehind : FallBehind) / (Math.Max(1f, car.Speed) * life * life));
             return a;
         }
 

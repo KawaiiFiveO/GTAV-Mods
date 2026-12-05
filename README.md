@@ -28,7 +28,7 @@ Optional add-ons:
 
 - NFS Heat-style gauge
 - Nitro system
-- DriftFX
+- DriftFX: cartoon-style car effects, inspired by NFS Unbound
 
 **Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling.
 

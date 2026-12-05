@@ -8,7 +8,7 @@ Run from the repo root after building:
 
 Writes DriftPhysicsV-<version>.zip for Legacy and DriftPhysicsV-Enhanced-<version>.zip, with the same DriftPhysicsV, INI,
 LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, and licenses. Each has its edition's install guide, and gauge
-and drift effect textures, when present. {version} in the guide is replaced with the version.
+and DriftFX textures, when present. {version} in the guide is replaced with the version.
 """
 import argparse
 import glob
@@ -26,7 +26,7 @@ EDITIONS = [
 # Optional textures: place in the zip, folder in the repo, and name.
 TEXTURES = [
     ("Optional/Gauge/", "DriftPhysicsV/gauge/", "driftgauge.ytd"),
-    ("Optional/Drift effects/", "DriftPhysicsV/driftfx/", "driftfx.ytd"),
+    ("Optional/DriftFX/", "DriftPhysicsV/driftfx/", "driftfx.ytd"),
 ]
 
 

@@ -134,6 +134,10 @@ namespace DriftPhysics
                     {
                         accents.Start(t > from + 1f ? AccentEvent.Landing : AccentEvent.Nitro, t > from + 1f ? 0 : 1, 0);
                     }
+                    if (scenario == "fast" && Crosses(t, from + 3.2f))
+                    {
+                        accents.Start(AccentEvent.NitroEnd, 0, 0);
+                    }
                     if (scenario == "fast" && Crosses(t, from + 1.5f))
                     {
                         accents.Start(AccentEvent.Nitro, 1, 0);
