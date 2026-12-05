@@ -64,6 +64,7 @@ namespace DriftPhysics
             audio = new ScriptAudio(Path.Combine(dataDir, "sounds"));
             nitroFx = new NitroFx(audio);
             telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio) { NearMiss = nearMissDetector };
+            carCamera.ShotChanged = shot => Save("CarCamera", "Shot", shot.ToString());
             LoadSettings();
             menu = BuildMenu();
             testMenu = driftFx.BuildTestMenu();
@@ -120,8 +121,8 @@ namespace DriftPhysics
             nitroFx.Load(config.Ini);
             driftFx.Load(config.Ini);
             carCamera.Load(config.Ini);
-            carCamera.ZoomInKey = config.CameraZoomInKey;
-            carCamera.ZoomOutKey = config.CameraZoomOutKey;
+            carCamera.CloserKey = config.CameraCloserKey;
+            carCamera.FartherKey = config.CameraFartherKey;
             loaded = true;
         }
 
@@ -308,6 +309,10 @@ namespace DriftPhysics
             {
                 carCamera.ToggleFixed();
             }
+            else if (carCamera.Active && !MenuOpen && key == config.CameraPreviousShotKey)
+            {
+                carCamera.NextShot(-1);
+            }
             else if (key == config.SteeringAssistKey)
             {
                 SetSteeringAssist(!steeringAssist.On);
@@ -396,12 +401,46 @@ namespace DriftPhysics
         void AddCarCameraItems(DriftMenu m)
         {
             m.AddToggle("Car Camera", "Takes over the game's cinematic button: a tap turns the camera on or off.", () => carCamera.On, SetCarCamera);
-            m.AddToggle("Free view turns with the car", "On: the free view keeps its angle to the car. Off: it keeps its direction in the world.",
-                () => carCamera.FreeTurnsWithCar, on =>
+            CarShot[] shots = carCamera.Shots.ToArray();
+            m.AddChoice("Shot", "Shots from the Shots list in DriftPhysicsV.ini. The look-behind button, C or the right stick, goes to the next one.",
+                Array.ConvertAll(shots, s => CarCamera.ShotNames[(int)s]), () => Array.IndexOf(shots, carCamera.Shot), i => carCamera.SetShot(shots[i], true));
+            m.AddChoice("Lens", "On every shot. Wide: a wider view, with the camera closer, so the car keeps its size and looks more dramatic. Narrow: a narrower view, with the camera farther, so the background looks closer.",
+                Enum.GetNames(typeof(CameraLens)), () => (int)carCamera.Lens, i => Save("CarCamera", "Lens", (carCamera.Lens = (CameraLens)i).ToString()));
+            m.AddChoice("Locked tilt", "Locked shot. Level: horizon stays level. Fixed: tilts with the car. Damped: follows the car's tilt smoothly, without bumps.",
+                Enum.GetNames(typeof(LockedTilt)), () => (int)carCamera.Tilt, i => Save("CarCamera", "LockedTilt", (carCamera.Tilt = (LockedTilt)i).ToString()));
+            m.AddChoice("Side", "Side shot: the side of the car it shows.", Enum.GetNames(typeof(ShotSide)), () => (int)carCamera.Side,
+                i => Save("CarCamera", "Side", (carCamera.Side = (ShotSide)i).ToString()));
+            m.AddChoice("Orbit direction", "Orbit shot: the way it circles the car, seen from above. Its speed is OrbitSpeed in DriftPhysicsV.ini.",
+                new[] { "Counterclockwise", "Clockwise" }, () => carCamera.OrbitSpeed < 0f ? 1 : 0, i =>
                 {
-                    carCamera.SetFreeTurnsWithCar(on, state.Vehicle);
-                    Save("CarCamera", "FreeTurnsWithCar", on);
+                    float speed = Math.Abs(carCamera.OrbitSpeed);
+                    carCamera.OrbitSpeed = i == 1 ? -speed : speed;
+                    Save("CarCamera", "OrbitSpeed", carCamera.OrbitSpeed.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture));
                 });
+            m.AddChoice("Drone control", "Drone shot. Flying, as a flight game: right flies it right, and up dives. Camera, as the other shots: right turns the view right, and up as the game's camera.",
+                new[] { "Flying", "Camera" }, () => carCamera.DroneFly ? 0 : 1, i => Save("CarCamera", "DroneControl", (carCamera.DroneFly = i == 0) ? "Flying" : "Camera"));
+            var flyingStyles = new[] { DroneStyle.Locked, DroneStyle.Partial, DroneStyle.Height };
+            var cameraStyles = new[] { DroneStyle.Orbit, DroneStyle.Gimbal, DroneStyle.Height };
+            m.AddChoice("Drone style", "Flying. Locked: the view stays on the car. Partial: the view follows only part of the way, so the car moves in the frame. Camera. Orbit: the drone swings around the car, aimed at it. Gimbal: up and down tilt the view alone. Height, with either: up and down raise and lower the drone straight, aimed at the car.",
+                () => Array.ConvertAll(carCamera.DroneFly ? flyingStyles : cameraStyles, s => s.ToString()),
+                () => carCamera.DroneFly ? Array.IndexOf(flyingStyles, carCamera.FlyingStyle) : Array.IndexOf(cameraStyles, carCamera.CameraStyle),
+                i =>
+                {
+                    if (carCamera.DroneFly)
+                    {
+                        Save("CarCamera", "DroneFlyingStyle", (carCamera.FlyingStyle = flyingStyles[i]).ToString());
+                    }
+                    else
+                    {
+                        Save("CarCamera", "DroneCameraStyle", (carCamera.CameraStyle = cameraStyles[i]).ToString());
+                    }
+                });
+            m.AddToggle("D-pad distance", "With a gamepad, d-pad up and down bring the camera closer and farther while it shows, in place of the phone and character wheel.",
+                () => carCamera.PadDistance, on => Save("CarCamera", "PadDistance", carCamera.PadDistance = on));
+            m.AddToggle("Block game recording", "Turns off the game's recording and action replay, for the Rockstar Editor, at all times, with their prompts. For recording with other programs.",
+                () => carCamera.BlockGameRecording, on => Save("CarCamera", "BlockGameRecording", carCamera.BlockGameRecording = on));
+            m.AddToggle("Shot names", "The shot's name shows briefly when it changes, and when the camera turns on.",
+                () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
             var huds = new[] { "Hidden", "Overlay only", "Shown" };
             m.AddChoice("HUD", "While the camera is on. Hidden: no HUD, radar, or DriftPhysicsV overlay. Overlay only: DriftPhysicsV's overlay without the game's HUD.",
                 huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
@@ -569,7 +608,13 @@ namespace DriftPhysics
         void Reload()
         {
             bool debug = config.Debug;
+            string shots = string.Join(",", carCamera.Shots);
             LoadSettings();
+            if (string.Join(",", carCamera.Shots) != shots && config.Debug == debug)
+            {
+                // The Shot choice lists the shot list.
+                RebuildMenu();
+            }
             if (config.Debug != debug)
             {
                 if (!config.Debug && telemetry.IsLogging)

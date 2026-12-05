@@ -120,6 +120,25 @@ namespace DriftPhysics
             });
         }
 
+        /// <summary>A choice as above whose names are read each frame the menu is open.</summary>
+        public void AddChoice(string title, string description, Func<string[]> names, Func<int> get, Action<int> set)
+        {
+            string[] first = names();
+            AddChoice(title, description, first, get, set);
+            var item = (NativeListItem<string>)menu.Items[menu.Items.Count - 1];
+            syncs.Add(() =>
+            {
+                string[] now = names();
+                if (!now.SequenceEqual(item.Items))
+                {
+                    // Replaced whole, so the shown name changes too; runs while syncing, so no change is set.
+                    int selected = item.SelectedIndex;
+                    item.Items = new List<string>(now);
+                    item.SelectedIndex = Math.Min(selected, now.Length - 1);
+                }
+            });
+        }
+
         /// <summary>An item that runs action when selected; title() is read each frame the menu is open.</summary>
         public void AddAction(Func<string> title, string description, Action action, bool closeMenu)
         {

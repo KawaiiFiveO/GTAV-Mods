@@ -1,0 +1,329 @@
+// Car Camera's shots: where each puts the camera around the car, without game calls. Plan: references/car-camera-plan.md.
+
+using System;
+using GTA.Math;
+
+namespace DriftPhysics
+{
+    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, Drone, FrontDrone, Automatic }
+
+    /// <summary>Locked shot: Level keeps the horizon level; Fixed tilts with the car; Damped tilts through a spring.</summary>
+    enum LockedTilt { Level, Fixed, Damped }
+
+    enum ShotSide { Left, Right }
+
+    /// <summary>Lens on every shot: Wide and Narrow scale its field of view by the INI's factors.</summary>
+    enum CameraLens { Normal, Wide, Narrow }
+
+    /// <summary>
+    /// How the drone stays on the car. With flying control: Locked aims at the car; Partial tilts the view only part of the
+    /// way. With camera control: Orbit swings the drone around the car, aimed at it; Gimbal tilts the view alone, with the
+    /// drone at its own height. Height, with either: up and down raise and lower the drone straight, aimed at the car.
+    /// </summary>
+    enum DroneStyle { Locked, Partial, Orbit, Gimbal, Height }
+
+    /// <summary>The car this frame, as the shots need it.</summary>
+    struct CarPose
+    {
+        public Vector3 Position, Velocity, Up;
+        /// <summary>Rotation in degrees, as the game's rotation order 2.</summary>
+        public float Heading, Pitch, Roll;
+        /// <summary>Model's bounding box, from its origin.</summary>
+        public Vector3 Min, Max;
+    }
+
+    /// <summary>
+    /// A shot's camera: it looks along Heading and Pitch at Pivot, from Distance behind it, before collision. Zoom is on
+    /// Distance, or on Fov for long-lens shots.
+    /// </summary>
+    struct ShotPose
+    {
+        public Vector3 Pivot;
+        public float Heading, Pitch, Roll, Distance, Fov;
+        /// <summary>Near the ground: the collision rays leave out the one below the camera, which the ground would stop.</summary>
+        public bool Low;
+        /// <summary>Camera at Position, toward which collision pulls it to Pivot, instead of Distance back along the view.</summary>
+        public bool Placed;
+        public Vector3 Position;
+    }
+
+    /// <summary>The player's moves and zoom on a shot.</summary>
+    struct ShotOffsets
+    {
+        public float Yaw, Pitch, Zoom;
+        /// <summary>Drones: height added to where they fly, m.</summary>
+        public float Height;
+        public static readonly ShotOffsets None = new ShotOffsets { Zoom = 1f };
+    }
+
+    /// <summary>Motion of each shot: springs for lag, the orbit's angle, and the drone's flight.</summary>
+    sealed class CarShots
+    {
+        public const float Fov = 50f;
+        const float MinPitch = -80f, MaxPitch = 30f;
+        /// <summary>Largest step for the springs, s, so a long frame doesn't throw them.</summary>
+        const float MaxStep = 0.1f;
+
+        public LockedTilt Tilt = LockedTilt.Damped;
+        /// <summary>
+        /// Factor on each shot's field of view, from the lens; with KeepFraming, the camera moves closer with a wider lens and
+        /// farther with a narrower one, so the car stays about the same size.
+        /// </summary>
+        public float Lens = 1f;
+        public bool KeepFraming = true;
+        const float MinFov = 8f, MaxFov = 100f;
+        public ShotSide Side = ShotSide.Left;
+        /// <summary>Orbit's turn rate, deg/s; Damped's rate toward the car's tilt, 1/s; and the drone's spring rate, 1/s.</summary>
+        public float OrbitSpeed = 12f, DampRate = 3f, DroneRate = 3.5f;
+        /// <summary>Drone's bank in turns: degrees per m/s² of sideways acceleration, and the most, deg.</summary>
+        public float DroneBank = 0.6f, DroneMaxBank = 6f;
+        /// <summary>
+        /// Drone's control. Flying, as a flight game: right flies it right, and up dives. Camera, as the other shots: right
+        /// turns the view right, and up as the game's camera.
+        /// </summary>
+        public bool DroneFly = true;
+        /// <summary>Locked or Partial with flying control; Orbit or Gimbal with camera control.</summary>
+        public DroneStyle Style = DroneStyle.Locked;
+        /// <summary>Partial: share of the drone's move up or down that the view tilts with, 0 to 1.</summary>
+        public float DroneAimLock = 0.5f;
+        /// <summary>Gimbal: tilt for each degree the player moves, and the rate the view follows, 1/s.</summary>
+        const float GimbalScale = 0.5f, GimbalRate = 3f;
+        /// <summary>Drone's angle above the car with no moves, deg; negative looks down.</summary>
+        const float DroneBasePitch = -18f;
+
+        bool fresh = true;
+        ShotSide side;
+        float chaseHeading, lowHeading, frontHeading, sideHeading, highHeading, droneHeading, speedPull, orbitAngle,
+            dampPitch, dampRoll, droneRoll, droneTilt, gimbalPitch;
+        Vector3 dronePosition, droneVelocity;
+
+        /// <summary>Next frame starts the shot over, at its own place. Varied: a random side and orbit angle, for cuts.</summary>
+        public void Restart(Random random = null)
+        {
+            fresh = true;
+            side = random == null ? Side : random.Next(2) == 0 ? ShotSide.Left : ShotSide.Right;
+            orbitAngle = random == null ? 180f : (float)random.NextDouble() * 360f;
+        }
+
+        public ShotPose Compute(CarShot shot, CarPose car, ShotOffsets o, float dt)
+        {
+            dt = Math.Min(dt, MaxStep);
+            float length = car.Max.Y - car.Min.Y, width = car.Max.X - car.Min.X;
+            float baseDistance = length * 0.9f + 2f;
+            Vector3 up = Vector3.WorldUp;
+            Vector3 roof = car.Position + up * (car.Max.Z + 0.2f);
+            Vector3 ahead = Forward(car.Heading, 0f);
+            float speed = car.Velocity.Length();
+            float pathHeading = speed > 2f ? (float)(Math.Atan2(-car.Velocity.X, car.Velocity.Y) * 180.0 / Math.PI) : car.Heading;
+
+            speedPull = Approach(speedPull, Math.Min(1f, speed / 50f), 1.5f, dt);
+            var pose = new ShotPose { Pivot = roof, Fov = Fov, Distance = baseDistance * o.Zoom };
+            switch (shot)
+            {
+                case CarShot.Free:
+                    // Yaw is a world heading: Free doesn't turn with the car.
+                    pose.Heading = o.Yaw;
+                    pose.Pitch = -8f + o.Pitch;
+                    break;
+                case CarShot.Locked:
+                    pose.Heading = car.Heading + o.Yaw;
+                    pose.Pitch = -6f + o.Pitch;
+                    if (Tilt == LockedTilt.Fixed)
+                    {
+                        pose.Pivot = car.Position + car.Up * (car.Max.Z + 0.2f);
+                        pose.Pitch += car.Pitch;
+                        pose.Roll = car.Roll;
+                    }
+                    else if (Tilt == LockedTilt.Damped)
+                    {
+                        dampPitch = fresh ? car.Pitch : ApproachAngle(dampPitch, car.Pitch, DampRate, dt);
+                        dampRoll = fresh ? car.Roll : ApproachAngle(dampRoll, car.Roll, DampRate, dt);
+                        pose.Pitch += dampPitch;
+                        pose.Roll = dampRoll;
+                    }
+                    break;
+                case CarShot.Chase:
+                    chaseHeading = fresh ? car.Heading : ApproachAngle(chaseHeading, car.Heading, 3.5f, dt);
+                    pose.Pivot = roof - up * 0.1f + ahead * (length * 0.25f);
+                    pose.Heading = chaseHeading + o.Yaw;
+                    pose.Pitch = -5f + o.Pitch;
+                    pose.Distance = (baseDistance + 0.5f + speedPull * 2.5f) * o.Zoom;
+                    pose.Fov = Fov + speedPull * 8f;
+                    break;
+                case CarShot.LowChase:
+                    lowHeading = fresh ? car.Heading : ApproachAngle(lowHeading, car.Heading, 9f, dt);
+                    pose.Pivot = car.Position + up * (car.Min.Z + 0.75f);
+                    pose.Heading = lowHeading + o.Yaw;
+                    pose.Pitch = o.Pitch;
+                    pose.Distance = (length * 0.5f + 2.2f) * o.Zoom;
+                    pose.Fov = 70f;
+                    pose.Low = true;
+                    break;
+                case CarShot.Front:
+                    frontHeading = fresh ? car.Heading + 180f : ApproachAngle(frontHeading, car.Heading + 180f, 5f, dt);
+                    pose.Pivot = roof - up * 0.1f;
+                    pose.Heading = frontHeading + o.Yaw;
+                    pose.Pitch = -6f + o.Pitch;
+                    pose.Distance = (baseDistance + speedPull * 3f) * o.Zoom;
+                    break;
+                case CarShot.Side:
+                    float across = car.Heading + (side == ShotSide.Left ? -90f : 90f);
+                    sideHeading = fresh ? across : ApproachAngle(sideHeading, across, 12f, dt);
+                    // Slightly ahead of the middle of the car, so the whole side is in frame.
+                    pose.Pivot = car.Position + ahead * (car.Max.Y * 0.15f) + up * (car.Min.Z + 0.6f);
+                    pose.Heading = sideHeading + o.Yaw;
+                    pose.Pitch = -2f + o.Pitch;
+                    pose.Distance = (width * 0.5f + 4.2f) * o.Zoom;
+                    pose.Fov = 60f;
+                    pose.Low = true;
+                    break;
+                case CarShot.Orbit:
+                    orbitAngle = Wrap(orbitAngle + OrbitSpeed * dt);
+                    pose.Pivot = roof - up * 0.2f;
+                    pose.Heading = car.Heading + orbitAngle + o.Yaw;
+                    pose.Pitch = -12f + o.Pitch;
+                    pose.Distance = (baseDistance + 1f) * o.Zoom;
+                    break;
+                case CarShot.High:
+                    highHeading = fresh ? pathHeading : ApproachAngle(highHeading, pathHeading, 1.2f, dt);
+                    pose.Pivot = car.Position + up * 0.5f;
+                    pose.Heading = highHeading + o.Yaw;
+                    pose.Pitch = -25f + o.Pitch;
+                    pose.Distance = length * 2f + 16f;
+                    pose.Fov = 32f * o.Zoom;
+                    break;
+                case CarShot.Drone:
+                case CarShot.FrontDrone:
+                    pose = Drone(car, roof, pathHeading, baseDistance, o, dt, shot == CarShot.FrontDrone);
+                    break;
+            }
+            fresh = false;
+            if (!pose.Placed)
+            {
+                pose.Distance *= Framing(pose.Fov);
+            }
+            pose.Fov = Clamp(pose.Fov * Lens, MinFov, MaxFov);
+            pose.Heading = Wrap(pose.Heading);
+            pose.Pitch = Clamp(pose.Pitch, MinPitch, MaxPitch);
+            return pose;
+        }
+
+        /// <summary>
+        /// Flies toward a point behind and above the car's path on a spring, so it lags, and looks at the car.
+        /// With ahead, it flies ahead of the car and looks back at it, matching the car's speed so it stays ahead.
+        /// </summary>
+        ShotPose Drone(CarPose car, Vector3 pivot, float pathHeading, float baseDistance, ShotOffsets o, float dt, bool ahead)
+        {
+            float facing = ahead ? pathHeading + 180f : pathHeading;
+            droneHeading = fresh ? facing : ApproachAngle(droneHeading, facing, 3f, dt);
+            // Flying turns and climbs the other way from the orbiting shots: right flies the drone right, and up dives. Camera
+            // swings it around the car as they do, or with Gimbal, keeps its height.
+            bool gimbal = !DroneFly && Style == DroneStyle.Gimbal;
+            // Height: the player's up and down go to the offsets' Height instead, by Car Camera.
+            float height = gimbal || Style == DroneStyle.Height ? 0f : DroneFly ? -o.Pitch : o.Pitch;
+            gimbalPitch = fresh ? o.Pitch * GimbalScale : Approach(gimbalPitch, o.Pitch * GimbalScale, GimbalRate, dt);
+            DroneTarget = pivot - Forward(droneHeading + (DroneFly ? -o.Yaw : o.Yaw), Clamp(DroneBasePitch + height, MinPitch, MaxPitch)) * ((baseDistance + 4f) * o.Zoom * Framing(Fov))
+                + Vector3.WorldUp * o.Height;
+            Vector3 target = DroneTarget;
+            Vector3 accel = Vector3.Zero;
+            if (fresh)
+            {
+                dronePosition = target;
+                droneVelocity = car.Velocity;
+                droneRoll = droneTilt = 0f;
+            }
+            else
+            {
+                // Critically damped spring.
+                float w = DroneRate;
+                // Ahead, the spring holds the car's speed too; without it, the drone would fall back behind the car at speed.
+                Vector3 speed = ahead ? car.Velocity : Vector3.Zero;
+                accel = (target - dronePosition) * (w * w) + (speed - droneVelocity) * (2f * w);
+                droneVelocity += accel * dt;
+                dronePosition += droneVelocity * dt;
+            }
+            Vector3 look = pivot - dronePosition;
+            float distance = Math.Max(0.5f, look.Length());
+            float heading = (float)(Math.Atan2(-look.X, look.Y) * 180.0 / Math.PI);
+            Vector3 right = Vector3.Cross(Forward(heading, 0f), Vector3.WorldUp);
+            // Banks into its turns a little, as a drone does. Ahead, it faces back along its flight, and swings wide around the
+            // car's turns: banked the same way on screen as the drone behind, and by half as much.
+            float bank = Vector3.Dot(accel, right) * DroneBank * (ahead ? -0.5f : 1f);
+            droneRoll = Approach(droneRoll, Clamp(bank, -DroneMaxBank, DroneMaxBank), 3f, dt);
+            // Tips toward the way it speeds up, as a drone's propellers push it, and the camera tips with it: down when it
+            // speeds up the way the camera faces, up when it speeds up away from it, as the drone ahead does with the car.
+            float tip = -Vector3.Dot(accel, Forward(heading, 0f)) * DroneBank;
+            droneTilt = Approach(droneTilt, Clamp(tip, -DroneMaxBank, DroneMaxBank), 3f, dt);
+            float pitch = (float)(Math.Asin(Clamp(look.Z / distance, -1f, 1f)) * 180.0 / Math.PI) + droneTilt;
+            // Aimed at the car, the view tilts by the whole move up or down; Partial gives back part of it, and Gimbal tilts
+            // by the player's move alone.
+            if (gimbal)
+            {
+                pitch += gimbalPitch;
+            }
+            else if (DroneFly && Style == DroneStyle.Partial)
+            {
+                // Tilts by part of where the drone is, not where it's going, so the view moves as smoothly as the drone.
+                pitch = DroneBasePitch + DroneAimLock * (pitch - DroneBasePitch);
+            }
+            return new ShotPose
+            {
+                Pivot = pivot,
+                Heading = heading,
+                Pitch = pitch,
+                Roll = droneRoll,
+                Distance = distance,
+                Fov = Fov,
+                Placed = true,
+                Position = dronePosition,
+            };
+        }
+
+        /// <summary>Where the drone is flying to this frame.</summary>
+        public Vector3 DroneTarget { get; private set; }
+
+        /// <summary>
+        /// Puts the drone where collision stopped it, with its speed into the surface removed, so it slides along and comes
+        /// out where its place clears.
+        /// </summary>
+        public void BlockDrone(Vector3 position, Vector3 normal)
+        {
+            dronePosition = position;
+            float into = Vector3.Dot(droneVelocity, normal);
+            if (into < 0f)
+            {
+                droneVelocity -= normal * into;
+            }
+        }
+
+        /// <summary>Factor on the distance that keeps the car's size on screen with the lens, for a shot's own field of view.</summary>
+        float Framing(float fov)
+        {
+            if (!KeepFraming || Lens == 1f)
+            {
+                return 1f;
+            }
+            double half = fov * Math.PI / 360.0, lensHalf = Clamp(fov * Lens, MinFov, MaxFov) * Math.PI / 360.0;
+            return (float)(Math.Tan(half) / Math.Tan(lensHalf));
+        }
+
+        /// <summary>Direction the camera looks, for a heading and pitch in degrees, as the game's rotation order 2.</summary>
+        public static Vector3 Forward(float heading, float pitch)
+        {
+            double h = heading * Math.PI / 180.0, p = pitch * Math.PI / 180.0;
+            return new Vector3((float)(-Math.Sin(h) * Math.Cos(p)), (float)(Math.Cos(h) * Math.Cos(p)), (float)Math.Sin(p));
+        }
+
+        static float Approach(float current, float target, float rate, float dt) => current + (target - current) * (1f - (float)Math.Exp(-rate * dt));
+
+        static float ApproachAngle(float current, float target, float rate, float dt) => Wrap(current + Wrap(target - current) * (1f - (float)Math.Exp(-rate * dt)));
+
+        public static float Wrap(float degrees)
+        {
+            degrees %= 360f;
+            return degrees > 180f ? degrees - 360f : degrees < -180f ? degrees + 360f : degrees;
+        }
+
+        public static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
+    }
+}
