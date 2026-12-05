@@ -1,5 +1,6 @@
 # Per-machine game path (see GameDir.props.example)
 GameDir.props
+deploy.ps1
 
 # Build output
 bin/

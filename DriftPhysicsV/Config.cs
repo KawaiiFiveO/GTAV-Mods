@@ -11,6 +11,7 @@ namespace DriftPhysics
     /// <summary>Settings from DriftPhysicsV.ini.</summary>
     sealed class Config
     {
+        public Keys CameraZoomInKey, CameraZoomOutKey, CameraResetKey, CameraFixKey;
         public Keys MenuKey, OverlayKey, LogKey, MarkKey, DumpKey, EditKey, ReloadKey, SlidePowerKey, YawAssistKey, SteeringAssistKey, ModeKey, AirControlKey, NitroToggleKey;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
         public Keys NitroKey;
@@ -61,6 +62,10 @@ namespace DriftPhysics
                 AirControlKey = GetKey(ini, "AirControl", Keys.None),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
+                CameraZoomInKey = GetKey(ini, "CameraZoomIn", Keys.PageUp),
+                CameraZoomOutKey = GetKey(ini, "CameraZoomOut", Keys.PageDown),
+                CameraResetKey = GetKey(ini, "CameraReset", Keys.Home),
+                CameraFixKey = GetKey(ini, "CameraFix", Keys.End),
                 Ini = ini,
 
                 OverlayAtStart = ParseOverlay(ini.GetValue("Telemetry", "OverlayAtStart", "Off")),

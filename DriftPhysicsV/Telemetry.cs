@@ -24,6 +24,8 @@ namespace DriftPhysics
         readonly StringBuilder row = new StringBuilder(512);
 
         public OverlayMode Overlay;
+        /// <summary>No overlay or gauge this frame; set by the script.</summary>
+        public bool Hidden;
         readonly MinimalHud hud = new MinimalHud();
         readonly Gauge gauge;
         /// <summary>Mode shown and logged, and what started the current Adaptive mode drift; set by the script each frame.</summary>
@@ -62,14 +64,14 @@ namespace DriftPhysics
                 Overlay = OverlayMode.Off;
                 GameApi.Notify("~b~DriftPhysicsV~w~: gauge textures not found. Install driftgauge.ytd.");
             }
-            bool gaugeOn = Overlay == OverlayMode.Gauge;
+            bool gaugeOn = Overlay == OverlayMode.Gauge && !Hidden;
             if (gaugeOn)
             {
                 gauge.Update(s, hasCar, config, nitro);
             }
             gauge.RevBeep(s, gaugeOn && gauge.Showing, config);
             GaugeShown = gaugeOn && gauge.Drawn;
-            if (Overlay == OverlayMode.Minimal)
+            if (!Hidden && Overlay == OverlayMode.Minimal)
             {
                 hud.X = config.MinimalX;
                 hud.Y = config.MinimalY;
@@ -77,7 +79,7 @@ namespace DriftPhysics
                 hud.Mph = config.SpeedMph;
                 hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar);
             }
-            else if (Overlay == OverlayMode.Full)
+            else if (!Hidden && Overlay == OverlayMode.Full)
             {
                 DrawOverlay(s, power, yaw, steering, drift, air, stability, driftSet, nitro, config, hasCar);
             }

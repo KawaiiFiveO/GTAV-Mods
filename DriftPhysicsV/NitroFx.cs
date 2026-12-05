@@ -42,6 +42,8 @@ namespace DriftPhysics
         public bool ScreenEffectHold = true;
         public float ScreenEffectOutTime = 1f, ScreenEffectCooldown = 5f;
         public bool Bar = true;
+        /// <summary>No bar this frame; set by the script.</summary>
+        public bool Hidden;
         readonly NitroBar bar = new NitroBar();
 
         bool wasFiring;
@@ -151,7 +153,7 @@ namespace DriftPhysics
             }
             ClearSpeedo(v);
             bool speedo = v != null && SetSpeedoDecorators(v, nitro.Level);
-            bar.Update(Bar && v != null && !gaugeShown && !speedo && !IsHudHidden(), nitro);
+            bar.Update(Bar && !Hidden && v != null && !gaugeShown && !speedo && !IsHudHidden(), nitro);
         }
 
         static string EffectName(string text)

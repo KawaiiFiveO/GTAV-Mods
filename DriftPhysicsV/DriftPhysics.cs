@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using GTA;
+using GTA.Native;
 using GTA.UI;
 using Control = GTA.Control;
 
@@ -44,6 +45,7 @@ namespace DriftPhysics
         readonly ScriptAudio audio;
         readonly NitroFx nitroFx;
         readonly DriftFx driftFx = new DriftFx();
+        readonly CarCamera carCamera = new CarCamera();
         int audioMessages;
         bool realisticNitroWarned;
         DriftMenu menu;
@@ -78,6 +80,7 @@ namespace DriftPhysics
             nitroFx.StopFiring(true);
             nitroFx.ClearSpeedo();
             driftFx.Dispose();
+            carCamera.Dispose();
             audio.Dispose();
             telemetry.Dispose();
             steeringAssist.Restore();
@@ -116,6 +119,9 @@ namespace DriftPhysics
             nitro.Load(config.Ini);
             nitroFx.Load(config.Ini);
             driftFx.Load(config.Ini);
+            carCamera.Load(config.Ini);
+            carCamera.ZoomInKey = config.CameraZoomInKey;
+            carCamera.ZoomOutKey = config.CameraZoomOutKey;
             loaded = true;
         }
 
@@ -178,6 +184,10 @@ namespace DriftPhysics
                 mode == DriveMode.Adaptive && adaptiveMode.Armed);
             driftSet.Update(state, physics, driftBlend);
             state.ApplySpin();
+            // Before the overlay, which it can hide.
+            carCamera.Update(state.Vehicle, MenuOpen);
+            telemetry.Hidden = carCamera.HidesOverlay;
+            nitroFx.Hidden = carCamera.HidesOverlay;
             telemetry.ModeName = ModeName();
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
@@ -216,6 +226,9 @@ namespace DriftPhysics
                 Notify("~r~RealisticNitro found.~w~ DriftPhysicsV has its own nitro; remove RealisticNitro.dll and RealisticNitro.ini from scripts.");
             }
         }
+
+        /// <summary>DriftPhysicsV's menu or the drift effects test, or the game's pause menu, is open.</summary>
+        bool MenuOpen => menu.Visible || testMenu.Visible || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE);
 
         void ToggleMenu()
         {
@@ -287,6 +300,14 @@ namespace DriftPhysics
             {
                 SetNitro(!nitro.On);
             }
+            else if (carCamera.Active && !MenuOpen && key == config.CameraResetKey)
+            {
+                carCamera.Reset(state.Vehicle);
+            }
+            else if (carCamera.Active && !MenuOpen && key == config.CameraFixKey)
+            {
+                carCamera.ToggleFixed();
+            }
             else if (key == config.SteeringAssistKey)
             {
                 SetSteeringAssist(!steeringAssist.On);
@@ -331,6 +352,7 @@ namespace DriftPhysics
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, and wings, and their colors.", () => driftFx.On));
+            AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint));
             AddPhysicsItems(m.AddMenu("Physics", "Switches for each part of the driving physics. Not saved: all are on when the game starts."));
             if (config.Debug)
@@ -369,6 +391,20 @@ namespace DriftPhysics
                 charges, () => nitro.Charges, i => Save("Nitro", "Charges", (nitro.Charges = i).ToString()));
             m.AddToggle("Screen effect", "A screen effect while nitro fires.", () => nitroFx.ScreenEffects, SetScreenEffects);
             m.AddToggle("Nitro bar", "A small bar with the nitro level, when the gauge doesn't show.", () => nitroFx.Bar, on => Save("Nitro", "Bar", nitroFx.Bar = on));
+        }
+
+        void AddCarCameraItems(DriftMenu m)
+        {
+            m.AddToggle("Car Camera", "Takes over the game's cinematic button: a tap turns the camera on or off.", () => carCamera.On, SetCarCamera);
+            m.AddToggle("Free view turns with the car", "On: the free view keeps its angle to the car. Off: it keeps its direction in the world.",
+                () => carCamera.FreeTurnsWithCar, on =>
+                {
+                    carCamera.SetFreeTurnsWithCar(on, state.Vehicle);
+                    Save("CarCamera", "FreeTurnsWithCar", on);
+                });
+            var huds = new[] { "Hidden", "Overlay only", "Shown" };
+            m.AddChoice("HUD", "While the camera is on. Hidden: no HUD, radar, or DriftPhysicsV overlay. Overlay only: DriftPhysicsV's overlay without the game's HUD.",
+                huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
         }
 
         void AddTrailItems(DriftMenu m)
@@ -513,6 +549,13 @@ namespace DriftPhysics
             driftFx.SetOn(on);
             Save("DriftFx", "Enabled", on);
             Notify("drift effects " + OnOff(on));
+        }
+
+        void SetCarCamera(bool on)
+        {
+            carCamera.SetOn(on);
+            Save("CarCamera", "Enabled", on);
+            Notify("Car Camera " + OnOff(on));
         }
 
         void SetAirControl(bool on)
