@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using GTA;
 using GTA.UI;
@@ -297,31 +298,27 @@ namespace DriftPhysics
 
         DriftMenu BuildMenu()
         {
-            var m = new DriftMenu("NFSU2-style driving");
-            m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
-            m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
-            m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
-            m.AddAction(() => "Mode: " + ModeName(),
+            var m = new DriftMenu("NFS-style driving", "v" + typeof(DriftPhysicsScript).Assembly.GetName().Version.ToString(3) + " - ");
+            m.AddChoice("Mode",
                 "Grip: stability assist and grip balance. Drift: drift assist, drift set, and less downforce when sideways. Adaptive: grip until a drift entry, then drift until the slide ends or the throttle is lifted. Vanilla: the game's physics, with every assist off.",
-                () => SetMode(NextMode()), false);
-            m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
-            m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
-            m.AddToggle("Nitro", "Nitro on the Nitro key. Recharges from drifting, air time, and near misses with traffic.", () => nitro.On, SetNitro);
-            m.AddAction(() => "Nitro charges: " + ChargesName(),
-                "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
-                NextCharges, false);
-            m.AddToggle("Drift effects", "Cartoon smoke while drifting, which bursts on near misses with traffic; accents on drifts, near misses, and nitro; and wings on jumps.", () => driftFx.On, SetDriftFx);
-            m.AddAction(() => "Drift effect colors: " + driftFx.PaletteName, "Custom: the colors in DriftPhysicsV.ini.", driftFx.NextPalette, false);
+                Enum.GetNames(typeof(DriveMode)), () => (int)mode, i => SetMode((DriveMode)i));
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
-            m.AddAction(() => "Overlay: " + telemetry.Overlay,
+            // The gauge can be set in the INI without being installed.
+            OverlayMode[] overlays = ((OverlayMode[])Enum.GetValues(typeof(OverlayMode))).Where(o => o != OverlayMode.Gauge || gauge || telemetry.Overlay == o).ToArray();
+            m.AddChoice("Overlay",
                 (gauge ? "Off, Gauge: tachometer, speed, gear, nitro, and car health, " : "Off, ")
                 + "Minimal: mode, speed, drift angle, and inputs, or Full: every measurement.",
-                NextOverlay, false);
+                Array.ConvertAll(overlays, o => o.ToString()), () => Array.IndexOf(overlays, telemetry.Overlay), i => telemetry.Overlay = overlays[i]);
             if (gauge)
             {
-                m.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, SetGaugeSway);
+                DriftMenu g = m.AddMenu("Gauge", "Gauge movement and rev beep.");
+                g.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, on => config.GaugeSway = on);
+                g.AddToggle("Rev beep", "A buzzer near the rev limiter, while the gauge shows.", () => config.GaugeRevBeep, on => config.GaugeRevBeep = on);
             }
+            AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, and its screen effect.", () => nitro.On));
+            AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wings, and light trails, and their colors.", () => driftFx.On));
+            AddPhysicsItems(m.AddMenu("Physics", "Switches for each part of the driving physics."));
             if (config.Debug)
             {
                 m.AddAction(() => telemetry.IsLogging ? "Stop log" : "Start log", "Records the player's car to a CSV file each frame.", ToggleLog, false);
@@ -334,6 +331,41 @@ namespace DriftPhysics
             }
             m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
             return m;
+        }
+
+        void AddPhysicsItems(DriftMenu m)
+        {
+            m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
+            m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
+            m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
+            m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
+            m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
+        }
+
+        void AddNitroItems(DriftMenu m)
+        {
+            m.AddToggle("Nitro", "Nitro on the Nitro key. Recharges from drifting, air time, and near misses with traffic.", () => nitro.On, SetNitro);
+            var charges = new string[Nitro.MaxCharges + 1];
+            for (int i = 0; i < charges.Length; i++)
+            {
+                charges[i] = i == 0 ? "Off" : i.ToString();
+            }
+            m.AddChoice("Charges",
+                "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
+                charges, () => nitro.Charges, i => nitro.Charges = i);
+            m.AddToggle("Screen effect", "A screen effect while nitro fires.", () => nitroFx.ScreenEffects, on => nitroFx.ScreenEffects = on);
+        }
+
+        void AddDriftFxItems(DriftMenu m)
+        {
+            m.AddToggle("Drift effects", "Cartoon smoke while drifting, with bursts beside the car on near misses with traffic, and the effects below.", () => driftFx.On, SetDriftFx);
+            m.AddChoice("Colors", "Custom: the colors in DriftPhysicsV.ini.", driftFx.PaletteNames, () => driftFx.PaletteIndex, i => driftFx.PaletteIndex = i);
+            m.AddToggle("Accents", "Drawn accents during drifts, when a drift or nitro starts, and on near misses.", () => driftFx.ShowAccents, on => driftFx.ShowAccents = on);
+            m.AddChoice("Accent amount", "Light: fewer accents, with the same smoke.", Enum.GetNames(typeof(DriftFxPreset)), () => (int)driftFx.Preset, i => driftFx.Preset = (DriftFxPreset)i);
+            m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => driftFx.ShowWings = on);
+            m.AddChoice("Brake trails", "Light trails behind the taillights while braking: always, at night, or never.", Enum.GetNames(typeof(BrakeTrails)),
+                () => (int)driftFx.Trails.Brake, i => driftFx.Trails.Brake = (BrakeTrails)i);
+            m.AddToggle("Light trails at speed", "Faint light trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => driftFx.Trails.Faint = on);
         }
 
         void SetSlidePower(bool on)
@@ -369,12 +401,6 @@ namespace DriftPhysics
             telemetry.Overlay = telemetry.Overlay == OverlayMode.Off ? (gauge ? OverlayMode.Gauge : OverlayMode.Minimal)
                 : telemetry.Overlay == OverlayMode.Gauge ? OverlayMode.Minimal
                 : telemetry.Overlay == OverlayMode.Minimal ? OverlayMode.Full : OverlayMode.Off;
-        }
-
-        void SetGaugeSway(bool on)
-        {
-            config.GaugeSway = on;
-            Notify("gauge movement " + OnOff(on));
         }
 
         /// <summary>Builds the menu again, for items that come and go, keeping it open or closed.</summary>
@@ -439,14 +465,6 @@ namespace DriftPhysics
         {
             driftFx.SetOn(on);
             Notify("drift effects " + OnOff(on));
-        }
-
-        string ChargesName() => nitro.Charges == 0 ? "Off" : nitro.Charges.ToString();
-
-        void NextCharges()
-        {
-            nitro.Charges = (nitro.Charges + 1) % (Nitro.MaxCharges + 1);
-            Notify("nitro charges " + ChargesName());
         }
 
         void SetAirControl(bool on)

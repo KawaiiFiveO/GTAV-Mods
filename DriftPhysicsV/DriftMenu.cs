@@ -1,39 +1,78 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using LemonUI;
 using LemonUI.Menus;
 
 namespace DriftPhysics
 {
     /// <summary>
-    /// The in-game menu: module toggles and actions, drawn with LemonUI. Items read their state from the script each
-    /// frame the menu is open, so hotkeys and the menu stay in step.
+    /// The in-game menu: module toggles, choices, actions, and submenus, drawn with LemonUI. Items read their state from the
+    /// script each frame the menu is open, so hotkeys and the menu stay in step.
     /// </summary>
     sealed class DriftMenu
     {
-        readonly ObjectPool pool = new ObjectPool();
+        const string Arrows = ">>";
+
+        readonly ObjectPool pool;
         readonly NativeMenu menu;
-        readonly List<(NativeCheckboxItem Item, Func<bool> Get)> toggles = new List<(NativeCheckboxItem, Func<bool>)>();
-        readonly List<(NativeItem Item, Func<string> Title)> titles = new List<(NativeItem, Func<string>)>();
+        readonly List<DriftMenu> submenus = new List<DriftMenu>();
+        /// <summary>For each item, what brings it in step with the script.</summary>
+        readonly List<Action> syncs = new List<Action>();
         bool syncing;
 
-        public DriftMenu(string subtitle)
+        /// <summary>The subtitle shows in capitals, after prefix as it is.</summary>
+        public DriftMenu(string subtitle, string prefix = "") : this(prefix + subtitle.ToUpperInvariant(), new ObjectPool())
         {
-            menu = new NativeMenu("DriftPhysicsV", subtitle);
+        }
+
+        DriftMenu(string name, ObjectPool pool)
+        {
+            this.pool = pool;
+            menu = new NativeMenu("DriftPhysicsV", name) { KeepNameCasing = true };
             pool.Add(menu);
         }
 
+        /// <summary>True while this menu or one of its submenus is open; setting it opens this one, or closes them all.</summary>
         public bool Visible
         {
-            get => menu.Visible;
+            get => menu.Visible || submenus.Any(m => m.Visible);
             set
             {
+                foreach (DriftMenu m in submenus)
+                {
+                    m.Visible = false;
+                }
                 if (value)
                 {
                     Sync();
                 }
                 menu.Visible = value;
             }
+        }
+
+        /// <summary>An item that opens a submenu, which the Back key leaves; with on, it also shows On or Off.</summary>
+        public DriftMenu AddMenu(string title, string description, Func<bool> on = null)
+        {
+            var sub = new DriftMenu(title.ToUpperInvariant(), pool);
+            NativeSubmenuItem item = menu.AddSubMenu(sub.menu, Arrows);
+            item.Title = title;
+            item.Description = description;
+            // The submenu's items are in step in its first frame too.
+            sub.menu.Shown += (sender, e) => sub.Sync();
+            submenus.Add(sub);
+            if (on != null)
+            {
+                syncs.Add(() =>
+                {
+                    string text = (on() ? "On " : "Off ") + Arrows;
+                    if (item.AltTitle != text)
+                    {
+                        item.AltTitle = text;
+                    }
+                });
+            }
+            return sub;
         }
 
         /// <summary>A checkbox that shows get() and calls set() when the player changes it.</summary>
@@ -48,7 +87,37 @@ namespace DriftPhysics
                 }
             };
             menu.Add(item);
-            toggles.Add((item, get));
+            syncs.Add(() =>
+            {
+                bool on = get();
+                if (item.Checked != on)
+                {
+                    item.Checked = on;
+                }
+            });
+        }
+
+        /// <summary>A choice of names, changed with left and right, or to the next by selecting it; get and set use its index.</summary>
+        public void AddChoice(string title, string description, string[] names, Func<int> get, Action<int> set)
+        {
+            var item = new NativeListItem<string>(title, description, names);
+            item.ItemChanged += (sender, e) =>
+            {
+                if (!syncing)
+                {
+                    set(item.SelectedIndex);
+                }
+            };
+            item.Activated += (sender, e) => set((get() + 1) % names.Length);
+            menu.Add(item);
+            syncs.Add(() =>
+            {
+                int i = get();
+                if (i >= 0 && item.SelectedIndex != i)
+                {
+                    item.SelectedIndex = i;
+                }
+            });
         }
 
         /// <summary>An item that runs action when selected; title() is read each frame the menu is open.</summary>
@@ -64,37 +133,41 @@ namespace DriftPhysics
                 action();
             };
             menu.Add(item);
-            titles.Add((item, title));
-        }
-
-        /// <summary>Draws the menu and handles its input; call every frame.</summary>
-        public void Process()
-        {
-            if (menu.Visible)
-            {
-                Sync();
-            }
-            pool.Process();
-        }
-
-        void Sync()
-        {
-            syncing = true;
-            foreach (var (item, get) in toggles)
-            {
-                bool on = get();
-                if (item.Checked != on)
-                {
-                    item.Checked = on;
-                }
-            }
-            foreach (var (item, title) in titles)
+            syncs.Add(() =>
             {
                 string text = title();
                 if (item.Title != text)
                 {
                     item.Title = text;
                 }
+            });
+        }
+
+        /// <summary>Draws the menu and its submenus, and handles their input; call every frame.</summary>
+        public void Process()
+        {
+            SyncVisible();
+            pool.Process();
+        }
+
+        void SyncVisible()
+        {
+            if (menu.Visible)
+            {
+                Sync();
+            }
+            foreach (DriftMenu m in submenus)
+            {
+                m.SyncVisible();
+            }
+        }
+
+        void Sync()
+        {
+            syncing = true;
+            foreach (Action sync in syncs)
+            {
+                sync();
             }
             syncing = false;
         }

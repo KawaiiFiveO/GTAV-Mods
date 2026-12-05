@@ -36,6 +36,9 @@ namespace DriftPhysics
         /// ScreenEffectCooldown s after it last started.
         /// </summary>
         public string ScreenEffect, ScreenEffectOut;
+        /// <summary>In-game switch for both; off at first when the INI has neither, and then on plays DefaultEffect.</summary>
+        public bool ScreenEffects;
+        const string DefaultEffect = "MP_SmugglerCheckpoint";
         public bool ScreenEffectHold = true;
         public float ScreenEffectOutTime = 1f, ScreenEffectCooldown = 5f;
         public bool Bar = true;
@@ -65,9 +68,14 @@ namespace DriftPhysics
             Sound = Enum.TryParse(ini.GetValue("Nitro", "Sound", "Custom").Trim(), true, out NitroSound sound) ? sound : NitroSound.Custom;
             SoundVolume = Clamp01(ini.GetValue("Nitro", "SoundVolume", 0.4f));
             Flames = ini.GetValue("Nitro", "Flames", true);
-            ScreenEffect = EffectName(ini.GetValue("Nitro", "ScreenEffect", "None"));
+            ScreenEffect = EffectName(ini.GetValue("Nitro", "ScreenEffect", DefaultEffect));
             ScreenEffectHold = ini.GetValue("Nitro", "ScreenEffectHold", true);
             ScreenEffectOut = EffectName(ini.GetValue("Nitro", "ScreenEffectOut", "None"));
+            ScreenEffects = ScreenEffect != null || ScreenEffectOut != null;
+            if (!ScreenEffects)
+            {
+                ScreenEffect = DefaultEffect;
+            }
             ScreenEffectOutTime = Math.Max(0f, ini.GetValue("Nitro", "ScreenEffectOutTime", 1f));
             ScreenEffectCooldown = Math.Max(0f, ini.GetValue("Nitro", "ScreenEffectCooldown", 5f));
             clearEffects = true;
@@ -154,7 +162,7 @@ namespace DriftPhysics
                 loopVoice = audio.Play(loop, true, SoundVolume);
             }
             StopOutEffect();
-            if (ScreenEffect != null && Game.GameTime >= effectReadyTime)
+            if (ScreenEffects && ScreenEffect != null && Game.GameTime >= effectReadyTime)
             {
                 Function.Call(Hash.ANIMPOSTFX_PLAY, ScreenEffect, 0, ScreenEffectHold);
                 heldEffect = ScreenEffectHold ? ScreenEffect : null;
@@ -186,7 +194,7 @@ namespace DriftPhysics
             {
                 StopOutEffect();
             }
-            else if (wasFiring && ScreenEffectOut != null && Game.GameTime >= outReadyTime)
+            else if (wasFiring && ScreenEffects && ScreenEffectOut != null && Game.GameTime >= outReadyTime)
             {
                 StopOutEffect();
                 Function.Call(Hash.ANIMPOSTFX_PLAY, ScreenEffectOut, 0, false);

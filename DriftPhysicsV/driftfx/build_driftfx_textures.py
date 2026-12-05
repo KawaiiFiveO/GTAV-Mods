@@ -3,12 +3,15 @@
 usage: build_driftfx_textures.py <out_dir>
 
 Writes to out_dir:
-  puffs.dds      8 x 8 cells: 4 puff variants of 16 frames, 2 rows each; white, for tinting, with black creases
+  puffs.dds      8 x 8 cells: 4 puff variants of 16 frames, 2 rows each; white, for tinting, with grey
+                 shadows and black creases
   puffs_ink.dds  same cells: each puff's outline shape, drawn behind it in the ink color
   accents.dds    4 x 4 cells: a row each of crosses, scribbles, sparks, and streaks pointing right, 4 frames each; white
   wings.dds      2 x 2 cells: the right wing's 4 frames, two opening and two spread; white, with black scratches
   cells/         each puff and wing frame as a PNG file, to draw over
   preview_*.png  puff frames, accents, wings, and a simulated drift in each palette
+
+Previews of drifts are still images with simple motion; tools/driftfx_preview renders videos with the game's own.
 
 A PNG file in drawn/ next to this script replaces the generated puff of the same name, puff_<variant>_<frame>.png with
 variants 1 to 4 and frames 01 to 16: square, transparent background, white where tinted, black creases. wing_<frame>.png,
@@ -37,7 +40,7 @@ N = CELL * SS
 MIPS = 5  # down to 16-texel cells
 COVER = 0.78  # puff's radius over its cell's half width, so a puff d m wide is drawn d / COVER m wide
 
-# Puff size over its life, meters, as in DriftFx.cs, to keep the outline's width about the same in the world.
+# Puff size over its life, meters, as in DriftSmoke.cs, to keep the outline's width about the same in the world.
 SIZE_NEW, SIZE_OLD, INK_WIDTH = 0.25, 2.0, 0.035
 INK_MAX = 0.12  # cell half widths
 
@@ -67,17 +70,21 @@ def noise(seed, cells, stretch=1.0):
     return np.clip((n - 0.5) * 1.15 + 0.5, 0, 1)
 
 
-def halftone(pitch, angle=math.radians(35)):
-    """Dot screen: 0 at the dots' centers to 1 between them."""
+def halftone(pitch, angle=math.radians(12)):
+    """Dot screen: 0 at the dots' centers to 1 between them. Each dot has six neighbors at the same distance, pitch."""
     u = (X * math.cos(angle) + Y * math.sin(angle)) / pitch
     v = (-X * math.sin(angle) + Y * math.cos(angle)) / pitch
-    d = np.hypot(u - np.round(u), v - np.round(v))
-    return np.clip(d / 0.7071, 0, 1)
+    row = math.sqrt(3)
+    # Two grids of rectangles, one at the middles of the other.
+    d = np.minimum(np.hypot(u - np.round(u), v - np.round(v / row) * row),
+                   np.hypot(u - np.floor(u) - 0.5, v - (np.floor(v / row) + 0.5) * row))
+    return np.clip(d * row, 0, 1)
 
 
-EDGE_SCREEN = halftone(0.065)  # breaks up the edges of old puffs
-DOT_SCREEN = halftone(0.05)  # ink dots
-DOT_REACH, DOT_SIZE, DOT_LIGHT = 0.13, 0.5, 0.62  # how far dots reach from the ink, their largest size, and lightness
+EDGE_SCREEN = halftone(0.07)  # breaks up the edges of old puffs
+DOT_SCREEN = halftone(0.054)  # ink dots, and those between light and shadow
+DOT_REACH, DOT_SIZE, DOT_LIGHT = 0.13, 0.57, 0.62  # how far dots reach from the ink, their largest size, and lightness
+SHADE, SHADE_REACH = 0.72, 0.05  # lightness in the shadow, and how far its dots reach into the light
 
 
 class Facets:
@@ -239,6 +246,26 @@ def creases(lobes, circles, f):
     return np.asarray(img, dtype=float) / 255
 
 
+def lit(lobes, circles):
+    """
+    1 in the light, from above, and 0 in the shadow: each lobe is lit on top, less the lower it is, with its own straight
+    edges between. Lower lobes are in front, as in creases.
+    """
+    tone = np.zeros((N, N), dtype=bool)
+    order = [lobes.n] + sorted(range(lobes.n), key=lambda i: circles[i][1])
+    for i in order:
+        x, y, r = circles[i]
+        facets = lobes.facets[i]
+        masks = []
+        low = float(np.clip(y / COVER + 0.35, 0, 1))
+        for cx, cy, cr in ((x, y, r), (x - 0.12 * r, y - (0.42 + 0.75 * low) * r, r * 1.02)):
+            img = Image.new("L", (N, N), 0)
+            ImageDraw.Draw(img).polygon(to_pixels(facets.points(cx, cy, cr)), fill=255)
+            masks.append(np.asarray(img) > 0)
+        tone = np.where(masks[0], masks[1], tone)
+    return tone.astype(float)
+
+
 def warp(field, seed, amount):
     dx = (noise(seed, 5) - 0.5) * amount * N
     dy = (noise(seed + 1, 5) - 0.5) * amount * N
@@ -273,6 +300,11 @@ def puff(variant, frame):
     from_ink = np.minimum(np.clip(depth, 0, None), ndimage.distance_transform_edt(ink < 0.5) / N * 2)
     patches = smooth(0.52, 0.68, noise(still + 5, 7))
     light = np.where(DOT_SCREEN < DOT_SIZE * patches * np.clip(1 - from_ink / DOT_REACH, 0, 1), DOT_LIGHT, 1.0)
+    # Shadow, with dots of it that shrink into the light.
+    tone = warp(warp(lit(lobes, circles), still, 0.03), seed, 0.014) > 0.5
+    from_shade = ndimage.distance_transform_edt(tone | (depth <= 0)) / N * 2
+    shade = ~tone | (DOT_SCREEN < 0.8 * np.clip(1 - from_shade / SHADE_REACH, 0, 1))
+    light = light * np.where(shade, SHADE, 1.0)
     light = light * (1 - np.clip(ink * 1.5, 0, 1))
     return light, alpha.astype(float), solid
 
@@ -523,6 +555,7 @@ PALETTES = {  # smoke colors by age, and accents
     "GreenPink": ([(0x90, 0xF0, 0x98), (0xFF, 0xF0, 0xC0), (0xFF, 0x70, 0xB8)], [(0xB0, 0xFF, 0xB0), (0xFF, 0x98, 0xD0)]),
     "PurpleGrey": ([(0x98, 0x40, 0xF0), GREY], [(0xB8, 0x78, 0xFF), (0xE0, 0xE0, 0xE8)]),
     "CottonCandy": ([(0x84, 0xD4, 0xFF), (0xFF, 0x94, 0xCC), (0xFF, 0xF4, 0xFA)], [(0xA8, 0xE4, 0xFF), (0xFF, 0xB0, 0xDC)]),
+    "BlueSky": ([(0x24, 0x64, 0xD8), (0x78, 0xC8, 0xF8), (0xF6, 0xFB, 0xFF)], [(0x78, 0xC8, 0xF8), (0xFF, 0xFF, 0xFF)]),
 }
 LIFE, SPACING, CAR_VELOCITY, DRAG, RISE, WHEEL_DROP = 1.2, 0.5, 0.25, 3.0, 0.7, 0.2
 PACE_SPEED = 12.0  # above this speed, m/s, puffs grow and change color faster in proportion
@@ -678,7 +711,7 @@ def scene(fill, ink, accents, palette, eye, target, burst=None, drift=(14.0, 22.
         ImageDraw.Draw(img).text((16, 12), palette, fill=(255, 255, 255, 255), font_size=24)
         return img.convert("RGB"), 0
     if event:
-        # As in DriftFx.cs, with a car 4.5 x 1.85 x 1.1 m.
+        # As in the first version of the effects, where accents moved with the car; with a car 4.5 x 1.85 x 1.1 m.
         name, last = event
         rng = np.random.default_rng(8)
         shown_accents = []
@@ -720,7 +753,7 @@ def scene(fill, ink, accents, palette, eye, target, burst=None, drift=(14.0, 22.
     return img.convert("RGB"), len(shown)
 
 
-ACCENT_COUNTS = {"DriftStart": (4, 3, 2), "NearMiss": (4, 3, 3), "Nitro": (10, 5)}  # new ones in each drawing, as in DriftFx.cs
+ACCENT_COUNTS = {"DriftStart": (4, 3, 2), "NearMiss": (4, 3, 3), "Nitro": (10, 5)}  # new ones in each drawing, of the first variants in DriftAccents.cs
 
 
 def sheet(fill, ink):
