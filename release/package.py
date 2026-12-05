@@ -7,8 +7,8 @@ Run from the repo root after building:
     dotnet build DriftPhysicsV -c Release
 
 Writes DriftPhysicsV-<version>.zip for Legacy and DriftPhysicsV-Enhanced-<version>.zip, with the same DriftPhysicsV, INI,
-LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, and licenses. Each has its edition's gauge textures, when
-present, and install guide. {version} in the guide is replaced with the version.
+LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, and licenses. Each has its edition's install guide, and gauge
+and drift effect textures, when present. {version} in the guide is replaced with the version.
 """
 import argparse
 import glob
@@ -18,10 +18,15 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-# Zip name, install guide, and gauge textures of each edition. The textures' format differs between editions.
+# Zip name, install guide, and folder of the textures of each edition. The textures' format differs between editions.
 EDITIONS = [
-    ("DriftPhysicsV", "release/readme.txt", "DriftPhysicsV/gauge/driftgauge.ytd"),
-    ("DriftPhysicsV-Enhanced", "release/readme-enhanced.txt", "DriftPhysicsV/gauge/enhanced/driftgauge.ytd"),
+    ("DriftPhysicsV", "release/readme.txt", ""),
+    ("DriftPhysicsV-Enhanced", "release/readme-enhanced.txt", "enhanced/"),
+]
+# Optional textures: place in the zip, folder in the repo, and name.
+TEXTURES = [
+    ("Optional/Gauge/", "DriftPhysicsV/gauge/", "driftgauge.ytd"),
+    ("Optional/Drift effects/", "DriftPhysicsV/driftfx/", "driftfx.ytd"),
 ]
 
 
@@ -46,13 +51,15 @@ def main():
         shared["scripts/DriftPhysics/sounds/" + os.path.basename(path)] = os.path.relpath(path, ROOT)
 
     os.makedirs(out_dir, exist_ok=True)
-    for edition, guide, gauge in EDITIONS:
+    for edition, guide, folder in EDITIONS:
         name = f"{edition}-{version}"
         files = dict(shared)
-        if os.path.isfile(os.path.join(ROOT, gauge)):
-            files["Optional/Gauge/driftgauge.ytd"] = gauge
-        else:
-            print(f"warning: {gauge} not found; {name}.zip has no gauge textures")
+        for dest, source, texture in TEXTURES:
+            path = source + folder + texture
+            if os.path.isfile(os.path.join(ROOT, path)):
+                files[dest + texture] = path
+            else:
+                print(f"warning: {path} not found; {name}.zip is without it")
         with open(os.path.join(ROOT, guide), encoding="utf-8") as f:
             readme = f.read().replace("{version}", version)
 

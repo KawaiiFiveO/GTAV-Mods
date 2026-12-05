@@ -36,6 +36,8 @@ namespace DriftPhysics
         public float MinSlipSpeed;
         /// <summary>Shows the CSV log, handling dump, and handling editor, in the menu and on their keys.</summary>
         public bool Debug;
+        /// <summary>What the player changes in the game is written to the INI.</summary>
+        public bool SaveChanges;
 
         /// <summary>Handling names from the [Handling.NAME] section headers.</summary>
         public readonly List<string> HandlingSections = new List<string>();
@@ -82,6 +84,7 @@ namespace DriftPhysics
                 GaugeRevBeepSustain = Math.Max(0f, Math.Min(1f, ini.GetValue("Telemetry", "GaugeRevBeepSustain", 0.6f))),
                 MinSlipSpeed = ini.GetValue("Telemetry", "MinSlipSpeed", 1f),
                 Debug = ini.GetValue("Debug", "Enabled", false),
+                SaveChanges = ini.GetValue("Menu", "SaveChanges", true),
             };
 
             s.MenuPad = GetPad(ini, "MenuPad", "");

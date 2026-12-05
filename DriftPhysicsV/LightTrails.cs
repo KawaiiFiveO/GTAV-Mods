@@ -9,6 +9,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// The game's own red light trails behind the taillights: while braking, and faint ones at speed while the lights are on.
+    /// They need no textures of the mod, and show with the drift effects off too.
     /// </summary>
     sealed class LightTrails
     {
@@ -21,27 +22,35 @@ namespace DriftPhysics
         const float Rise = 10f, Fall = 4f;
         static readonly string[] Lights = { "taillight_l", "taillight_r" };
 
-        readonly int[] trails = new int[Lights.Length];
+        /// <summary>Each light's trail, then second ones in the same places by day, when one is hard to see.</summary>
+        readonly int[] trails = new int[2 * Lights.Length];
         int vehicle;
         float strength;
 
-        public BrakeTrails Brake = BrakeTrails.On;
+        public BrakeTrails Brake = BrakeTrails.Off;
         /// <summary>Faint trails at speed, and their size and opacity against brake trails, 0 to 1.</summary>
         public bool Faint;
         public float FaintStrength = 0.25f;
         /// <summary>What the trails do, for the test menu.</summary>
         public string Status { get; private set; } = "off";
-        public bool Running => trails[0] != 0 || trails[1] != 0;
+        public bool Running => Array.Exists(trails, t => t != 0);
 
-        /// <summary>Call every frame; night is from dusk to dawn.</summary>
-        public void Update(VehicleState state, bool show, bool night, float dt)
+        public void Load(IniFile ini)
+        {
+            Brake = Enum.TryParse(ini.GetValue("LightTrails", "Brake", "Off").Trim(), true, out BrakeTrails b) && Enum.IsDefined(typeof(BrakeTrails), b) ? b : BrakeTrails.Off;
+            Faint = ini.GetValue("LightTrails", "AtSpeed", false);
+            FaintStrength = Math.Max(0f, Math.Min(1f, ini.GetValue("LightTrails", "AtSpeedStrength", 0.25f)));
+        }
+
+        /// <summary>Call every frame; daylight is 1 by day to 0 at night.</summary>
+        public void Update(VehicleState state, bool show, float daylight, float dt)
         {
             if (!show || state.Vehicle.Handle != vehicle)
             {
                 Stop();
                 vehicle = show ? state.Vehicle.Handle : 0;
             }
-            float target = show ? Target(state, night) : 0f;
+            float target = show ? Target(state, daylight < 0.5f) : 0f;
             if (target <= 0f && (strength <= FaintStrength * 0.1f || !Faint))
             {
                 // The effect fades by itself what it has drawn.
@@ -56,22 +65,29 @@ namespace DriftPhysics
                 Status = "loading";
                 return;
             }
-            for (int i = 0; i < Lights.Length; i++)
+            for (int i = 0; i < trails.Length; i++)
             {
+                // The second ones come in with the light.
+                float opacity = i < Lights.Length ? strength : strength * daylight;
+                if (opacity <= 0f)
+                {
+                    Stop(i);
+                    continue;
+                }
                 // Started again when the removal of the game's tire smoke takes it.
                 if (trails[i] == 0 || !Function.Call<bool>(Hash.DOES_PARTICLE_FX_LOOPED_EXIST, trails[i]))
                 {
-                    trails[i] = Start(state.Vehicle, i);
+                    trails[i] = Start(state.Vehicle, i % Lights.Length);
                 }
                 if (trails[i] != 0)
                 {
                     // The effect shows nothing without its speed input.
                     Function.Call(Hash.SET_PARTICLE_FX_LOOPED_EVOLUTION, trails[i], "speed", 1f, false);
-                    Function.Call(Hash.SET_PARTICLE_FX_LOOPED_ALPHA, trails[i], strength);
+                    Function.Call(Hash.SET_PARTICLE_FX_LOOPED_ALPHA, trails[i], opacity);
                     Function.Call(Hash.SET_PARTICLE_FX_LOOPED_SCALE, trails[i], strength);
                 }
             }
-            Status = $"{strength * 100f:F0}%";
+            Status = $"{strength * 100f:F0}%" + (trails[Lights.Length] != 0 ? ", twice" : "");
         }
 
         float Target(VehicleState state, bool night)
@@ -105,11 +121,16 @@ namespace DriftPhysics
             strength = 0f;
             for (int i = 0; i < trails.Length; i++)
             {
-                if (trails[i] != 0)
-                {
-                    Function.Call(Hash.STOP_PARTICLE_FX_LOOPED, trails[i], false);
-                    trails[i] = 0;
-                }
+                Stop(i);
+            }
+        }
+
+        void Stop(int i)
+        {
+            if (trails[i] != 0)
+            {
+                Function.Call(Hash.STOP_PARTICLE_FX_LOOPED, trails[i], false);
+                trails[i] = 0;
             }
         }
     }

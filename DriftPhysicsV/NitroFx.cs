@@ -36,8 +36,8 @@ namespace DriftPhysics
         /// ScreenEffectCooldown s after it last started.
         /// </summary>
         public string ScreenEffect, ScreenEffectOut;
-        /// <summary>In-game switch for both; off at first when the INI has neither, and then on plays DefaultEffect.</summary>
-        public bool ScreenEffects;
+        /// <summary>Switch for both.</summary>
+        public bool ScreenEffects { get; private set; }
         const string DefaultEffect = "MP_SmugglerCheckpoint";
         public bool ScreenEffectHold = true;
         public float ScreenEffectOutTime = 1f, ScreenEffectCooldown = 5f;
@@ -71,11 +71,7 @@ namespace DriftPhysics
             ScreenEffect = EffectName(ini.GetValue("Nitro", "ScreenEffect", DefaultEffect));
             ScreenEffectHold = ini.GetValue("Nitro", "ScreenEffectHold", true);
             ScreenEffectOut = EffectName(ini.GetValue("Nitro", "ScreenEffectOut", "None"));
-            ScreenEffects = ScreenEffect != null || ScreenEffectOut != null;
-            if (!ScreenEffects)
-            {
-                ScreenEffect = DefaultEffect;
-            }
+            ScreenEffects = ini.GetValue("Nitro", "ScreenEffects", true) && (ScreenEffect != null || ScreenEffectOut != null);
             ScreenEffectOutTime = Math.Max(0f, ini.GetValue("Nitro", "ScreenEffectOutTime", 1f));
             ScreenEffectCooldown = Math.Max(0f, ini.GetValue("Nitro", "ScreenEffectCooldown", 5f));
             clearEffects = true;
@@ -90,6 +86,18 @@ namespace DriftPhysics
                 end = audio.Load("nitro_end");
                 soundsMissing = start == null || loop == null || end == null;
             }
+        }
+
+        /// <summary>Turns the screen effects on or off. With none to turn on, ScreenEffect becomes the default one, and the result is true.</summary>
+        public bool SetScreenEffects(bool on)
+        {
+            ScreenEffects = on;
+            if (!on || ScreenEffect != null || ScreenEffectOut != null)
+            {
+                return false;
+            }
+            ScreenEffect = DefaultEffect;
+            return true;
         }
 
         NitroSound ActiveSound => Sound == NitroSound.Custom && soundsMissing ? NitroSound.Boost : Sound;

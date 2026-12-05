@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs the drift effects' motion outside the game; see preview.py. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../DriftPhysicsV/Wind.cs;../../DriftPhysicsV/DriftSmoke.cs;../../DriftPhysicsV/DriftAccents.cs;../../DriftPhysicsV/WheelCircles.cs" />
+    <Reference Include="ScriptHookVDotNet3">
+      <HintPath>$(GameDir)\ScriptHookVDotNet3.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

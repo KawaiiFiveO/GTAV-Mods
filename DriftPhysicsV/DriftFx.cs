@@ -11,6 +11,12 @@ using GTA.UI;
 
 namespace DriftPhysics
 {
+    /// <summary>
+    /// Outline of the smoke: all around in black; along the upper edges in the first accent color, the second, or one and then
+    /// the other with each new drift; or none.
+    /// </summary>
+    enum SmokeOutline { Black, AccentA, AccentB, Alternate, Off }
+
     /// <summary>Smoke colors from new to old, two or three, and the two accent colors.</summary>
     sealed class DriftPalette
     {
@@ -31,7 +37,7 @@ namespace DriftPhysics
         public static readonly DriftPalette[] Presets =
         {
             new DriftPalette("Yellow", new[] { 0xF0E708, 0x04DC04, 0x808280 }, 0xF0E708, 0x04DC04),
-            new DriftPalette("YellowGrey", new[] { 0xF0E708, 0x808280 }, 0xF0E708, 0x04DC04),
+            new DriftPalette("YellowGrey", new[] { 0xF0E708, 0x808280 }, 0xF0E708, 0xD0D2D0),
             new DriftPalette("LimeBlue", new[] { 0xB4D81E, 0x2C6EB0 }, 0xC8E630, 0x8CC8F0),
             new DriftPalette("PinkPurple", new[] { 0xFF4FA8, 0x5B3AA8 }, 0xFF7AC0, 0x6CE0F0),
             new DriftPalette("OrangeRed", new[] { 0xFFA018, 0xA82824 }, 0xFFC840, 0xFFFFFF),
@@ -72,7 +78,8 @@ namespace DriftPhysics
     /// Cartoon effects, after NFS Unbound's: while drifting, puffs of smoke with ink outlines from the tires, with an arm of
     /// it to each side of the car on a near miss; accents during drifts, when a drift or nitro starts, and on near misses;
     /// and wings on jumps. Drawn as textured triangles in the world from driftfx.ytd. Motion is in Wind, DriftSmoke, and
-    /// DriftAccents. Light trails from the taillights are the game's own effect, in LightTrails.
+    /// DriftAccents. Light trails from the taillights are the game's own effect, in
+    /// LightTrails, and have their own switches.
     /// </summary>
     sealed class DriftFx
     {
@@ -84,28 +91,45 @@ namespace DriftPhysics
         /// </summary>
         const int MaxTriangles = 600;
         /// <summary>
-        /// Most accents, of two triangles; triangles of the two wings; and most puffs drawn, of two for the outline and two
+        /// Most accents, spikes, and wheel circles, of two triangles; triangles of the two wings; and most puffs drawn, of two for the outline and two
         /// for the puff.
         /// </summary>
-        const int WingTriangles = 4, MaxDrawn = (MaxTriangles - 2 * DriftAccents.MaxAccents - WingTriangles) / 4;
+        const int WingTriangles = 4, MaxDrawn = (MaxTriangles - 2 * DriftAccents.MaxAccents - 2 * DriftAccents.MaxSpikes - 2 * DriftSmoke.Wheels - WingTriangles) / 4;
 
-        // Puff atlas, as in build_driftfx_textures.py: Cover is a puff's radius over its cell's half width.
-        const int Cells = 8;
-        const float AtlasSize = 2048f, Cover = 0.78f;
-        // Accent atlas: a row for each kind, as in DriftAccents.
-        const int AccentCells = 4;
-        const float AccentAtlasSize = 512f;
-        // Wing atlas: the right wing's frames, two opening and two spread, which take turns while in the air.
-        const int WingFrames = 4, WingCells = 2;
-        const float WingAtlasWidth = 2048f, WingAtlasHeight = 1024f;
+        /// <summary>A texture of equal cells, as in build_driftfx_textures.py; size in pixels.</summary>
+        struct Atlas
+        {
+            public IntPtr Name;
+            public int Columns, Rows;
+            public float Width, Height;
+
+            /// <summary>Texture coordinates of a cell, half a pixel inside it.</summary>
+            public void Cell(int i, out float u0, out float v0, out float u1, out float v1)
+            {
+                int column = i % Columns, row = i / Columns;
+                u0 = (float)column / Columns + 0.5f / Width;
+                u1 = (column + 1f) / Columns - 0.5f / Width;
+                v0 = (float)row / Rows + 0.5f / Height;
+                v1 = (row + 1f) / Rows - 0.5f / Height;
+            }
+        }
+
+        Atlas puffs = new Atlas { Columns = 8, Rows = 16, Width = 2048f, Height = 4096f }, ink;
+        Atlas accentAtlas = new Atlas { Columns = 8, Rows = 8, Width = 1024f, Height = 1024f };
+        Atlas spikes = new Atlas { Columns = 2, Rows = 2, Width = 1024f, Height = 1024f };
+        Atlas circlesAtlas = new Atlas { Columns = 4, Rows = 2, Width = 1024f, Height = 512f };
+        Atlas wings = new Atlas { Columns = 2, Rows = 4, Width = 2048f, Height = 2048f };
+        /// <summary>A puff's radius over its cell's half width.</summary>
+        const float Cover = 0.78f;
+        // The right wing's frames: opening before WingSpread, which then takes turns with a random one of the WingBeats after it.
+        const int WingSpread = 2, WingBeats = 2;
         /// <summary>Wing cell's size, meters, and how far down it the top of the wing is; and that point's place: beside the car's side, ahead of its center, and above its roof.</summary>
         const float WingWidth = 3.3f, WingHeight = 1.65f, WingRoot = 0.45f, WingX = 0f, WingY = -0.4f, WingZ = 0.1f;
 
         /// <summary>Part of the life over which the color changes from new to old, at PaceSpeed or less.</summary>
         const float ColorFrom = 0.1f, ColorTo = 0.36f;
         const int TestBurstMs = 2000;
-        /// <summary>Accents shrink from AccentFar to nothing at CameraNear, m.</summary>
-        const float CameraNear = DriftSmoke.CameraNear, AccentFar = 3f;
+        const float CameraNear = DriftSmoke.CameraNear;
         /// <summary>
         /// Range around each wheel's center in which the game's tire smoke is removed; less at the front, to keep the
         /// engine's smoke.
@@ -124,6 +148,10 @@ namespace DriftPhysics
         /// <summary>Drift time before its accents, so short slides have none, and least time between those of two drifts.</summary>
         const float DriftAccentDelay = 0.2f;
         const int DriftAccentMs = 2000;
+        /// <summary>Least time between the accents of two landings.</summary>
+        const int LandingAccentMs = 3000, DirectionAccentMs = 1000;
+        /// <summary>Least slide angle, degrees, that counts as a side; break after which a drift is over, s; and least time of a drift whose end shows.</summary>
+        const float SideAngle = 12f, DriftBreak = 0.7f, DriftEndTime = 1.5f;
         /// <summary>Time over which the road's plane under the car is averaged, s.</summary>
         const float GroundTime = 0.08f;
         /// <summary>Least speed for the accents of a near miss when not drifting, m/s.</summary>
@@ -149,14 +177,17 @@ namespace DriftPhysics
         readonly Wind wind;
         readonly DriftSmoke smoke;
         readonly DriftAccents accents;
+        readonly WheelCircles circles;
         readonly Vector3[] hubs = new Vector3[DriftSmoke.Wheels];
         readonly bool[] contact = new bool[DriftSmoke.Wheels];
+        /// <summary>Tires' radius, m, and the front wheels' angle, rad, positive to the left.</summary>
+        readonly float[] radii = new float[DriftSmoke.Wheels];
+        float steering;
         readonly TextElement text = new TextElement("", PointF.Empty, 0.32f, Color.White, GTA.UI.Font.ChaletLondon) { Shadow = true, Outline = true };
 
         // Native arguments, reused: a frame can have hundreds of triangles. The names stay allocated until Dispose.
         readonly InputArgument[] args = new InputArgument[24];
-        IntPtr dictName = Marshal.StringToHGlobalAnsi(Dict), accentsName = Marshal.StringToHGlobalAnsi("accents"), wingsName = Marshal.StringToHGlobalAnsi("wings");
-        IntPtr puffsName = Marshal.StringToHGlobalAnsi("puffs"), inkName = Marshal.StringToHGlobalAnsi("puffs_ink");
+        IntPtr dictName = Marshal.StringToHGlobalAnsi(Dict);
 
         Vehicle holdVehicle;
         float holdLeft, accentTime;
@@ -164,18 +195,24 @@ namespace DriftPhysics
 
         /// <summary>The car this frame, when there is one; its Handle is 0 without.</summary>
         FxCar car;
-        bool wasFiring;
-        /// <summary>Time the car has smoked without a break, seconds; its accents have shown.</summary>
-        float smokingTime;
+        bool wasFiring, wasJump;
+        /// <summary>Time the car has drifted without a break, seconds; its accents have shown.</summary>
+        float driftingTime;
         bool driftAccented;
+        /// <summary>
+        /// The last drift, or several with only a short break between them: the side it slid to, 1 right or -1 left, or 0 when it
+        /// is over; its time, s; and the time since it stopped.
+        /// </summary>
+        int driftSide;
+        float driftTime, driftBreak;
         /// <summary>Game time from which accents of each event may show again, ms.</summary>
-        int driftReadyTime, nearMissReadyTime, nitroReadyTime;
+        int driftReadyTime, nearMissReadyTime, nitroReadyTime, landingReadyTime, directionReadyTime;
         /// <summary>Last accents' event, for the test.</summary>
         string lastEvent = "none";
         /// <summary>Wings' frame, or -1 for none; and which accent color they have.</summary>
         int wingFrame = -1, wingColor;
 
-        bool requested, missing, missingNotified;
+        bool requested, missing, missingNotified, layoutChecked, outdated;
         int requestTime;
 
         Vector3 camera, forward, right, up;
@@ -187,11 +224,11 @@ namespace DriftPhysics
         int windowFrames;
         float fps, scriptMs;
 
-        /// <summary>In-game switch; [DriftFx] Enabled at game start.</summary>
+        /// <summary>Switch; [DriftFx] Enabled.</summary>
         public bool On { get; private set; }
         DriftPalette[] palettes = DriftPalette.Presets;
         DriftPalette palette = DriftPalette.Presets[0];
-        bool outline = true, burst = true, driftAccents = true, hideStockSmoke = true;
+        bool burst = true, driftAccents = true, hideStockSmoke = true;
         float nitroCooldown = 3f, nearMissCooldown = 3f, nearMissGap = 0.5f, nearMissSpeed = 15f;
         float nightBrightness = 0.75f;
         int accentFps = 8;
@@ -202,7 +239,9 @@ namespace DriftPhysics
         AccentEvent testEvent;
         int testVariant;
 
-        public bool ShowAccents = true, ShowWings = true;
+        public SmokeOutline Outline;
+        public bool ShowSmoke = true, ShowAccents = true, ShowWings = true, ShowCircles = true;
+        float circleChance = 1f;
         public readonly LightTrails Trails = new LightTrails();
         public string[] PaletteNames => Array.ConvertAll(palettes, p => p.Name);
         public int PaletteIndex
@@ -221,20 +260,26 @@ namespace DriftPhysics
             wind = new Wind(random);
             smoke = new DriftSmoke(random, wind);
             accents = new DriftAccents(random, wind);
+            circles = new WheelCircles(random);
+            ink = puffs;
+            puffs.Name = Marshal.StringToHGlobalAnsi("puffs");
+            ink.Name = Marshal.StringToHGlobalAnsi("puffs_ink");
+            accentAtlas.Name = Marshal.StringToHGlobalAnsi("accents");
+            spikes.Name = Marshal.StringToHGlobalAnsi("nitro_side");
+            circlesAtlas.Name = Marshal.StringToHGlobalAnsi("rings");
+            wings.Name = Marshal.StringToHGlobalAnsi("wings");
         }
 
-        public void Load(IniFile ini, bool atStart)
+        public void Load(IniFile ini)
         {
-            if (atStart)
-            {
-                On = ini.GetValue("DriftFx", "Enabled", false);
-            }
+            On = ini.GetValue("DriftFx", "Enabled", false);
             palettes = new DriftPalette[DriftPalette.Presets.Length + 1];
             DriftPalette.Presets.CopyTo(palettes, 0);
             palettes[palettes.Length - 1] = DriftPalette.ReadCustom(ini);
             string name = ini.GetValue("DriftFx", "Palette", "Yellow").Trim();
             palette = Array.Find(palettes, p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? palettes[0];
-            outline = ini.GetValue("DriftFx", "Outline", true);
+            string outline = ini.GetValue("DriftFx", "Outline", "Black").Trim();
+            Outline = Enum.TryParse(outline, true, out SmokeOutline o) && Enum.IsDefined(typeof(SmokeOutline), o) ? o : SmokeOutline.Black;
             string preset = ini.GetValue("DriftFx", "Preset", "Full").Trim();
             accents.Preset = preset.Equals("Light", StringComparison.OrdinalIgnoreCase) ? DriftFxPreset.Light : DriftFxPreset.Full;
             wind.Scale = Clamp(ini.GetValue("DriftFx", "Wind", 1f), 0f, 2f);
@@ -246,6 +291,7 @@ namespace DriftPhysics
             burst = ini.GetValue("DriftFx", "Burst", true);
             smoke.BurstSize = Clamp(ini.GetValue("DriftFx", "BurstSize", 1.4f), 0.5f, 4f);
             smoke.BurstSpread = Clamp(ini.GetValue("DriftFx", "BurstSpread", 1f), 0f, 3f);
+            ShowSmoke = ini.GetValue("DriftFx", "Smoke", true);
             ShowAccents = ini.GetValue("DriftFx", "Accents", true);
             driftAccents = ini.GetValue("DriftFx", "DriftAccents", true);
             nitroCooldown = Math.Max(0f, ini.GetValue("DriftFx", "NitroAccentCooldown", 3f));
@@ -253,10 +299,9 @@ namespace DriftPhysics
             nearMissGap = ini.GetValue("DriftFx", "NearMissAccentGap", 0.5f);
             nearMissSpeed = ini.GetValue("DriftFx", "NearMissAccentSpeed", 15f);
             ShowWings = ini.GetValue("DriftFx", "Wings", true);
-            string brake = ini.GetValue("DriftFx", "BrakeTrails", "On").Trim();
-            Trails.Brake = Enum.TryParse(brake, true, out BrakeTrails b) && Enum.IsDefined(typeof(BrakeTrails), b) ? b : BrakeTrails.On;
-            Trails.Faint = ini.GetValue("DriftFx", "LightTrails", false);
-            Trails.FaintStrength = Clamp(ini.GetValue("DriftFx", "LightTrailStrength", 0.25f), 0f, 1f);
+            ShowCircles = ini.GetValue("DriftFx", "WheelCircles", true);
+            circleChance = Math.Max(0f, ini.GetValue("DriftFx", "WheelCircleChance", 1f));
+            Trails.Load(ini);
             accentFps = Math.Max(1, Math.Min(60, ini.GetValue("DriftFx", "AccentFps", 8)));
             hideStockSmoke = ini.GetValue("DriftFx", "HideStockSmoke", true);
         }
@@ -270,22 +315,18 @@ namespace DriftPhysics
             m.AddToggle("Brake gust", "Smoke drafts forward past the car when it brakes.", () => wind.BrakeGust, on => wind.BrakeGust = on);
             m.AddToggle("Stretch", "Puffs stretch along their motion.", () => smoke.Stretch, on => smoke.Stretch = on);
             m.AddToggle("Keep view clear", "Smoke between the camera and the car stays small and below the roof.", () => smoke.KeepClear, on => smoke.KeepClear = on);
-            m.AddAction(() => "Brake trails: " + Trails.Brake, "Light trails behind the taillights while braking.", () => Trails.Brake = (BrakeTrails)(((int)Trails.Brake + 1) % 3), false);
-            m.AddToggle("Faint light trails", "Faint trails above 72 km/h with the lights on, not braking.", () => Trails.Faint, on => Trails.Faint = on);
-            m.AddAction(() => "Faint trail strength: " + Percent(Trails.FaintStrength), "Against brake Trails.", () => Trails.FaintStrength = Next(FaintStrengths, Trails.FaintStrength), false);
+            m.AddAction(() => "Faint trail strength: " + Percent(Trails.FaintStrength), "Size and opacity, against brake trails.", () => Trails.FaintStrength = Next(FaintStrengths, Trails.FaintStrength), false);
             m.AddAction(() => "Burst size: " + Percent(smoke.BurstSize), "Size of the puffs in a burst's arms.", () => smoke.BurstSize = Next(BurstSizes, smoke.BurstSize), false);
             m.AddAction(() => "Burst spread: " + Percent(smoke.BurstSpread), "How far a burst's arms reach to the sides.", () => smoke.BurstSpread = Next(Scales, smoke.BurstSpread), false);
             m.AddToggle("Front tires", "Thin smoke from the front tires.", () => smoke.FrontTires, on => smoke.FrontTires = on);
             m.AddAction(() => "Size: " + Percent(smoke.Size), "Size of the puffs.", () => smoke.Size = Next(Scales, smoke.Size), false);
             m.AddAction(() => "Density: " + Percent(smoke.Density), "Number of puffs.", () => smoke.Density = Next(Scales, smoke.Density), false);
-            m.AddToggle("Accents", "Accents during drifts, when a drift or nitro starts, and on near misses.", () => ShowAccents, on => ShowAccents = on);
             m.AddToggle("Accents during drifts", "Single accents now and then while drifting.", () => driftAccents, on => driftAccents = on);
             m.AddAction(() => $"Play accents: {testEvent} {testVariant + 1}", "Plays these accents on the car, then goes to the next.", PlayTestAccents, false);
-            m.AddToggle("Wings", "Wings on jumps.", () => ShowWings, on => ShowWings = on);
+            m.AddAction(() => "Play wheel circles", "Draws circles on all wheels.", () => circles.Start(true, true), false);
             m.AddToggle("Hold wings open", "Shows the wings with no jump.", () => testWings, on => testWings = on);
             m.AddAction(() => "Accent frame rate: " + accentFps, "Drawings per second.", () => accentFps = Next(FrameRates, accentFps), false);
             m.AddAction(() => "Night brightness: " + Percent(nightBrightness), "Brightness at night; full by day.", () => nightBrightness = Next(Nights, nightBrightness), false);
-            m.AddToggle("Outline", "Ink outline around the smoke.", () => outline, on => outline = on);
             m.AddToggle("Hide stock smoke", "Removes the game's tire smoke while the drift smoke shows.", () => hideStockSmoke, on => hideStockSmoke = on);
             m.AddToggle("Test cloud", "A still cloud of puffs where the player faces.", () => cloud.Count > 0, SetCloud);
             return m;
@@ -311,7 +352,7 @@ namespace DriftPhysics
         void PlayTestAccents()
         {
             StartAccents(testEvent, testVariant, random.Next(2) == 0 ? -1 : 1, "test");
-            testVariant = (testVariant + 1) % DriftAccents.Variants;
+            testVariant = (testVariant + 1) % DriftAccents.VariantsOf(testEvent);
             if (testVariant == 0)
             {
                 testEvent = (AccentEvent)(((int)testEvent + 1) % DriftAccents.Events);
@@ -332,6 +373,7 @@ namespace DriftPhysics
             {
                 Puff p = smoke.NewPuff(center + new Vector3(Signed() * CloudWidth, Signed() * CloudWidth, Signed() * CloudHeight), Vector3.Zero, 1f);
                 p.Time = Between(0f, p.Life);
+                p.Variant = random.Next(DriftSmoke.Variants);
                 cloud.Add(p);
             }
         }
@@ -339,7 +381,7 @@ namespace DriftPhysics
         /// <summary>Looks for driftfx.ytd again, and can notify again.</summary>
         void Retry()
         {
-            missing = missingNotified = false;
+            missing = missingNotified = layoutChecked = false;
             requestTime = Game.GameTime;
         }
 
@@ -353,7 +395,7 @@ namespace DriftPhysics
         {
             double start = clock.Elapsed.TotalSeconds;
             float dt = Game.LastFrameTime;
-            bool loaded = (On || testWings || cloud.Count > 0 || smoke.Puffs.Count > 0 || accents.Busy || wingFrame >= 0) && LoadTextures();
+            bool loaded = (On || testWings || cloud.Count > 0 || smoke.Puffs.Count > 0 || accents.Busy || circles.Circles.Count > 0 || wingFrame >= 0) && LoadTextures();
             SetCar(state, hasCar);
             wind.Update(hasCar, car, firing, dt);
             smoke.Move(hasCar, car, dt);
@@ -370,7 +412,11 @@ namespace DriftPhysics
             {
                 holdLeft = sameCar ? Math.Max(0f, holdLeft - dt) : 0f;
             }
-            bool smoking = On && loaded && holdLeft > 0f;
+            bool drifting = On && loaded && holdLeft > 0f, smoking = drifting && ShowSmoke;
+            if (drifting && driftingTime <= 0f)
+            {
+                smoke.Drifts++;
+            }
             if (smoking && hideStockSmoke)
             {
                 RemoveStockSmoke(state.Vehicle);
@@ -382,41 +428,67 @@ namespace DriftPhysics
                 smoke.Burst(car);
             }
             smoke.Emit(smoking, car, hubs, contact);
-            smokingTime = smoking ? smokingTime + dt : 0f;
-            driftAccented &= smoking;
-            if (On && loaded && ShowAccents)
+            driftingTime = drifting ? driftingTime + dt : 0f;
+            driftAccented &= drifting;
+            if (On && loaded)
             {
-                TriggerAccents(state, smoking, nearMiss, firing);
-                accents.UpdateDrifting(smoking && driftAccents, dt);
+                bool landed = hasCar && wasJump && !air.Active && !state.InAir;
+                if (ShowAccents)
+                {
+                    TriggerAccents(state, drifting, nearMiss, firing, landed);
+                    accents.UpdateDrifting(drifting && driftAccents, dt);
+                }
+                if (landed)
+                {
+                    StartCircles(true, true);
+                }
+                FollowDrift(state, hasCar, drifting, dt);
             }
             wasFiring = firing;
+            // Until all wheels are down, or the car is gone.
+            wasJump = hasCar && (air.Active || (wasJump && state.InAir));
             UpdateAccents(hasCar, hasCar && loaded && (testWings || (On && ShowWings && air.Active)), dt);
-            Trails.Update(state, On && hasCar, Daylight() < 0.5f, dt);
+            // Also with the effects off.
+            Trails.Update(state, hasCar, Daylight(), dt);
 
             triangles = 0;
             drawn.Clear();
-            if (loaded && (smoke.Puffs.Count + cloud.Count + accents.Accents.Count > 0 || wingFrame >= 0))
+            if (loaded && (smoke.Puffs.Count + cloud.Count + accents.Accents.Count + accents.Spikes.Count + circles.Circles.Count > 0 || wingFrame >= 0))
             {
                 Draw();
             }
             Measure(start);
             if (showInfo)
             {
-                DrawInfo(smoking);
+                DrawInfo(drifting);
             }
         }
 
         /// <summary>True once driftfx.ytd is loaded; notifies once when it isn't installed.</summary>
         bool LoadTextures()
         {
-            if (Function.Call<bool>(Hash.HAS_STREAMED_TEXTURE_DICT_LOADED, Dict))
-            {
-                return true;
-            }
             if (!requested)
             {
+                // Even when they are loaded, as after a script reload: without its own request, the game can unload them
+                // while they are drawn, and crash.
                 requested = true;
                 requestTime = Game.GameTime;
+                Function.Call(Hash.REQUEST_STREAMED_TEXTURE_DICT, Dict, false);
+            }
+            if (Function.Call<bool>(Hash.HAS_STREAMED_TEXTURE_DICT_LOADED, Dict))
+            {
+                if (!layoutChecked)
+                {
+                    // Those of earlier builds are square, with other cells.
+                    Vector3 size = Function.Call<Vector3>(Hash.GET_TEXTURE_RESOLUTION, Dict, "puffs");
+                    layoutChecked = true;
+                    outdated = size.Y < size.X * 1.5f;
+                    if (outdated)
+                    {
+                        GameApi.Notify("~b~DriftPhysicsV~w~: driftfx.ytd is from an earlier version. Install the current one.");
+                    }
+                }
+                return !outdated;
             }
             if (!missing)
             {
@@ -438,8 +510,11 @@ namespace DriftPhysics
             if (handle != car.Handle)
             {
                 accents.Stop();
+                circles.Circles.Clear();
+                driftSide = 0;
                 wingFrame = -1;
                 car = new FxCar { Handle = handle };
+                Array.Clear(radii, 0, radii.Length);
                 if (hasCar)
                 {
                     state.Vehicle.Model.GetDimensions(out car.Min, out car.Max);
@@ -464,7 +539,7 @@ namespace DriftPhysics
             {
                 car.GroundUp = car.Up;
             }
-            if (On)
+            if (On || circles.Circles.Count > 0)
             {
                 MeasureWheels(state);
             }
@@ -477,9 +552,20 @@ namespace DriftPhysics
             for (int i = 0; i < Bones.Length; i++)
             {
                 contact[i] = state.Wheels[Wheels[i]].Contact;
-                hubs[i] = contact[i] ? state.Vehicle.Bones[Bones[i]].Position : Vector3.Zero;
+                hubs[i] = state.Vehicle.Bones[Bones[i]].Position;
                 all &= contact[i];
+                // Along the road's plane, the contact is from the frame before.
+                float radius = contact[i] ? Vector3.Dot(hubs[i] - state.Wheels[Wheels[i]].ContactPosition, car.GroundUp) : 0f;
+                if (radius > 0.2f && radius < 1.2f)
+                {
+                    radii[i] = radii[i] > 0f ? radii[i] + (radius - radii[i]) * 0.2f : radius;
+                }
+                else if (radii[i] <= 0f)
+                {
+                    radii[i] = DriftSmoke.WheelRadius;
+                }
             }
+            steering = state.SteeringAngle * (float)(Math.PI / 180.0);
             if (!all)
             {
                 return;
@@ -496,7 +582,7 @@ namespace DriftPhysics
             car.GroundUp += (normal * (1f / length) - car.GroundUp) * follow;
             car.GroundUp.Normalize();
             Vector3 middle = (hubs[0] + hubs[1] + hubs[2] + hubs[3]) * 0.25f;
-            car.Height += (Vector3.Dot(car.Position - middle, car.GroundUp) + DriftSmoke.WheelRadius - car.Height) * follow;
+            car.Height += (Vector3.Dot(car.Position - middle, car.GroundUp) + (radii[0] + radii[1] + radii[2] + radii[3]) * 0.25f - car.Height) * follow;
         }
 
         void RemoveStockSmoke(Vehicle v)
@@ -515,11 +601,11 @@ namespace DriftPhysics
 
         /// <summary>
         /// Starts accents when a drift or nitro starts, and on a near miss: nitro's while drifting, else a closer and faster
-        /// one. Each event has its own cooldown.
+        /// one; and, by chance, when a jump lands. Each event has its own cooldown.
         /// </summary>
-        void TriggerAccents(VehicleState state, bool smoking, NearMissDetector nearMiss, bool firing)
+        void TriggerAccents(VehicleState state, bool drifting, NearMissDetector nearMiss, bool firing, bool landed)
         {
-            if (smokingTime >= DriftAccentDelay && !driftAccented)
+            if (driftingTime >= DriftAccentDelay && !driftAccented)
             {
                 driftAccented = true;
                 if (Game.GameTime >= driftReadyTime && accents.DriftStartShows())
@@ -531,7 +617,7 @@ namespace DriftPhysics
             if (nearMiss.Count > 0 && Game.GameTime >= nearMissReadyTime)
             {
                 NearMissPass p = nearMiss.LastNearMiss;
-                if (smoking || (p.Gap <= nearMissGap && p.RelativeSpeed >= nearMissSpeed && state.Speed >= NearMissOwnSpeed))
+                if (drifting || (p.Gap <= nearMissGap && p.RelativeSpeed >= nearMissSpeed && state.Speed >= NearMissOwnSpeed))
                 {
                     nearMissReadyTime = Game.GameTime + (int)(nearMissCooldown * accents.CooldownScale * 1000f);
                     StartAccents(AccentEvent.NearMiss, -1, p.Side, $"{p.Gap:F2} m, {p.RelativeSpeed:F0} m/s");
@@ -541,6 +627,73 @@ namespace DriftPhysics
             {
                 nitroReadyTime = Game.GameTime + (int)(nitroCooldown * accents.CooldownScale * 1000f);
                 StartAccents(AccentEvent.Nitro, -1, 0, "start");
+            }
+            if (landed && Game.GameTime >= landingReadyTime && accents.LandingShows())
+            {
+                landingReadyTime = Game.GameTime + LandingAccentMs;
+                StartAccents(AccentEvent.Landing, -1, 0, "jump");
+            }
+        }
+
+        /// <summary>
+        /// Follows a drift from its start, through changes of direction, to its end, for the accents of the last two and the
+        /// wheel circles of all three. The slide angle passes 0 in a change of direction, so the drift can stop briefly.
+        /// </summary>
+        void FollowDrift(VehicleState state, bool hasCar, bool drifting, float dt)
+        {
+            if (!hasCar)
+            {
+                driftSide = 0;
+                return;
+            }
+            if (!drifting)
+            {
+                driftBreak += dt;
+                if (driftSide != 0 && driftBreak >= DriftBreak)
+                {
+                    driftSide = 0;
+                    if (driftTime >= DriftEndTime && !state.InAir)
+                    {
+                        StartCircles(true, true);
+                        if (ShowAccents && accents.DriftEndShows())
+                        {
+                            StartAccents(AccentEvent.DriftEnd, -1, 0, $"{driftTime:F1} s");
+                        }
+                    }
+                }
+                return;
+            }
+            driftBreak = 0f;
+            driftTime = driftSide == 0 ? 0f : driftTime + dt;
+            int side = state.SlipAngle > SideAngle ? 1 : state.SlipAngle < -SideAngle ? -1 : 0;
+            if (side == 0 || side == driftSide || driftingTime < DriftAccentDelay)
+            {
+                return;
+            }
+            bool starts = driftSide == 0;
+            driftSide = side;
+            if (starts)
+            {
+                StartCircles(true, false);
+            }
+            else if (Game.GameTime >= directionReadyTime)
+            {
+                directionReadyTime = Game.GameTime + DirectionAccentMs;
+                StartCircles(false, true);
+                if (ShowAccents && accents.DirectionChangeShows())
+                {
+                    // The nose points away from the side it slides to, and came from there.
+                    StartAccents(AccentEvent.DirectionChange, -1, side, side > 0 ? "right" : "left");
+                }
+            }
+        }
+
+        /// <summary>Starts wheel circles, by chance.</summary>
+        void StartCircles(bool rear, bool front)
+        {
+            if (ShowCircles && accents.CirclesShow(circleChance))
+            {
+                circles.Start(rear, front);
             }
         }
 
@@ -575,17 +728,18 @@ namespace DriftPhysics
             }
             accentTime = Math.Min(accentTime - interval, interval);
             accents.Step(hasCar, car, accentFps);
+            circles.Step();
             if (wingsOpen)
             {
                 if (wingFrame < 0)
                 {
                     wingColor = random.Next(2);
                 }
-                wingFrame = wingFrame < WingFrames - 1 ? wingFrame + 1 : WingFrames - 2;
+                wingFrame = wingFrame < WingSpread ? wingFrame + 1 : wingFrame == WingSpread ? WingSpread + 1 + random.Next(WingBeats) : WingSpread;
             }
             else if (wingFrame >= 0)
             {
-                wingFrame = Math.Min(wingFrame, WingFrames - 2) - 1;
+                wingFrame = Math.Min(wingFrame, WingSpread) - 1;
             }
         }
 
@@ -614,18 +768,31 @@ namespace DriftPhysics
 
             // Triangles show in the order sent: every outline first gives the cloud one outline, and accents come last.
             float brightness = Brightness();
-            if (outline)
+            if (Outline != SmokeOutline.Off)
             {
                 foreach (Puff p in drawn)
                 {
-                    DrawPuff(p, inkName, Ink);
+                    int accent = Outline == SmokeOutline.AccentB ? 1 : Outline == SmokeOutline.Alternate ? p.Drift % 2 : 0;
+                    DrawPuff(p, ref ink, Outline == SmokeOutline.Black ? Ink : Dim(palette.Accents[accent], brightness), Outline != SmokeOutline.Black);
                 }
             }
             foreach (Puff p in drawn)
             {
-                DrawPuff(p, puffsName, Dim(palette.At(DriftSmoke.Smooth((p.Shade - ColorFrom) / (ColorTo - ColorFrom))), brightness));
+                DrawPuff(p, ref puffs, Dim(palette.At(DriftSmoke.Smooth((p.Shade - ColorFrom) / (ColorTo - ColorFrom))), brightness), false);
             }
             DrawWings(brightness);
+            foreach (WheelCircle c in circles.Circles)
+            {
+                if (car.Handle != 0 && WheelCircles.Quad(c, car, hubs[c.Wheel], radii[c.Wheel], steering, camera, out Vector3 center, out Vector3 x, out Vector3 y))
+                {
+                    Cell(ref circlesAtlas, WheelCircles.Cell(c), Dim(palette.Accents[c.Color], brightness), center, x, y, false);
+                }
+            }
+            foreach (Spikes s in accents.Spikes)
+            {
+                DriftAccents.SpikesQuad(s, car, camera, out Vector3 center, out Vector3 x, out Vector3 y, out bool mirror);
+                Cell(ref spikes, s.Frame, Dim(palette.Accents[s.Color], brightness), center, x, y, mirror);
+            }
             // In the car's frame, the camera is behind it.
             bool behind = car.Handle != 0 && Vector3.Dot(camera - car.Position, car.Forward) < car.Min.Y;
             foreach (Accent a in accents.Accents)
@@ -633,10 +800,11 @@ namespace DriftPhysics
                 float depth = Vector3.Dot(a.Position - camera, forward);
                 if (depth > CameraNear)
                 {
-                    // Accents fall behind, some of them past the camera: they shrink before they fill the screen.
-                    float scale = (a.OnTop && behind ? OnTopDistance : 1f), near = Clamp((depth - CameraNear) / (AccentFar - CameraNear), 0f, 1f);
-                    Quad(accentsName, Dim(palette.Accents[a.Color], brightness), camera + (a.Position - camera) * scale, a.Size / 2f * scale * near,
-                        DriftAccents.AngleOf(a, right, up), a.Frame, a.Kind, AccentCells, AccentAtlasSize);
+                    float scale = a.OnTop && behind ? OnTopDistance : 1f, half = a.Size / 2f * scale * DriftAccents.NearScale(depth);
+                    double angle = DriftAccents.AngleOf(a, right, up) * Math.PI / 180.0;
+                    float sin = (float)Math.Sin(angle) * half, cos = (float)Math.Cos(angle) * half;
+                    Cell(ref accentAtlas, a.Kind * DriftAccents.Frames + a.Frame, Dim(palette.Accents[a.Color], brightness), camera + (a.Position - camera) * scale,
+                        right * cos + up * sin, up * cos - right * sin, false);
                 }
             }
         }
@@ -644,17 +812,13 @@ namespace DriftPhysics
         /// <summary>Wings to both sides of the car, flat across it, as seen best from behind.</summary>
         void DrawWings(float brightness)
         {
-            // Not in a driftfx.ytd packed before there were wings; a missing texture is 4 x 4.
-            if (wingFrame < 0 || Function.Call<Vector3>(Hash.GET_TEXTURE_RESOLUTION, Dict, "wings").X <= 4f)
+            if (wingFrame < 0)
             {
                 return;
             }
             Vector3 max = car.Max, carUp = car.Up;
             Color color = Dim(palette.Accents[wingColor], brightness);
-            float insetU = 0.5f / WingAtlasWidth, insetV = 0.5f / WingAtlasHeight;
-            int column = wingFrame % WingCells, row = wingFrame / WingCells;
-            float u0 = (float)column / WingCells + insetU, u1 = (column + 1f) / WingCells - insetU;
-            float v0 = (float)row / WingCells + insetV, v1 = (row + 1f) / WingCells - insetV;
+            wings.Cell(wingFrame, out float u0, out float v0, out float u1, out float v1);
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector3 root = car.At(side * (max.X + WingX), WingY, max.Z + WingZ);
@@ -663,11 +827,11 @@ namespace DriftPhysics
                 // Only counterclockwise triangles show.
                 if (Vector3.Dot(Vector3.Cross(across, carUp), camera - root) > 0f)
                 {
-                    Face(wingsName, color, top, top + across, bottom, bottom + across, u0, v0, u1, v1);
+                    Face(wings.Name, color, top, top + across, bottom, bottom + across, u0, v0, u1, v1);
                 }
                 else
                 {
-                    Face(wingsName, color, top + across, top, bottom + across, bottom, u1, v0, u0, v1);
+                    Face(wings.Name, color, top + across, top, bottom + across, bottom, u1, v0, u0, v1);
                 }
             }
         }
@@ -696,33 +860,23 @@ namespace DriftPhysics
             }
         }
 
-        void DrawPuff(Puff p, IntPtr texture, Color color)
+        void DrawPuff(Puff p, ref Atlas atlas, Color color, bool rim)
         {
-            float half = smoke.HalfWidth(p, ref view) / Cover;
+            float half = smoke.HalfWidth(p, ref view);
             smoke.Axes(p, ref view, out Vector3 x, out Vector3 y);
-            int cell = p.Variant * DriftSmoke.Frames + DriftSmoke.Frame(p);
-            Cell(texture, color, p.Position, x * half, y * half, cell % Cells, cell / Cells, Cells, AtlasSize, p.Mirror);
-        }
-
-        /// <summary>A cell of an atlas on a square facing the camera.</summary>
-        void Quad(IntPtr texture, Color color, Vector3 center, float half, float degrees, int column, int row, int cells, float atlasSize)
-        {
-            double angle = degrees * Math.PI / 180.0;
-            float sin = (float)Math.Sin(angle) * half, cos = (float)Math.Cos(angle) * half;
-            Cell(texture, color, center, right * cos + up * sin, up * cos - right * sin, column, row, cells, atlasSize, false);
+            Vector3 center = rim ? p.Position + up * DriftSmoke.RimShift(half) : p.Position;
+            Cell(ref atlas, p.Variant * DriftSmoke.Frames + DriftSmoke.Frame(p), color, center, x * (half / Cover), y * (half / Cover), p.Mirror);
         }
 
         /// <summary>A cell of an atlas on a parallelogram, with its edges from the center to the right and up.</summary>
-        void Cell(IntPtr texture, Color color, Vector3 center, Vector3 x, Vector3 y, int column, int row, int cells, float atlasSize, bool mirror)
+        void Cell(ref Atlas atlas, int i, Color color, Vector3 center, Vector3 x, Vector3 y, bool mirror)
         {
-            float inset = 0.5f / atlasSize;
-            float u0 = (float)column / cells + inset, u1 = (column + 1f) / cells - inset;
-            float v0 = (float)row / cells + inset, v1 = (row + 1f) / cells - inset;
+            atlas.Cell(i, out float u0, out float v0, out float u1, out float v1);
             if (mirror)
             {
                 (u0, u1) = (u1, u0);
             }
-            Face(texture, color, center - x + y, center + x + y, center - x - y, center + x - y, u0, v0, u1, v1);
+            Face(atlas.Name, color, center - x + y, center + x + y, center - x - y, center + x - y, u0, v0, u1, v1);
         }
 
         /// <summary>A textured rectangle, as two triangles counterclockwise from its front.</summary>
@@ -784,10 +938,10 @@ namespace DriftPhysics
             }
         }
 
-        void DrawInfo(bool smoking)
+        void DrawInfo(bool drifting)
         {
             text.Caption = $"{fps:F0} FPS   script {scriptMs:F2} ms   {drawn.Count} of {smoke.Puffs.Count + cloud.Count} puffs   {accents.Accents.Count} accents, last {lastEvent}   {triangles} triangles"
-                + (smoking ? "   ~y~drifting" : "") + (smoke.IsBursting ? "   ~r~burst" : "") + (wind.Gust > 0.1f ? "   ~b~gust" : "") + "   ~s~trails " + Trails.Status;
+                + (drifting ? "   ~y~drifting" : "") + (smoke.IsBursting ? "   ~r~burst" : "") + (wind.Gust > 0.1f ? "   ~b~gust" : "") + "   ~s~trails " + Trails.Status;
             text.Position = new PointF(500f, 10f);
             text.Draw();
         }
@@ -801,11 +955,11 @@ namespace DriftPhysics
             {
                 Function.Call(Hash.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED, Dict);
             }
-            foreach (IntPtr name in new[] { dictName, puffsName, inkName, accentsName, wingsName })
+            foreach (IntPtr name in new[] { dictName, puffs.Name, ink.Name, accentAtlas.Name, spikes.Name, circlesAtlas.Name, wings.Name })
             {
                 Marshal.FreeHGlobal(name);
             }
-            dictName = puffsName = inkName = accentsName = wingsName = IntPtr.Zero;
+            dictName = puffs.Name = ink.Name = accentAtlas.Name = spikes.Name = circlesAtlas.Name = wings.Name = IntPtr.Zero;
         }
     }
 }

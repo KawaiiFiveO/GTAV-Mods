@@ -28,6 +28,7 @@ Optional add-ons:
 
 - NFS Heat-style gauge
 - Nitro system
+- DriftFX
 
 **Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling.
 

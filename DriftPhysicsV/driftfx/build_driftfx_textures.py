@@ -3,38 +3,43 @@
 usage: build_driftfx_textures.py <out_dir>
 
 Writes to out_dir:
-  puffs.dds      8 x 8 cells: 4 puff variants of 16 frames, 2 rows each; white, for tinting, with grey
-                 shadows and black creases
-  puffs_ink.dds  same cells: each puff's outline shape, drawn behind it in the ink color
-  accents.dds    4 x 4 cells: a row each of crosses, scribbles, sparks, and streaks pointing right, 4 frames each; white
-  wings.dds      2 x 2 cells: the right wing's 4 frames, two opening and two spread; white, with black scratches
-  cells/         each puff and wing frame as a PNG file, to draw over
-  preview_*.png  puff frames, accents, wings, and a simulated drift in each palette
+  puffs.dds       8 x 16 cells: 8 puff variants of 16 frames, 2 rows each: 4 billows, 2 with crests, 2 streamers; white,
+                  for tinting, with grey shadows and black creases
+  puffs_ink.dds   same cells: each puff's outline shape, drawn behind it in the ink color
+  accents.dds     8 x 8 cells: 16 kinds of 4 frames, two kinds in a row; white
+  nitro_side.dds  2 x 2 cells: a bundle of spikes to the right, 4 frames; white, with grey
+  rings.dds       4 x 2 cells: two circles for the wheels, 4 frames each; white
+  wings.dds       2 x 4 cells: the right wing's 5 frames, two opening and three spread; white, with black scratches
+  cells/          each frame of puffs, accents, and wings as a PNG file, to draw over
+  preview_*.png   all frames of each, on grey
 
-Previews of drifts are still images with simple motion; tools/driftfx_preview renders videos with the game's own.
+tools/driftfx_preview renders videos of them with the game's motion.
 
-A PNG file in drawn/ next to this script replaces the generated puff of the same name, puff_<variant>_<frame>.png with
-variants 1 to 4 and frames 01 to 16: square, transparent background, white where tinted, black creases. wing_<frame>.png,
-frames 1 to 4, replaces a wing: the right wing from behind the car, twice as wide as high, with the car at the left edge
-and its roof 45% of the way down; white where tinted, and black.
+A PNG file in drawn/ next to this script replaces the generated cell of the same name:
+  puff_<variant>_<frame>.png    variants 1 to 8, frames 01 to 16: square, white where tinted, black creases
+  accent_<kind>_<frame>.png     kinds 01 to 16, in the order of ACCENTS, frames 1 to 4: square, white
+  wing_<frame>.png              frames 1 to 5: the right wing from behind the car, twice as wide as high, with the car at
+                                the left edge and its roof 45% of the way down; white where tinted, and black
+All have a transparent background.
 
-DDS files are BC3 with mipmaps. Needs NumPy, SciPy, and Pillow 11.2 or later.
+Uses half the processor's cores. DDS files are BC3 with mipmaps. Needs NumPy, SciPy, and Pillow 11.2 or later.
 """
 import io
 import math
 import os
 import struct
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy import ndimage
+from scipy import interpolate, ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRAWN = os.path.join(HERE, "drawn")
 
-CELL, CELLS = 256, 8
-VARIANTS, FRAMES = 4, 16
+CELL, CELLS = 256, 8  # columns
+VARIANTS, FRAMES = 8, 16
 SS = 2  # supersampling
 N = CELL * SS
 MIPS = 5  # down to 16-texel cells
@@ -44,9 +49,11 @@ COVER = 0.78  # puff's radius over its cell's half width, so a puff d m wide is 
 SIZE_NEW, SIZE_OLD, INK_WIDTH = 0.25, 2.0, 0.035
 INK_MAX = 0.12  # cell half widths
 
-ACCENT_CELL, ACCENT_CELLS = 128, 4
-WING_CELL, WING_FRAMES = (1024, 512), 4
-WING_SIZE, WING_ROOT = 3.3, 0.45  # cell's width in the world, meters, and how far down it the top of the wing is
+ACCENT_CELL, ACCENT_CELLS = 128, 8
+NITRO_CELL, RING_CELL = 512, 256
+WING_CELL, WING_FRAMES = (1024, 512), 5
+WORKERS = max(1, (os.cpu_count() or 2) // 2)
+WING_ROOT = 0.45  # how far down the cell the top of the wing is
 
 axis = (np.arange(N) + 0.5) / N * 2 - 1
 X, Y = np.meshgrid(axis, axis)  # cell coordinates, -1 to 1, Y down
@@ -62,11 +69,11 @@ def puff_size(age):
     return SIZE_NEW + (SIZE_OLD - SIZE_NEW) * (1 - (1 - age) ** 1.7)
 
 
-def noise(seed, cells, stretch=1.0):
-    """Smooth noise over the cell, 0 to 1, with features about 2 / cells wide."""
+def noise(seed, cells, stretch=1.0, shift=(0.0, 0.0)):
+    """Smooth noise over the cell, 0 to 1, with features about 2 / cells wide; shift moves it right and down, in half widths."""
     rng = np.random.default_rng(seed)
     g = rng.random((int(cells * stretch) + 4, cells + 4))
-    n = ndimage.map_coordinates(g, [(Y + 1) / 2 * cells * stretch + 1.5, (X + 1) / 2 * cells + 1.5], order=3, mode="nearest")
+    n = ndimage.map_coordinates(g, [(Y - shift[1] + 1) / 2 * cells * stretch + 1.5, (X - shift[0] + 1) / 2 * cells + 1.5], order=3, mode="grid-wrap")
     return np.clip((n - 0.5) * 1.15 + 0.5, 0, 1)
 
 
@@ -96,67 +103,160 @@ class Facets:
         self.reach = rng.uniform(0.95, 1.10, corners)
 
     def radius(self, a):
-        """Distance from the center to the edge at angle a, for a lobe of radius 1."""
-        a = a % (2 * math.pi)
-        j = int(np.searchsorted(self.angles, a)) % len(self.angles)
+        """Distance from the center to the edge at angles a, for a lobe of radius 1."""
+        a = np.asarray(a) % (2 * math.pi)
+        j = np.searchsorted(self.angles, a) % len(self.angles)
         i = j - 1
         a0, a1 = self.angles[i], self.angles[j]
         r0, r1 = self.reach[i], self.reach[j]
         span, t = (a1 - a0) % (2 * math.pi), (a - a0) % (2 * math.pi)
-        return r0 * r1 * math.sin(span) / (r0 * math.sin(t) + r1 * math.sin(span - t))
-
-    def points(self, x, y, r):
-        return [(x + r * q * math.cos(a), y + r * q * math.sin(a)) for a, q in zip(self.angles, self.reach)]
+        return r0 * r1 * np.sin(span) / (r0 * np.sin(t) + r1 * np.sin(span - t))
 
 
-class Lobes:
+class Lobe:
+    """One faceted lump at a moment: center, radius, and turn; and how long its crease is, rad, 0 for none."""
+
+    def __init__(self, x, y, r, turn, facets, crease=0.0):
+        self.x, self.y, self.r, self.turn, self.facets, self.crease = x, y, r, turn, facets, crease
+
+    def points(self, dx=0.0, dy=0.0, scale=1.0):
+        return [(self.x + dx + self.r * scale * q * math.cos(a + self.turn), self.y + dy + self.r * scale * q * math.sin(a + self.turn))
+                for a, q in zip(self.facets.angles, self.facets.reach)]
+
+    def edge(self, a):
+        """Points of the edge at angles a."""
+        d = self.r * self.facets.radius(np.asarray(a) - self.turn)
+        return self.x + d * np.cos(a), self.y + d * np.sin(a)
+
+    def holds(self, x, y):
+        return np.hypot(x - self.x, y - self.y) < self.r * self.facets.radius(np.arctan2(y - self.y, x - self.x) - self.turn)
+
+
+def along(q, table):
+    """Smooth path through table's rows at q, 0 to 1: each row is a place on the path and its values."""
+    table = np.array(table)
+    return interpolate.PchipInterpolator(table[:, 0], table[:, 1:])(np.clip(q, 0, 1))
+
+
+class Billow:
     """
-    One variant's lobes, as a cumulus cloud of faceted shapes: a center, and a ring that swells out of it, larger on
-    top. Inner lobes only add creases.
+    Smoke that boils: lobes swell from the middle, rise, roll over the top to both sides, and fold under, while others
+    follow them.
     """
 
-    def __init__(self, variant):
-        rng = np.random.default_rng(140 + variant)
-        self.n = [8, 7, 9, 8][variant]
-        self.angle = np.arange(self.n) / self.n * 2 * math.pi + rng.uniform(-0.22, 0.22, self.n) + rng.uniform(0, 6)
-        top = (1 - np.sin(self.angle)) / 2  # Y is down
-        self.dist = rng.uniform(0.40, 0.56, self.n)
-        self.radius = rng.uniform(0.22, 0.30, self.n) + 0.13 * top
-        self.start = rng.uniform(0.0, 0.15, self.n)
-        self.turn = rng.uniform(-0.2, 0.2, self.n)
-        self.length = rng.uniform(0.9, 1.6, self.n)
-        self.length[rng.permutation(self.n)[:self.n // 2 + 1]] = 0  # most notches stay plain, for large flat areas
-        self.facets = [Facets(rng, int(rng.integers(7, 10))) for _ in range(self.n)] + [Facets(rng, 11)]
-        # Inner lobes: x, y, radius, where the stroke starts, its length, and shape; over the top of each.
-        self.inner = []
-        for x, y in ((-0.2, 0.12), (0.2, -0.04)):
-            left = rng.random() < 0.5
-            a0 = math.radians(rng.uniform(165, 205) if left else rng.uniform(-25, 15))
-            self.inner.append((x + rng.uniform(-0.09, 0.09), y + rng.uniform(-0.09, 0.09), rng.uniform(0.24, 0.34), a0,
-                               rng.uniform(1.4, 2.1) * (1 if left else -1), Facets(rng, 6)))
+    # Place on the way; then x to the side, y down, and radius.
+    WAY = [(0.0, 0.04, 0.22, 0.10), (0.22, 0.12, -0.18, 0.24), (0.42, 0.26, -0.40, 0.31), (0.62, 0.50, -0.26, 0.31), (0.82, 0.54, 0.10, 0.25), (1.0, 0.26, 0.32, 0.10)]
+
+    def __init__(self, seed):
+        rng = np.random.default_rng(seed)
+        self.speed = rng.uniform(0.62, 0.8)
+        self.lobes = []
+        for side in (-1, 1):
+            start, size, count = rng.uniform(0, 1), rng.uniform(0.9, 1.12), int(rng.integers(4, 6))
+            for i in range(count):
+                self.lobes.append((side, start + i / count + rng.uniform(-0.05, 0.05), size * rng.uniform(0.85, 1.15), rng.uniform(-0.05, 0.05, 2),
+                                   Facets(rng, int(rng.integers(7, 10))), rng.uniform(1.1, 1.8) if rng.random() < 0.3 else 0.0))
+        self.body = [(x + rng.uniform(-0.04, 0.04), y, r, Facets(rng, 10)) for x, y, r in ((0.0, 0.04, 0.46), (-0.27, 0.27, 0.27), (0.27, 0.29, 0.26))]
+        self.lean = rng.uniform(-0.08, 0.08)
 
     def at(self, f):
-        """Lobes at life f, 0 to 1: center x, y, and radius; the last one is the center."""
-        grow = 0.35 + 0.65 * smooth(0, 0.3, f - self.start + 0.04)
-        a = self.angle + self.turn * f
-        d = self.dist * (0.62 + 0.38 * grow)
-        r = self.radius * (0.8 + 0.2 * grow + 0.1 * f)
-        center = 0.56 - 0.06 * smooth(0, 0.4, f)
-        circles = np.stack([np.append(d * np.cos(a), 0.0), np.append(d * np.sin(a), 0.0), np.append(r, center)], axis=1)
-        reach = np.mean(np.sort(np.hypot(circles[:, 0], circles[:, 1]) + circles[:, 2])[-4:])
-        return circles * (COVER / reach)
+        out = [Lobe(x, y, r, 0.15 * f, facets) for x, y, r, facets in self.body]
+        for side, start, size, off, facets, crease in self.lobes:
+            q = (start + self.speed * f) % 1.0
+            x, y, r = along(q, self.WAY)
+            out.append(Lobe(side * x * size + off[0] + self.lean * (0.3 - y), y * size + off[1], r * size, side * 2.6 * q, facets, crease))
+        return out
+
+
+class Tongue:
+    """A heap of smoke with pointed crests on top, which rise, curl over like waves, all to one side, and break off."""
+
+    def __init__(self, seed, tongues):
+        rng = np.random.default_rng(seed)
+        self.body = [(x + rng.uniform(-0.04, 0.04), y, r, Facets(rng, 9), c) for x, y, r, c in
+                     ((0.0, 0.30, 0.40, 0.0), (-0.36, 0.40, 0.28, 1.3), (0.38, 0.42, 0.27, 0.0), (0.22, 0.10, 0.30, 1.5), (-0.2, 0.08, 0.29, 0.0))]
+        # Place of the base, first direction from straight up, side it curls to, length, thickness, and when it grows.
+        self.tongues = [(*t, [Facets(rng, 8) for _ in range(10)], rng.uniform(0, 6)) for t in tongues]
+
+    def at(self, f):
+        out = [Lobe(x * (1 + 0.1 * f), y + 0.05 * f, r * (1 - 0.15 * smooth(0.4, 1.0, f)), 0.3 * f, facets, c) for x, y, r, facets, c in self.body]
+        for base, lean, side, length, thick, start, facets, turn in self.tongues:
+            grow = smooth(start - 0.3, start + 0.45, f)
+            curl = side * (1.5 + 1.7 * smooth(start - 0.1, start + 0.7, f))
+            x, y, n = base, 0.12, len(facets)
+            step = length * (0.2 + 0.8 * grow) / n
+            for i, shape in enumerate(facets):
+                u = i / (n - 1)
+                a = lean + curl * u ** 1.3
+                x, y = x + step * math.sin(a), y - step * math.cos(a)
+                r = thick * (1 - 0.9 * u ** 0.85) * (0.75 + 0.25 * grow)
+                # Thins out below its curl, and lets go.
+                r *= 1 - 0.9 * smooth(start + 0.5, start + 0.8, f) * math.exp(-((u - 0.45) / 0.15) ** 2)
+                out.append(Lobe(x, y, r, turn + side * 1.2 * f, shape, 1.4 if i == 3 else 0.0))
+        return out
+
+
+class Streamer:
+    """Smoke torn along by the wind: long strands to the left of a head, with waves that run along them."""
+
+    def __init__(self, seed, strands):
+        rng = np.random.default_rng(seed)
+        self.strands = [(*s, [Facets(rng, 8) for _ in range(13)], rng.uniform(0, 6)) for s in strands]
+
+    def at(self, f):
+        out = []
+        for y0, spread, length, thick, wave, facets, phase in self.strands:
+            n = len(facets)
+            for i, shape in enumerate(facets):
+                u = i / (n - 1)
+                x = 0.62 - u * length * (0.75 + 0.25 * smooth(0, 0.5, f))
+                y = y0 + spread * u * (0.6 + 0.6 * f) + wave * (0.25 + u) * math.sin(6.0 * u - 6.5 * f + phase)
+                # Thickest near the front, and pointed at both ends.
+                r = thick * min(1.0, 0.45 + 2.2 * u) * (1 - 0.92 * u ** 1.4) * (1 + 0.15 * math.sin(phase * 3 + u * 11 - 6 * f))
+                out.append(Lobe(x, y, r * (1 - 0.25 * smooth(0.5, 1.0, f)), phase + 2 * f, shape, 1.4 if i == 4 else 0.0))
+        return out
+
+
+# Variants, in the order of the atlas; DriftSmoke.cs knows which are which.
+SHAPES = [
+    Billow(141), Billow(152), Billow(163), Billow(174),
+    Tongue(201, [(-0.40, -0.55, 1, 1.12, 0.31, 0.02), (-0.02, -0.40, 1, 1.38, 0.35, 0.12), (0.34, -0.15, 1, 0.96, 0.29, 0.22)]),
+    Tongue(212, [(0.42, 0.60, -1, 1.25, 0.32, 0.14), (0.04, 0.35, -1, 1.02, 0.34, 0.0), (-0.32, 0.20, -1, 1.12, 0.29, 0.24)]),
+    Streamer(301, [(-0.02, -0.04, 1.50, 0.30, 0.07), (0.16, 0.14, 1.30, 0.24, 0.06), (-0.17, -0.16, 1.15, 0.22, 0.06)]),
+    Streamer(312, [(0.04, 0.06, 1.50, 0.31, 0.09), (-0.14, -0.10, 1.35, 0.25, 0.07), (0.20, 0.22, 0.95, 0.20, 0.05)]),
+]
+
+
+def reach_of(shape):
+    """Scale that gives a shape the width of COVER over most of its life, within the cell with its outline."""
+    far = []
+    for f in np.linspace(0, 0.75, 13):
+        far.append(max(math.hypot(x, y) for lobe in shape.at(f) for x, y in lobe.points()))
+    return min(1.12 * COVER / float(np.mean(far)), 0.87 / max(far))
+
+
+def lobes_at(variant, f):
+    scale = REACH[variant]
+    out = SHAPES[variant].at(f)
+    for lobe in out:
+        lobe.x, lobe.y, lobe.r = lobe.x * scale, lobe.y * scale, lobe.r * scale
+    return [lobe for lobe in out if lobe.r > 0.025]
+
+
+BILLOWS = 4  # the first variants
+REACH = [reach_of(shape) for shape in SHAPES]
 
 
 def to_pixels(points):
     return [((x + 1) / 2 * N, (y + 1) / 2 * N) for x, y in points]
 
 
-def outline_distance(lobes, circles):
+def outline_distance(lobes):
     """Signed distance to the edge of all the lobes together, negative inside, in cell half widths."""
     img = Image.new("L", (N, N), 0)
     draw = ImageDraw.Draw(img)
-    for (x, y, r), facets in zip(circles, lobes.facets):
-        draw.polygon(to_pixels(facets.points(x, y, r)), fill=255)
+    for lobe in lobes:
+        draw.polygon(to_pixels(lobe.points()), fill=255)
     inside = np.asarray(img) > 0
     return (ndimage.distance_transform_edt(~inside) - ndimage.distance_transform_edt(inside)) / N * 2
 
@@ -186,81 +286,54 @@ def blade(draw, points, width, both=False):
     draw.polygon(to_pixels(left + right[::-1]), fill=255)
 
 
-def edge_path(facets, x, y, r, a0, span):
+def edge_path(lobe, a0, span):
     """Points along a lobe's edge from angle a0 over span: its ends, and the corners between them."""
     way = 1 if span > 0 else -1
-    stops = [0.0] + sorted(q for q in (((a - a0) * way) % (2 * math.pi) for a in facets.angles) if 0.04 < q < abs(span) - 0.04) + [abs(span)]
-    out = []
-    for q in stops:
-        a = a0 + way * q
-        d = r * facets.radius(a)
-        out.append((x + d * math.cos(a), y + d * math.sin(a)))
-    return out
+    stops = [0.0] + sorted(q for q in (((a + lobe.turn - a0) * way) % (2 * math.pi) for a in lobe.facets.angles) if 0.04 < q < abs(span) - 0.04) + [abs(span)]
+    return [tuple(float(c) for c in lobe.edge(a0 + way * q)) for q in stops]
 
 
-def spur(draw, path, length, width):
-    """Short cut off the stroke's first corner, straight on past it."""
-    if len(path) < 3:
-        return
-    (x0, y0), (x1, y1) = path[0], path[1]
-    d = math.hypot(x1 - x0, y1 - y0)
-    if d > 0.03:
-        blade(draw, [(x1 - (x1 - x0) / d * 0.03, y1 - (y1 - y0) / d * 0.03), (x1 + (x1 - x0) / d * length, y1 + (y1 - y0) / d * length)], width)
-
-
-def creases(lobes, circles, f):
+def creases(lobes, f):
     """
-    Strokes that carry a lobe's edge on into its neighbor, from the notch between them, turning down on both sides, and
-    strokes over the inner lobes.
+    Ink strokes inside: where a lobe's edge goes in among the others, it goes on for a while and ends in a point; a lobe
+    that is all inside has one over its top.
     """
     img = Image.new("L", (N, N), 0)
     draw = ImageDraw.Draw(img)
-    size = 0.6 + 0.4 * smooth(0.0, 0.25, f)
     width = 0.06 + 0.015 * smooth(0.0, 0.3, f)
-    for i in range(lobes.n):
-        j = (i + 1) % lobes.n
-        if lobes.length[i] == 0:
+    angles = np.linspace(0, 2 * math.pi, 120, endpoint=False)
+    for lobe in lobes:
+        if lobe.crease == 0 or lobe.r < 0.09:
             continue
-        # The upper lobe's edge goes on, behind the lower one.
-        u, v, way = (i, j, 1) if circles[i][1] < circles[j][1] else (j, i, -1)
-        (x, y, r), (xv, yv, rv) = circles[u], circles[v]
-        # Walks the edge from the upper lobe's outer side until it is inside the lower one.
-        out = math.atan2(y, x)
-        start = None
-        for q in np.linspace(0, 2.6, 130):
-            a = out + way * q
-            d = r * lobes.facets[u].radius(a)
-            px, py = x + d * math.cos(a), y + d * math.sin(a)
-            if math.hypot(px - xv, py - yv) < rv * lobes.facets[v].radius(math.atan2(py - yv, px - xv)):
-                start = a
-                break
-        if start is None:
+        x, y = lobe.edge(angles)
+        inside = np.zeros(len(angles), bool)
+        for other in lobes:
+            if other is not lobe:
+                inside |= other.holds(x, y)
+        wide = width * min(1.0, 0.45 + lobe.r * 2)
+        if inside.all():
+            blade(draw, edge_path(lobe, -math.pi / 2 - lobe.crease * 0.6, lobe.crease * 1.2), wide * 0.9, True)
             continue
-        path = edge_path(lobes.facets[u], x, y, r, start - way * 0.08, way * lobes.length[i] * size)
-        blade(draw, path, width)
-    for k, (x, y, r, a0, span, facets) in enumerate(lobes.inner):
-        path = edge_path(facets, x, y, r, a0, span * size)
-        blade(draw, path, width * 0.95, True)
-        if k == 0:
-            spur(draw, path, 0.14 * size, width * 0.6)
+        # Places where the edge goes in, either way around; the higher one, since light comes from above.
+        ends = [(y[i], angles[i], way) for way in (1, -1) for i in range(len(angles)) if inside[i] and not inside[(i - way) % len(angles)]]
+        if ends:
+            _, a, way = min(ends)
+            blade(draw, edge_path(lobe, a - way * 0.08, way * lobe.crease), wide)
     return np.asarray(img, dtype=float) / 255
 
 
-def lit(lobes, circles):
+def lit(lobes):
     """
     1 in the light, from above, and 0 in the shadow: each lobe is lit on top, less the lower it is, with its own straight
-    edges between. Lower lobes are in front, as in creases.
+    edges between. Lower lobes are in front.
     """
     tone = np.zeros((N, N), dtype=bool)
-    order = [lobes.n] + sorted(range(lobes.n), key=lambda i: circles[i][1])
-    for i in order:
-        x, y, r = circles[i]
-        facets = lobes.facets[i]
+    for lobe in sorted(lobes, key=lambda q: q.y - (1 if q.r > 0.42 else 0)):
+        low = float(np.clip(lobe.y / COVER + 0.35, 0, 1))
         masks = []
-        low = float(np.clip(y / COVER + 0.35, 0, 1))
-        for cx, cy, cr in ((x, y, r), (x - 0.12 * r, y - (0.42 + 0.75 * low) * r, r * 1.02)):
+        for points in (lobe.points(), lobe.points(-0.12 * lobe.r, -(0.42 + 0.75 * low) * lobe.r, 1.02)):
             img = Image.new("L", (N, N), 0)
-            ImageDraw.Draw(img).polygon(to_pixels(facets.points(cx, cy, cr)), fill=255)
+            ImageDraw.Draw(img).polygon(to_pixels(points), fill=255)
             masks.append(np.asarray(img) > 0)
         tone = np.where(masks[0], masks[1], tone)
     return tone.astype(float)
@@ -276,10 +349,9 @@ def warp(field, seed, amount):
 def puff(variant, frame):
     """Tinted part's lightness, its alpha, and the solid shape without halftone, at N x N."""
     f = frame / (FRAMES - 1)
-    lobes = Lobes(variant)
-    circles = lobes.at(f)
-    sdf = outline_distance(lobes, circles)
-    ink = creases(lobes, circles, f)
+    lobes = lobes_at(variant, f)
+    sdf = outline_distance(lobes)
+    ink = creases(lobes, f)
     # A little different each frame, so the edges move as if drawn by hand.
     seed = 1000 * variant + 10 * frame
     still = 5000 + 10 * variant
@@ -288,12 +360,16 @@ def puff(variant, frame):
 
     depth = -sdf
     # Breaks up into scraps from the outside in.
-    breakup = 0.84 * smooth(0.45, 1.0, f)
-    n = 0.65 * noise(7000 + variant, 6, 1.3) + 0.35 * noise(7100 + variant, 13, 1.3)
+    # Thin shapes later, or they would be gone at once.
+    thin = variant >= BILLOWS
+    breakup = (0.68 if thin else 0.82) * smooth(0.5 if thin else 0.45, 1.0, f)
+    # The holes rise with the smoke.
+    flow = (0.0, -0.45 * f)
+    n = 0.65 * noise(7000 + variant, 6, 1.3, flow) + 0.35 * noise(7100 + variant, 13, 1.3, flow)
     alive = n + 0.45 * np.clip(depth / 0.5, 0, 1) - (breakup * 1.08 + 0.05)
     margin = np.minimum(depth * 1.2, alive * 0.8) if breakup > 0 else depth * 1.2
     solid = margin > 0
-    dots = 0.16 * smooth(0.25, 0.8, f)
+    dots = (0.08 if thin else 0.13) * smooth(0.3, 0.85, f)
     alpha = margin > dots * EDGE_SCREEN ** 1.5 if dots > 0 else solid
 
     # Small ink dots that trail off from the creases and edges, in patches all over the puff.
@@ -301,7 +377,7 @@ def puff(variant, frame):
     patches = smooth(0.52, 0.68, noise(still + 5, 7))
     light = np.where(DOT_SCREEN < DOT_SIZE * patches * np.clip(1 - from_ink / DOT_REACH, 0, 1), DOT_LIGHT, 1.0)
     # Shadow, with dots of it that shrink into the light.
-    tone = warp(warp(lit(lobes, circles), still, 0.03), seed, 0.014) > 0.5
+    tone = warp(warp(lit(lobes), still, 0.03), seed, 0.014) > 0.5
     from_shade = ndimage.distance_transform_edt(tone | (depth <= 0)) / N * 2
     shade = ~tone | (DOT_SCREEN < 0.8 * np.clip(1 - from_shade / SHADE_REACH, 0, 1))
     light = light * np.where(shade, SHADE, 1.0)
@@ -337,30 +413,41 @@ def to_rgba(light, alpha):
     return np.dstack([v, v, v, (a * 255 + 0.5).astype(np.uint8)])
 
 
+def read_drawn(name, size):
+    """The cell drawn by hand in drawn/, as RGBA, or None."""
+    path = os.path.join(DRAWN, name)
+    return Image.open(path).convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA") if os.path.exists(path) else None
+
+
+def puff_cell(job):
+    """A puff's cell, its outline's alpha, and whether it was drawn by hand."""
+    v, k = job
+    img = read_drawn(f"puff_{v + 1}_{k + 1:02d}.png", (N, N))
+    if img:
+        a = np.asarray(img, dtype=float) / 255
+        light, alpha, solid = a[..., :3].mean(axis=2), a[..., 3], a[..., 3] > 0.5
+    else:
+        light, alpha, solid = puff(v, k)
+    weight = down(alpha)
+    grey = np.where(weight > 0, down(light * alpha) / np.maximum(weight, 1e-6), 1.0)
+    return to_rgba(grey, weight), (down(ink_shape(solid, k, 9000 + 100 * v + k)) * 255 + 0.5).astype(np.uint8), img is not None
+
+
 def build_puffs(cells_dir):
-    fill = np.zeros((CELL * CELLS, CELL * CELLS, 4), np.uint8)
+    fill = np.zeros((CELL * VARIANTS * FRAMES // CELLS, CELL * CELLS, 4), np.uint8)
     ink = np.zeros_like(fill)
     fill[..., :3] = ink[..., :3] = 255
     replaced = []
-    for v in range(VARIANTS):
-        for k in range(FRAMES):
-            name = f"puff_{v + 1}_{k + 1:02d}.png"
-            path = os.path.join(DRAWN, name)
-            if os.path.exists(path):
-                img = Image.open(path).convert("RGBA").resize((N, N), Image.LANCZOS)
-                a = np.asarray(img, dtype=float) / 255
-                light, alpha, solid = a[..., :3].mean(axis=2), a[..., 3], a[..., 3] > 0.5
+    jobs = [(v, k) for v in range(VARIANTS) for k in range(FRAMES)]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        for i, (cell, outline, drawn) in enumerate(pool.map(puff_cell, jobs)):
+            name = f"puff_{jobs[i][0] + 1}_{jobs[i][1] + 1:02d}.png"
+            if drawn:
                 replaced.append(name)
-            else:
-                light, alpha, solid = puff(v, k)
-            weight = down(alpha)
-            grey = np.where(weight > 0, down(light * alpha) / np.maximum(weight, 1e-6), 1.0)
-            cell = to_rgba(grey, weight)
             Image.fromarray(cell).save(os.path.join(cells_dir, name))
-            i = v * FRAMES + k
             row, col = i // CELLS * CELL, i % CELLS * CELL
             fill[row:row + CELL, col:col + CELL] = cell
-            ink[row:row + CELL, col:col + CELL, 3] = (down(ink_shape(solid, k, 9000 + 100 * v + k)) * 255 + 0.5).astype(np.uint8)
+            ink[row:row + CELL, col:col + CELL, 3] = outline
     return fill, ink, replaced
 
 
@@ -379,48 +466,252 @@ def brush(draw, points, width, s):
         draw.ellipse((px - pw, py - pw, px + pw, py + pw), fill=255)
 
 
-def build_accents():
-    s = ACCENT_CELL * 4
-    out = np.zeros((ACCENT_CELL * ACCENT_CELLS, ACCENT_CELL * ACCENT_CELLS, 4), np.uint8)
+def loop(rng, rx, ry, start, turns, wobble, n=26):
+    """Points of a hand-drawn ellipse that goes around more than once and misses itself."""
+    phase, out = rng.uniform(0, 6, 2), []
+    for t in np.linspace(0, turns, max(6, int(n * turns))):
+        a = start + 2 * math.pi * t
+        r = 1 + wobble * math.sin(1.0 * a * 0.63 + phase[0]) + wobble * 0.6 * math.sin(a * 1.71 + phase[1])
+        out.append((rx * r * math.cos(a), ry * r * math.sin(a)))
+    return out
+
+
+def turned(points, degrees):
+    c, sn = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return [(x * c - y * sn, x * sn + y * c) for x, y in points]
+
+
+# One drawing each: line(points, width) draws a stroke, j(a) is random within a, and k is the frame, 0 to 3: it appears, is
+# whole, thins, and breaks up.
+
+def cross(line, rng, j, k):
+    size, width = [0.5, 0.8, 0.75, 0.55][k], [0.22, 0.2, 0.15, 0.08][k]
+    line([(-size + j(), j()), (j(0.02), j(0.02)), (size + j(), j())], width)
+    line([(j(), -size + j()), (j(0.02), j(0.02)), (j(), size + j())], width)
+
+
+def scribble(line, rng, j, k):
+    turns, pts = [5, 8, 10, 8][k], []
+    for i in range(turns + 1):
+        t, side = i / turns * 2 - 1, 1 if i % 2 else -1
+        reach = 0.62 - 0.3 * abs(t)
+        pts.append((t * 0.42 + side * reach + j(0.08), t * 0.22 - side * reach * 0.62 + j(0.05)))
+    line(pts, [0.07, 0.07, 0.055, 0.035][k])
+
+
+def sparks(line, rng, j, k):
+    r0, r1 = [(0.10, 0.45), (0.25, 0.80), (0.48, 0.90), (0.70, 0.92)][k]
+    for i in range(9):
+        a = i / 9 * 2 * math.pi + j(0.25)
+        p, q = r0 + j(0.06), r1 * rng.uniform(0.65, 1.0)
+        if q > p + 0.05:
+            line([(p * math.cos(a), p * math.sin(a)), (q * math.cos(a), q * math.sin(a))], [0.11, 0.10, 0.08, 0.05][k])
+
+
+def streak(line, rng, j, k):
+    # Sparks that fly right: a few fine needles apart from each other, which leave and break into dashes.
+    same = np.random.default_rng(44)
+    for i in range(5):
+        a, length, width = math.radians((i - 2) * 10 + same.uniform(-4, 4)), same.uniform(0.8, 1.8), same.uniform(0.022, 0.04)
+        start, end = [(0.05, 0.45), (0.3, 0.85), (0.6, 0.97), (0.85, 1.0)][k]
+        at = lambda d: (-0.92 + d * math.cos(a), d * math.sin(a))
+        p, q = length * (start + abs(j(0.1))), length * end
+        if k < 2:
+            line([at(p), at(q)], width * 1.15)
+            continue
+        # Dashes, shorter toward the end.
+        while p < q - 0.03:
+            d = min(q - p, rng.uniform(0.1, 0.25) if k == 2 else rng.uniform(0.04, 0.09))
+            line([at(p), at(p + d)], width * [0, 0, 1.0, 0.85][k])
+            p += d + rng.uniform(0.07, 0.14)
+
+
+def star(line, rng, j, k):
+    # Drawn in one go, as on paper: five lines that overshoot the corners.
+    size = [0.55, 0.78, 0.8, 0.76][k]
+    tips = [(size * math.sin(i * 0.8 * math.pi) + j(0.06), -size * math.cos(i * 0.8 * math.pi) + j(0.06)) for i in range(6)]
+    for i in range([3, 5, 5, 5][k]):
+        a, b = np.array(tips[i]), np.array(tips[i + 1])
+        if k == 3:
+            a, b = a + (b - a) * rng.uniform(0, 0.35), b - (b - a) * rng.uniform(0.1, 0.4)
+        line([a - (b - a) * 0.05, (a + b) / 2 + j(0.02), b + (b - a) * 0.05], [0.10, 0.095, 0.07, 0.045][k])
+
+
+def tall_cross(line, rng, j, k):
+    size = [0.55, 0.9, 0.9, 0.8][k]
+    for _ in range([2, 3, 3, 2][k]):
+        line([(j(0.05), -size + j(0.08)), (j(0.04), size * [1, 1, 1, 0.5][k] + j(0.08))], [0.10, 0.10, 0.06, 0.04][k])
+        line([(-size * 0.45 + j(), -0.28 * size + j(0.04)), (size * 0.45 + j(), -0.28 * size + j(0.04))], [0.10, 0.10, 0.06, 0.04][k])
+
+
+def small_ring(line, rng, j, k):
+    size = [0.45, 0.66, 0.74, 0.8][k]
+    for _ in range([1, 2, 2, 3][k]):
+        pts = loop(rng, size * rng.uniform(0.92, 1.08), size * 0.78 * rng.uniform(0.92, 1.08), rng.uniform(0, 6), [0.7, 1.1, 1.05, 0.22][k], 0.05)
+        line(pts, [0.15, 0.13, 0.08, 0.06][k])
+
+
+def hatching(line, rng, j, k):
+    count = [4, 7, 7, 5][k]
+    for i in range(count):
+        x, reach = (i / (count - 1) * 2 - 1) * 0.6, [0.35, 0.62, 0.6, 0.4][k] * rng.uniform(0.6, 1.1)
+        y = j(0.12)
+        line([(x - 0.45 * reach + j(0.03), y + reach), (x + 0.45 * reach + j(0.03), y - reach)], [0.09, 0.085, 0.06, 0.04][k])
+
+
+def dashes(line, rng, j, k):
+    for i in range([3, 5, 5, 3][k]):
+        x, y = [-0.3, 0.25, -0.05, 0.4, -0.5][i] + 0.12 * k + j(0.05), [-0.4, -0.12, 0.14, 0.42, 0.5][i] + j(0.05)
+        half = [0.25, 0.42, 0.34, 0.18][k] * rng.uniform(0.6, 1.2)
+        line([(x - half, y + 0.12 * half), (x + half, y - 0.12 * half)], [0.14, 0.13, 0.09, 0.06][k])
+
+
+def jagged(line, rng, j, k):
+    # Fast zigzag with long points, as scratched over a photo.
+    count, pts = [4, 7, 8, 6][k], []
+    for i in range(count + 1):
+        t, side = i / count * 2 - 1, 1 if i % 2 else -1
+        pts.append((t * 0.75 + side * 0.16 + j(0.07), side * rng.uniform(0.35, 0.85) * (1 - 0.35 * abs(t)) - 0.15 * t))
+    if k < 3:
+        line(pts, [0.10, 0.095, 0.06, 0.04][k])
+    else:
+        for a, b in zip(pts, pts[1:]):
+            line([a, tuple(np.array(a) + (np.array(b) - a) * rng.uniform(0.3, 0.8))], 0.05)
+
+
+def jagged_cross(line, rng, j, k):
+    # Two bundles of scratches across each other.
+    for angle in (28, -42):
+        for _ in range([3, 5, 5, 3][k]):
+            half, y = [0.5, 0.92, 0.85, 0.5][k] * rng.uniform(0.6, 1.0), rng.normal(0, 0.1)
+            x = j(0.15) + (j(0.4) if k == 3 else 0)
+            line(turned([(x - half, y), (x, y * 0.6 + j(0.03)), (x + half, y * 0.3)], angle + j(6)), [0.10, 0.09, 0.06, 0.04][k] * rng.uniform(0.6, 1.1))
+
+
+def arc(line, rng, j, k):
+    for i in range([1, 3, 3, 2][k]):
+        r = [0.6, 0.72, 0.8, 0.86][k] * (1 - 0.17 * i)
+        a0, a1 = [(-0.9, 0.3), (-1.1, 1.1), (-0.7, 1.2), (0.2, 1.2)][k]
+        line([(r * math.cos(a) - 0.2 + j(0.015), r * math.sin(a) + j(0.015)) for a in np.linspace(a0 + j(0.15), a1 + j(0.15), 14)], [0.12, 0.11, 0.07, 0.045][k])
+
+
+def swoosh(line, rng, j, k):
+    for i in range([2, 4, 4, 3][k]):
+        x0, x1 = [(-0.9, 0.0), (-0.9, 0.85), (-0.4, 0.9), (0.2, 0.92)][k]
+        bow, y = 0.42 + j(0.06), (i - 1.5) * 0.13 + j(0.03)
+        line([(x, y + bow * (x * x - 0.4)) for x in np.linspace(x0 + abs(j(0.2)), x1 - abs(j(0.2)), 12)], [0.11, 0.10, 0.065, 0.045][k] * rng.uniform(0.6, 1.1))
+
+
+# In the order of the atlas, as in DriftAccents.cs; the rest of the 16 kinds are free.
+ACCENTS = [cross, scribble, sparks, streak, star, tall_cross, small_ring, hatching, dashes, jagged, jagged_cross, arc, swoosh]
+
+
+def stroke_cell(size, seed, paint):
+    """Alpha of a cell of white strokes, from paint(line, rng, j)."""
+    s = size * 4
+    rng = np.random.default_rng(seed)
+    img = Image.new("L", (s, s), 0)
+    draw = ImageDraw.Draw(img)
+    paint(lambda points, width: brush(draw, points, width, s), rng, lambda a=0.05: rng.uniform(-a, a))
+    return np.asarray(img.resize((size, size), Image.LANCZOS))
+
+
+def build_accents(cells_dir):
+    size = ACCENT_CELL
+    out = np.zeros((size * ACCENT_CELLS, size * ACCENT_CELLS, 4), np.uint8)
     out[..., :3] = 255
-    for kind in range(4):
+    replaced = []
+    for kind in range(ACCENT_CELLS * 2):
         for k in range(4):
-            rng = np.random.default_rng(300 + 10 * kind + k)
-            img = Image.new("L", (s, s), 0)
-            draw = ImageDraw.Draw(img)
-            j = lambda a=0.05: rng.uniform(-a, a)
-            if kind == 0:
-                size = [0.5, 0.8, 0.75, 0.55][k]
-                width = [0.22, 0.2, 0.15, 0.08][k]
-                brush(draw, [(-size + j(), j()), (j(0.02), j(0.02)), (size + j(), j())], width, s)
-                brush(draw, [(j(), -size + j()), (j(0.02), j(0.02)), (j(), size + j())], width, s)
-            elif kind == 1:
-                turns = [5, 8, 10, 8][k]
-                pts = []
-                for i in range(turns + 1):
-                    t = i / turns * 2 - 1
-                    side = 1 if i % 2 else -1
-                    reach = 0.62 - 0.3 * abs(t)
-                    pts.append((t * 0.42 + side * reach + j(0.08), t * 0.22 - side * reach * 0.62 + j(0.05)))
-                brush(draw, pts, [0.07, 0.07, 0.055, 0.035][k], s)
-            elif kind == 2:
-                r0, r1 = [(0.10, 0.45), (0.25, 0.80), (0.48, 0.90), (0.70, 0.92)][k]
-                count = 9
-                for i in range(count):
-                    a = i / count * 2 * math.pi + j(0.25)
-                    p, q = r0 + j(0.06), r1 * rng.uniform(0.65, 1.0)
-                    if q > p + 0.05:
-                        brush(draw, [(p * math.cos(a), p * math.sin(a)), (q * math.cos(a), q * math.sin(a))], [0.11, 0.10, 0.08, 0.05][k], s)
-            else:
-                # A blade of scratches, thick at first, that leaves and breaks up.
-                x0, x1 = [(-0.9, 0.1), (-0.8, 0.9), (-0.3, 0.95), (0.3, 0.95)][k]
-                for _ in range([7, 9, 7, 4][k]):
-                    y = rng.normal(0, 0.1)
-                    p, q = x0 + abs(rng.normal(0, 0.22)), x1 - abs(rng.normal(0, 0.22))
-                    if q > p + 0.1:
-                        brush(draw, [(p, y), (q, y * 0.35 + j(0.02))], [0.16, 0.14, 0.09, 0.05][k] * rng.uniform(0.5, 1.1), s)
-            cell = np.asarray(img.resize((ACCENT_CELL, ACCENT_CELL), Image.LANCZOS))
-            out[kind * ACCENT_CELL:(kind + 1) * ACCENT_CELL, k * ACCENT_CELL:(k + 1) * ACCENT_CELL, 3] = cell
+            name = f"accent_{kind + 1:02d}_{k + 1}.png"
+            row, col = kind // 2 * size, (kind % 2 * 4 + k) * size
+            img = read_drawn(name, (size, size))
+            if img:
+                replaced.append(name)
+                a = np.asarray(img, dtype=float) / 255
+                out[row:row + size, col:col + size] = to_rgba(a[..., :3].mean(axis=2), a[..., 3])
+            elif kind < len(ACCENTS):
+                out[row:row + size, col:col + size, 3] = stroke_cell(size, 300 + 10 * kind + k, lambda line, rng, j: ACCENTS[kind](line, rng, j, k))
+                Image.fromarray(out[row:row + size, col:col + size]).save(os.path.join(cells_dir, name))
+    return out, replaced
+
+
+def build_rings():
+    """Two circles scribbled around a wheel: drawn on, whole, gone over again, and broken up."""
+    size = RING_CELL
+    out = np.zeros((size * 2, size * 4, 4), np.uint8)
+    out[..., :3] = 255
+
+    def paint(line, rng, j, k, kind):
+        if kind == 0:
+            # Thin, around several times.
+            if k < 3:
+                for _ in range([1, 4, 5][k]):
+                    # Each time around misses the others.
+                    pts = loop(rng, 0.75 * rng.uniform(0.9, 1.1), 0.75 * rng.uniform(0.9, 1.1), rng.uniform(0, 6.3), [0.85, 1.15, 1.1][k], 0.05, 40)
+                    x, y = j(0.05), j(0.05)
+                    line([(p + x, q + y) for p, q in pts], [0.05, 0.034, 0.026][k])
+                if k > 0:
+                    # A quick scribble where the pen leaves it.
+                    line([(0.35 + 0.07 * i + (0.16 if i % 2 else -0.12) + j(0.03), 0.72 - 0.08 * i + (-0.2 if i % 2 else 0.14) + j(0.03)) for i in range(8)], 0.028)
+        elif k < 3:
+            # Thick, about twice around.
+            for _ in range([1, 2, 3][k]):
+                x, y = j(0.04), j(0.04)
+                pts = loop(rng, 0.78 * rng.uniform(0.92, 1.08), 0.78 * rng.uniform(0.92, 1.08), rng.uniform(1.8, 2.8), [0.7, 1.1, 1.05][k], 0.05, 40)
+                line([(p + x, q + y) for p, q in pts], [0.085, 0.07, 0.045][k])
+        if k == 3:
+            for _ in range(9 if kind == 0 else 6):
+                r = 0.82 * rng.uniform(0.93, 1.1)
+                line(loop(rng, r, r, rng.uniform(0, 6.3), rng.uniform(0.05, 0.14), 0.02, 60), 0.03 if kind == 0 else 0.05)
+
+    for kind in range(2):
+        for k in range(4):
+            out[kind * size:(kind + 1) * size, k * size:(k + 1) * size, 3] = stroke_cell(size, 500 + 10 * kind + k, lambda line, rng, j: paint(line, rng, j, k, kind))
+    return out
+
+
+def build_nitro_side():
+    """Long spikes out of the middle of the left edge: they shoot out, are whole, leave, and break up."""
+    size, s = NITRO_CELL, NITRO_CELL * 2
+    out = np.zeros((size * 2, size * 2, 4), np.uint8)
+    # Grain in streaks along the spikes.
+    grain = ndimage.zoom(np.random.default_rng(77).random((s // 5, s // 40 + 1)), (5.0, 41.0), order=1)[:s, :s]
+    grain = np.pad(grain, ((0, s - grain.shape[0]), (0, s - grain.shape[1])), mode="edge")
+    for k in range(4):
+        # The same spikes in each frame.
+        rng, tremble = np.random.default_rng(61), np.random.default_rng(600 + k)
+        light, alpha = Image.new("L", (s, s), 0), Image.new("L", (s, s), 0)
+        dl, da = ImageDraw.Draw(light), ImageDraw.Draw(alpha)
+        px = lambda q: [((x + 1) / 2 * s, (y + 1) / 2 * s) for x, y in q]
+        start, end, thin = [(0.0, 0.5, 1.0), (0.02, 1.0, 1.0), (0.28, 1.0, 0.7), (0.6, 1.0, 0.4)][k]
+        for i in range(17):
+            a = math.radians((i / 16 * 2 - 1) * 24 + rng.normal(0, 2.5) + tremble.normal(0, 0.6))
+            length, wide, y0 = rng.uniform(1.0, 1.86) * (1 - 0.15 * abs(i / 8 - 1)), rng.uniform(0.028, 0.075), (i / 16 * 2 - 1) * 0.16
+            p, q = start * length * tremble.uniform(0.8, 1.15), end * length * tremble.uniform(0.93, 1.0)
+            if q < p + 0.08:
+                continue
+            at = lambda d, w: (-0.96 + d * math.cos(a) - w * math.sin(a), y0 + d * math.sin(a) + w * math.cos(a))
+            belly, w = p + (q - p) * 0.3, wide * thin
+            shape = [at(p, 0), at(belly, w), at(q, 0), at(belly, -w)]
+            da.polygon(px(shape), fill=255)
+            dl.polygon(px(shape), fill=185)
+            # Light edges, as of torn paper.
+            dl.line(px([shape[0], shape[1], shape[2]]), fill=255, width=max(4, int(11 * thin)))
+            dl.line(px([shape[0], shape[3], shape[2]]), fill=255, width=max(3, int(7 * thin)))
+            # Loose scratches beside it.
+            if tremble.random() < 0.6:
+                b = at(p + (q - p) * 0.35, w * 1.8), at(p + (q - p) * tremble.uniform(0.6, 0.9), w * 1.1)
+                da.line(px(b), fill=255, width=6)
+                dl.line(px(b), fill=255, width=6)
+        l, a = np.asarray(light, dtype=float) / 255, np.asarray(alpha, dtype=float) / 255
+        # Grain toward the car.
+        yy, xx = np.mgrid[0:s, 0:s] / s * 2 - 1
+        a = a * ((grain > 0.58 * smooth(0.35, -0.8, xx)) | (l > 0.9))
+        mean = lambda m: m.reshape(size, 2, size, 2).mean(axis=(1, 3))
+        weight = mean(a)
+        row, col = k // 2 * size, k % 2 * size
+        out[row:row + size, col:col + size] = to_rgba(np.where(weight > 0, mean(l * a) / np.maximum(weight, 1e-6), 1.0), weight)
     return out
 
 
@@ -442,11 +733,12 @@ def draw_wing(frame):
     rng = np.random.default_rng(80 + frame)
     img = Image.new("RGBA", (w, h), (255, 255, 255, 0))
     draw = ImageDraw.Draw(img)
-    scale, lift = [(0.45, 22), (0.78, 13), (1.0, 0), (1.0, -3)][frame]
+    # Length, lift in degrees, and depth.
+    scale, lift, deep = [(0.45, 22, 1.0), (0.78, 13, 1.0), (1.0, 0, 0.97), (1.0, -3, 0.82), (0.98, 5, 1.0)][frame]
     c, sn = math.cos(math.radians(lift)), math.sin(math.radians(lift))
 
     def place(q):
-        x, y = q[0] * scale, q[1] * (0.6 + 0.4 * scale)
+        x, y = q[0] * scale, q[1] * (0.6 + 0.4 * scale) * deep
         return np.array([0.04 + 0.91 * (x * c + y * sn), WING_ROOT * 0.5 + 0.91 * (-x * sn + y * c)]) * w
 
     def scratch(a, b, width, color):
@@ -493,13 +785,13 @@ def draw_wing(frame):
 
 def build_wings(cells_dir):
     w, h = WING_CELL
-    out = np.zeros((h * 2, w * 2, 4), np.uint8)
+    out = np.zeros((h * 4, w * 2, 4), np.uint8)
+    out[..., :3] = 255
     replaced = []
     for k in range(WING_FRAMES):
         name = f"wing_{k + 1}.png"
-        path = os.path.join(DRAWN, name)
-        if os.path.exists(path):
-            img = Image.open(path).convert("RGBa").resize(WING_CELL, Image.LANCZOS).convert("RGBA")
+        img = read_drawn(name, WING_CELL)
+        if img:
             replaced.append(name)
         else:
             img = draw_wing(k)
@@ -546,7 +838,7 @@ INK = (0x08, 0x07, 0x08)
 YELLOW, GREEN, GREY = (0xF0, 0xE7, 0x08), (0x04, 0xDC, 0x04), (0x80, 0x82, 0x80)
 PALETTES = {  # smoke colors by age, and accents
     "Yellow": ([YELLOW, GREEN, GREY], [YELLOW, GREEN]),
-    "YellowGrey": ([YELLOW, GREY], [YELLOW, GREEN]),
+    "YellowGrey": ([YELLOW, GREY], [YELLOW, (0xD0, 0xD2, 0xD0)]),
     "LimeBlue": ([(0xB4, 0xD8, 0x1E), (0x2C, 0x6E, 0xB0)], [(0xC8, 0xE6, 0x30), (0x8C, 0xC8, 0xF0)]),
     "PinkPurple": ([(0xFF, 0x4F, 0xA8), (0x5B, 0x3A, 0xA8)], [(0xFF, 0x7A, 0xC0), (0x6C, 0xE0, 0xF0)]),
     "OrangeRed": ([(0xFF, 0xA0, 0x18), (0xA8, 0x28, 0x24)], [(0xFF, 0xC8, 0x40), (0xFF, 0xFF, 0xFF)]),
@@ -557,15 +849,6 @@ PALETTES = {  # smoke colors by age, and accents
     "CottonCandy": ([(0x84, 0xD4, 0xFF), (0xFF, 0x94, 0xCC), (0xFF, 0xF4, 0xFA)], [(0xA8, 0xE4, 0xFF), (0xFF, 0xB0, 0xDC)]),
     "BlueSky": ([(0x24, 0x64, 0xD8), (0x78, 0xC8, 0xF8), (0xF6, 0xFB, 0xFF)], [(0x78, 0xC8, 0xF8), (0xFF, 0xFF, 0xFF)]),
 }
-LIFE, SPACING, CAR_VELOCITY, DRAG, RISE, WHEEL_DROP = 1.2, 0.5, 0.25, 3.0, 0.7, 0.2
-PACE_SPEED = 12.0  # above this speed, m/s, puffs grow and change color faster in proportion
-SPREAD, SIZE_VARIETY = 1.4, 0.3  # random sideways speed, m/s, and part of the size
-# Burst on a near miss: swelling, its time, speed to the side and up, part of the car's velocity, and the age of full size.
-BURST_SIZE, BURST_SWELL, BURST_OUT, BURST_UP, BURST_CARRY, BURST_AGE = 1.4, 0.15, 12.0, 1.2, 0.3, 0.3
-# Wheels by axle: distance ahead of the car's center, puff scale, spacing and random speed against the rear's, and the
-# longest trail, meters: a thin string at the front.
-AXLES = ((-1.3, 1.0, 1.0, 1.0, 1e9), (1.35, 0.5, 0.7, 0.35, 4.5))
-CAMERA_NEAR, CAMERA_FAR = 1.0, 4.5  # puffs shrink from CAMERA_FAR m from the camera to nothing at CAMERA_NEAR
 
 
 def ramp(colors, t):
@@ -576,196 +859,14 @@ def ramp(colors, t):
     return np.array(colors[i]) + (np.array(colors[i + 1]) - np.array(colors[i])) * (t - i)
 
 
-def simulate(burst=None, speed=14.0, radius=22.0, slip=35.0):
-    """Puffs of a steady left-hand drift with the car at the origin, burst s after a burst started; and the car's axes."""
-    rng = np.random.default_rng(5)
-    heading = math.radians(slip)  # direction of travel is +Y; the nose points into the turn
-    nose = np.array([-math.sin(heading), math.cos(heading), 0.0])
-    side = np.array([nose[1], -nose[0], 0.0])
-    puffs = []
-    pace = max(1.0, speed / PACE_SPEED)
-    for along, scale, gap, spread, trail in AXLES:
-        life = min(LIFE, trail / speed)
-        spacing = max(SPACING, speed * 2.8 / 220) * gap
-        for wheel in (-1, 1):
-            if along > 0 and wheel > 0:
-                continue  # the car slides toward its right, over this wheel's smoke
-            s = 0.0
-            while s < speed * life:
-                age = s / speed
-                a = s / radius
-                c, sn = math.cos(a), math.sin(a)
-                center = np.array([-radius + radius * c, -radius * sn, 0.0])
-                turn = lambda p: np.array([p[0] * c + p[1] * sn, -p[0] * sn + p[1] * c, p[2]])
-                start = center + turn(nose * along + side * 0.78 * wheel) + np.array([0, 0, 0.33 - WHEEL_DROP])
-                slowed = lambda t: (1 - math.exp(-DRAG * t)) / DRAG
-                moved = (turn(np.array([0.0, speed * CAR_VELOCITY, 0.0])) + np.append(rng.uniform(-SPREAD, SPREAD, 2), rng.uniform(0, SPREAD / 2)) * spread) * slowed(age)
-                swell = 1.0
-                if burst is not None:
-                    t = min(burst, age)
-                    moved = moved + turn(np.array([wheel * BURST_OUT * rng.uniform(0.55, 1.15), speed * BURST_CARRY, BURST_UP])) * slowed(t)
-                    swell = 1 + (BURST_SIZE - 1) * float(smooth(0, 1, t * pace / BURST_SWELL) * smooth(0, BURST_AGE, age * pace / LIFE))
-                puffs.append(dict(swell=swell, grown=min(1.0, age * pace / LIFE), pos=start + moved + np.array([0, 0, RISE * age]), age=age / life,
-                                  variant=int(rng.integers(VARIANTS)), scale=scale * float(rng.uniform(1 - SIZE_VARIETY, 1 + SIZE_VARIETY)),
-                                  angle=float(rng.uniform(-30, 30)), mirror=bool(rng.random() < 0.5)))
-                s += spacing
-    return puffs, nose, side
-
-
-def sprite(atlas, p, size, tint):
-    i = p["variant"] * FRAMES + min(FRAMES - 1, int(p["age"] * FRAMES))
-    row, col = i // CELLS * CELL, i % CELLS * CELL
-    cell = atlas[row:row + CELL, col:col + CELL].astype(float)
-    cell[..., :3] *= np.array(tint) / 255
-    img = Image.fromarray(cell.astype(np.uint8))
-    if p["mirror"]:
-        img = img.transpose(Image.FLIP_LEFT_RIGHT)
-    return img.convert("RGBa").resize((size, size), Image.BOX if size < CELL else Image.BILINEAR).rotate(p["angle"], Image.BILINEAR).convert("RGBA")
-
-
-def scene(fill, ink, accents, palette, eye, target, burst=None, drift=(14.0, 22.0, 35.0), wings=None, event=None, w=1280, h=720, fov=50.0):
-    colors, accent_colors = PALETTES[palette]
-    puffs, nose, side = simulate(burst, *drift)
-    if wings or (event and event[0] != "DriftStart"):
-        puffs = []
-    elif event:
-        puffs = [p for p in puffs if p["age"] < 0.17 + 0.1 * event[1]]
-    eye, target = np.array(eye, float), np.array(target, float)
-    fwd = (target - eye) / np.linalg.norm(target - eye)
-    right = np.cross(fwd, [0, 0, 1.0])
-    right /= np.linalg.norm(right)
-    up = np.cross(right, fwd)
-    focal = h / 2 / math.tan(math.radians(fov / 2))
-
-    def project(p):
-        d = np.asarray(p) - eye
-        z = max(0.05, d @ fwd)
-        return w / 2 + focal * (d @ right) / z, h / 2 - focal * (d @ up) / z, d @ fwd
-
-    horizon = int(np.clip(h / 2 + focal * fwd[2] / max(0.01, math.hypot(fwd[0], fwd[1])), 0, h))
-    bg = np.zeros((h, w, 3))
-    bg[:horizon] = (46, 52, 66)
-    bg[horizon:] = np.array([44, 45, 48]) + np.linspace(0, 16, h - horizon)[:, None, None]
-    bg[horizon:] += np.random.default_rng(2).normal(0, 3, (h - horizon, w, 1))
-    img = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
-
-    # Stand-in car, 4.5 x 1.85 m: body and cabin as projected boxes.
-    car = Image.new("L", (w, h), 0)
-    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw, mask = ImageDraw.Draw(layer), ImageDraw.Draw(car)
-    for (y0, y1, x, z0, z1), color in (((-2.2, 2.3, 0.92, 0.25, 0.85), (58, 70, 150)), ((-1.6, 0.8, 0.72, 0.85, 1.35), (34, 40, 82))):
-        corner = lambda a, b, c: np.array(nose) * a + np.array(side) * b + np.array([0, 0, c])
-        faces = [[(y0, -x, z0), (y0, x, z0), (y0, x, z1), (y0, -x, z1)], [(y1, -x, z0), (y1, x, z0), (y1, x, z1), (y1, -x, z1)],
-                 [(y0, -x, z0), (y1, -x, z0), (y1, -x, z1), (y0, -x, z1)], [(y0, x, z0), (y1, x, z0), (y1, x, z1), (y0, x, z1)],
-                 [(y0, -x, z1), (y0, x, z1), (y1, x, z1), (y1, -x, z1)]]
-        faces.sort(key=lambda q: -np.mean([project(corner(*c))[2] for c in q]))
-        for n, q in enumerate(faces):
-            poly = [project(corner(*c))[:2] for c in q]
-            draw.polygon(poly, fill=tuple(int(v * (0.7 + 0.1 * n)) for v in color) + (255,))
-            mask.polygon(poly, fill=255)
-    for wheel in (-1, 1):
-        x, y, _ = project(np.array(nose) * -2.2 + np.array(side) * 0.7 * wheel + np.array([0, 0, 0.68]))
-        draw.ellipse((x - 9, y - 6, x + 9, y + 6), fill=(230, 40, 40, 255))
-    img.alpha_composite(layer)
-    car_depth = project((0, 0, 0.5))[2]
-    open_ = Image.eval(car, lambda v: 255 - v)
-
-    def paste(s, x, y, depth):
-        full = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        full.paste(s, (int(x - s.width / 2), int(y - s.height / 2)))
-        if depth > car_depth:
-            full.putalpha(Image.composite(full.getchannel("A"), Image.new("L", (w, h), 0), open_))
-        img.alpha_composite(full)
-
-    shown = []
-    for p in puffs:
-        x, y, z = project(p["pos"])
-        near = np.linalg.norm(p["pos"] - eye)
-        scale = min(1.0, max(0.0, (near - CAMERA_NEAR) / (CAMERA_FAR - CAMERA_NEAR)))
-        size = puff_size(p["grown"]) * p["scale"] * p["swell"] * scale / COVER
-        px = int(size * focal / max(z, 0.05))
-        if z > 0.3 and px >= 2 and -px < x < w + px and -px < y < h + px:
-            shown.append((z, x, y, min(px, 1600), p))
-    shown.sort(key=lambda q: -q[0])
-    for z, x, y, px, p in shown:
-        paste(sprite(ink, p, px, INK), x, y, z)
-    for z, x, y, px, p in shown:
-        paste(sprite(fill, p, px, ramp(colors, p["grown"])), x, y, z)
-
-    if wings:
-        atlas, frame = wings
-        cw, ch = WING_CELL
-        cell = atlas[frame // 2 * ch:(frame // 2 + 1) * ch, frame % 2 * cw:(frame % 2 + 1) * cw].astype(float)
-        cell[..., :3] *= np.array(accent_colors[0]) / 255
-        art = Image.fromarray(cell.astype(np.uint8)).convert("RGBa")
-        for wheel in (-1, 1):
-            # Corners in the plane across the car, from the cell's top left, clockwise.
-            root = nose * -0.4 + side * 0.92 * wheel + np.array([0, 0, 1.45])
-            corner = lambda u, v: project(root + side * wheel * u * WING_SIZE + np.array([0, 0, (WING_ROOT - v) * WING_SIZE * ch / cw]))[:2]
-            m, v = [], []
-            for (x, y), (u0, v0) in zip([corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], [(0, 0), (cw, 0), (cw, ch), (0, ch)]):
-                m += [[x, y, 1, 0, 0, 0, -u0 * x, -u0 * y], [0, 0, 0, x, y, 1, -v0 * x, -v0 * y]]
-                v += [u0, v0]
-            layer = art.transform((w, h), Image.PERSPECTIVE, np.linalg.solve(np.array(m), np.array(v)).tolist(), Image.BILINEAR)
-            img.alpha_composite(layer.convert("RGBA"))
-        ImageDraw.Draw(img).text((16, 12), palette, fill=(255, 255, 255, 255), font_size=24)
-        return img.convert("RGB"), 0
-    if event:
-        # As in the first version of the effects, where accents moved with the car; with a car 4.5 x 1.85 x 1.1 m.
-        name, last = event
-        rng = np.random.default_rng(8)
-        shown_accents = []
-        for step in range(last + 1):
-            for a in shown_accents:
-                a["frame"] += 1
-                a["at"] = a["at"] + a["move"]
-                a["size"] *= a["grow"]
-            count = ACCENT_COUNTS[name][step] if step < len(ACCENT_COUNTS[name]) else 0
-            for i in range(count):
-                u, s_ = rng.uniform, float(rng.choice((-1, 1)))
-                a = dict(frame=0, grow=1.0, color=int(rng.integers(2)), angle=u(-40, 40), point=None)
-                if name == "NearMiss":
-                    a.update(kind=0 if rng.random() < 0.75 else 2, size=u(0.5, 0.9), at=np.array([0.92 + u(0.2, 1.8), u(-2.0, 1.8), 0.8 + u(-0.2, 0.9)]),
-                             move=np.array([u(0.1, 0.35), u(-0.2, 0), u(0, 0.12)]))
-                elif name == "Nitro":
-                    t = 2 * math.pi * (i / count + 0.06 * u(-1, 1))
-                    x, z = math.cos(t), math.sin(t)
-                    a.update(kind=3, size=u(0.6, 1.0), grow=1.2, point=(x, z), at=np.array([x * 0.92, -2.35, 0.8 + z * 0.45]), move=np.array([x * 0.22, -u(0.3, 0.6), z * 0.16]))
-                else:
-                    a.update(kind=1, size=u(0.35, 0.65), at=np.array([s_ * (0.92 + u(0.05, 0.5)), -1.35 - u(0, 1), 0.8 + u(-0.3, 0.3)]),
-                             move=np.array([s_ * u(0.05, 0.18), u(-0.12, 0), u(0, 0.08)]))
-                shown_accents.append(a)
-        for a in shown_accents:
-            if a["frame"] > 3:
-                continue
-            x, y, z = project(side * a["at"][0] + nose * a["at"][1] + np.array([0, 0, a["at"][2]]))
-            row, col = a["kind"] * ACCENT_CELL, a["frame"] * ACCENT_CELL
-            cell = accents[row:row + ACCENT_CELL, col:col + ACCENT_CELL].astype(float)
-            cell[..., :3] *= np.array(accent_colors[a["color"]]) / 255
-            px = max(4, int(a["size"] * focal / max(z, 0.3)))
-            angle = a["angle"]
-            if a["point"]:
-                d = side * a["point"][0] + np.array([0, 0, a["point"][1]])
-                angle = math.degrees(math.atan2(d @ up, d @ right))
-            paste(Image.fromarray(cell.astype(np.uint8)).convert("RGBa").resize((px, px), Image.BILINEAR).rotate(angle, Image.BILINEAR).convert("RGBA"), x, y, 0)
-    draw = ImageDraw.Draw(img)
-    draw.text((16, 12), palette if burst is None else f"{palette}, {burst:.2f} s into a burst", fill=(255, 255, 255, 255), font_size=24)
-    return img.convert("RGB"), len(shown)
-
-
-ACCENT_COUNTS = {"DriftStart": (4, 3, 2), "NearMiss": (4, 3, 3), "Nitro": (10, 5)}  # new ones in each drawing, of the first variants in DriftAccents.cs
-
-
-def sheet(fill, ink):
-    """Every frame with its outline, in the Yellow palette, on asphalt grey."""
-    s = 110
-    out = Image.new("RGBA", (s * FRAMES, s * VARIANTS), (58, 60, 64, 255))
-    for v in range(VARIANTS):
-        for k in range(FRAMES):
-            p = dict(variant=v, age=(k + 0.5) / FRAMES, angle=0.0, mirror=False)
-            for atlas, tint in ((ink, INK), (fill, ramp(PALETTES["Yellow"][0], p["age"]))):
-                out.alpha_composite(sprite(atlas, p, s, tint), (k * s, v * s))
-    return out.convert("RGB")
+def on_grey(layers, size):
+    """Atlases, each with its tint, over each other on asphalt grey."""
+    out = Image.new("RGBA", (layers[0][0].shape[1], layers[0][0].shape[0]), (58, 60, 64, 255))
+    for atlas, tint in layers:
+        a = atlas.astype(float)
+        a[..., :3] *= np.array(tint) / 255
+        out.alpha_composite(Image.fromarray(a.astype(np.uint8)))
+    return out.convert("RGB").resize(size, Image.LANCZOS)
 
 
 def main():
@@ -773,53 +874,17 @@ def main():
     cells_dir = os.path.join(out_dir, "cells")
     os.makedirs(cells_dir, exist_ok=True)
     fill, ink, replaced = build_puffs(cells_dir)
-    accents = build_accents()
+    accents, replaced_accents = build_accents(cells_dir)
+    nitro, rings = build_nitro_side(), build_rings()
     wings, replaced_wings = build_wings(cells_dir)
-    for name, a in (("puffs", fill), ("puffs_ink", ink), ("accents", accents), ("wings", wings)):
+    for name, a in (("puffs", fill), ("puffs_ink", ink), ("accents", accents), ("nitro_side", nitro), ("rings", rings), ("wings", wings)):
         write_dds(a, os.path.join(out_dir, name + ".dds"))
-
-    sheet(fill, ink).save(os.path.join(out_dir, "preview_frames.png"))
-    dark = Image.new("RGBA", (accents.shape[1], accents.shape[0]), (58, 60, 64, 255))
-    dark.alpha_composite(Image.fromarray(accents))
-    dark.convert("RGB").save(os.path.join(out_dir, "preview_accents.png"))
-    views = {"chase": ((0.8, -7.0, 2.2), (-0.2, 1.0, 0.6)), "side": ((9.5, -9.0, 2.2), (-0.8, -4.5, 0.6))}
-    for view, (eye, target) in views.items():
-        shots = [scene(fill, ink, accents, name, eye, target) for name in PALETTES]
-        rows = math.ceil(len(shots) / 3)
-        big = Image.new("RGB", (1280 * 3, 720 * rows))
-        for i, (shot, _) in enumerate(shots):
-            big.paste(shot, (i % 3 * 1280, i // 3 * 720))
-        big.resize((2400, 450 * rows), Image.LANCZOS).save(os.path.join(out_dir, f"preview_{view}.png"))
-        shots[0][0].save(os.path.join(out_dir, f"preview_{view}_large.png"))
-        print(view, shots[0][1], "puffs")
-    burst = Image.new("RGB", (1280 * 3, 720 * 2))
-    for row, (eye, target) in enumerate(views.values()):
-        for col, time in enumerate((None, 0.15, 0.5)):
-            burst.paste(scene(fill, ink, accents, "Yellow", eye, target, time)[0], (col * 1280, row * 720))
-    burst.resize((2400, 900), Image.LANCZOS).save(os.path.join(out_dir, "preview_burst.png"))
-    fast = Image.new("RGB", (1280 * 3, 720 * 2))
-    for row, name in enumerate(("Yellow", "CottonCandy")):
-        for col, drift in enumerate(((14.0, 22.0, 35.0), (28.0, 60.0, 30.0), (42.0, 120.0, 25.0))):  # 50, 100, and 150 km/h
-            shot, _ = scene(fill, ink, accents, name, *views["chase"], None, drift)
-            ImageDraw.Draw(shot).text((16, 44), f"{drift[0] * 3.6:.0f} km/h", fill=(255, 255, 255), font_size=24)
-            fast.paste(shot, (col * 1280, row * 720))
-    fast.resize((2400, 900), Image.LANCZOS).save(os.path.join(out_dir, "preview_fast.png"))
-    shots = [scene(fill, ink, accents, "Yellow", *views["chase"], None, (14.0, 60.0, 8.0), (wings, k))[0] for k in range(WING_FRAMES)]
-    shots += [scene(fill, ink, accents, name, *views["chase"], None, (14.0, 60.0, 8.0), (wings, 2))[0] for name in ("CottonCandy", "RedBlue")]
-    sheet_ = Image.new("RGB", (1280 * 3, 720 * 2))
-    for i, shot in enumerate(shots):
-        sheet_.paste(shot, (i % 3 * 1280, i // 3 * 720))
-    sheet_.resize((2400, 900), Image.LANCZOS).save(os.path.join(out_dir, "preview_wings.png"))
-    shots[-1].save(os.path.join(out_dir, "preview_wings_large.png"))
-    events = Image.new("RGB", (1280 * 3, 720 * 3))
-    for row, name in enumerate(ACCENT_COUNTS):
-        for col, step in enumerate((0, 1, 3)):
-            turn = (14.0, 22.0, 30.0) if name == "DriftStart" else (14.0, 60.0, 5.0)
-            shot, _ = scene(fill, ink, accents, "CottonCandy", *views["chase"], None, turn, None, (name, step))
-            ImageDraw.Draw(shot).text((16, 44), f"{name}, drawing {step + 1}", fill=(255, 255, 255), font_size=24)
-            events.paste(shot, (col * 1280, row * 720))
-    events.resize((2400, 1350), Image.LANCZOS).save(os.path.join(out_dir, "preview_events.png"))
-    print("drawn cells used:", ", ".join(replaced + replaced_wings) or "none")
+    on_grey([(ink, INK), (fill, (0x78, 0xC8, 0xF8))], (1280, 2560)).save(os.path.join(out_dir, "preview_frames.png"))
+    on_grey([(accents, (255, 255, 255))], (1024, 1024)).save(os.path.join(out_dir, "preview_accents.png"))
+    on_grey([(nitro, (0xFF, 0x7A, 0xC0))], (1024, 1024)).save(os.path.join(out_dir, "preview_nitro_side.png"))
+    on_grey([(rings, (0xFF, 0x7A, 0xC0))], (1024, 512)).save(os.path.join(out_dir, "preview_rings.png"))
+    on_grey([(wings, (0xA8, 0xE4, 0xFF))], (2048, 2048)).save(os.path.join(out_dir, "preview_wings.png"))
+    print("drawn cells used:", ", ".join(replaced + replaced_accents + replaced_wings) or "none")
 
 
 if __name__ == "__main__":

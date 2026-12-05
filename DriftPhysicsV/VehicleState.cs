@@ -10,6 +10,8 @@ namespace DriftPhysics
     {
         public bool Exists;
         public bool Contact;
+        /// <summary>Where it last touched the ground, in the world.</summary>
+        public Vector3 ContactPosition;
         /// <summary>The game drives this wheel; set when the car spawns, from its handling's drive bias.</summary>
         public bool Driven;
         /// <summary>Angle between the wheel's heading and its hub's direction of travel, degrees; positive when the hub moves to the wheel's right.</summary>
@@ -160,6 +162,7 @@ namespace DriftPhysics
                 }
                 VehicleWheel wheel = vehicle.Wheels[WheelIds[i]];
                 w.Contact = wheel.IsTouchingSurface;
+                w.ContactPosition = wheel.LastContactPosition;
                 w.Driven = wheel.IsDrivingWheel;
                 w.Surface = w.Contact ? GameApi.GetSurfaceName(wheel) : "";
 

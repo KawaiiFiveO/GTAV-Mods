@@ -22,6 +22,10 @@ namespace DriftPhysics
         public Vector3 Turned;
         public int Variant;
         public bool Mirror;
+        /// <summary>Number of the drift it is from, for the outline's color.</summary>
+        public int Drift;
+        /// <summary>Direction a streamer points in.</summary>
+        public Vector3 Heading;
         /// <summary>
         /// The burst's arm it flows through, or null for the trail's; its place along it, 0 at the tire to 1; how far along it
         /// gets; its place from the tire, m, and how far the air has moved that.
@@ -76,7 +80,9 @@ namespace DriftPhysics
     {
         /// <summary>Most puffs, with those behind the camera.</summary>
         public const int MaxPuffs = 220;
-        public const int Variants = 4, Frames = 16;
+        public const int Variants = 8, Frames = 16;
+        /// <summary>Variants, in the atlas's order: billows, then heaps with crests, then streamers, which point along their way.</summary>
+        const int Billows = 4, Crests = 2;
         /// <summary>Wheels that smoke, the RearWheels rear ones first; left wheels have even indexes.</summary>
         public const int Wheels = 4, RearWheels = 2;
 
@@ -137,6 +143,13 @@ namespace DriftPhysics
         const float ClearFrom = 0.2f, ClearOver = 1.6f, ClearSize = 0.12f, ClearAbove = 0f, ClearSide = 0.25f, ClearLeast = 0.35f;
         /// <summary>Most that the air turns a puff on the screen, rad, so its light stays on top.</summary>
         const float MaxTurn = 0.7f;
+        // Chances of puffs with crests, in thin and the thickest smoke and in bursts; and of streamers at StreamerFull m/s or
+        // more, from none at StreamerFrom, and in a full gust.
+        const float CrestThin = 0.08f, CrestThick = 0.5f, CrestBurst = 0.3f, StreamerFast = 0.5f, StreamerGust = 0.6f, StreamerFrom = 18f, StreamerFull = 38f;
+        /// <summary>Streamers are flat, so they are drawn larger; and their largest angle on the screen, rad.</summary>
+        const float StreamerSize = 1.25f, StreamerAngle = 0.8f;
+        /// <summary>How far an outline in the accent color is moved up, m, and at most, as a part of the puff's width.</summary>
+        const float RimUp = 0.06f, RimPart = 0.09f;
         /// <summary>How fast the car pushes smoke out of itself, m/s; from this height above its floor, m.</summary>
         const float PushSpeed = 6f, PushFloor = 0.2f;
 
@@ -159,6 +172,8 @@ namespace DriftPhysics
         /// <summary>The car's direction of travel, level with it.</summary>
         Vector3 travel;
 
+        /// <summary>Drifts so far.</summary>
+        public int Drifts;
         public float Size = 1f, Density = 1f, BurstSize = 1.4f, BurstSpread = 1f;
         public bool FrontTires = true, Stretch = true, KeepClear = true;
         public bool IsBursting => arms.Count > 0;
@@ -181,9 +196,26 @@ namespace DriftPhysics
             Flow = velocity,
             Scale = scale * (1f + SizeVariety * Signed()),
             Angle = MaxAngle * Signed(),
-            Variant = random.Next(Variants),
+            Drift = Drifts,
+            Variant = random.Next(Billows),
             Mirror = random.Next(2) == 0,
         };
+
+        /// <summary>Makes it one with crests, or a streamer along heading, by chance; else it stays a billow.</summary>
+        void PickVariant(Puff p, float crest, float streamer, Vector3 heading)
+        {
+            float x = (float)random.NextDouble();
+            if (x < streamer)
+            {
+                p.Variant = Billows + Crests + random.Next(Variants - Billows - Crests);
+                p.Heading = heading;
+                p.Scale *= StreamerSize;
+            }
+            else if (x < streamer + crest)
+            {
+                p.Variant = Billows + random.Next(Crests);
+            }
+        }
 
         /// <summary>Moves every puff with the air; car pushes them out when hasCar.</summary>
         public void Move(bool hasCar, FxCar car, float dt)
@@ -296,6 +328,7 @@ namespace DriftPhysics
                     p.Reach = (1f - ArmShorter * late) * (1f + 0.08f * pulse) * Between(0.92f, 1.08f);
                     p.Life = ArmLife * Between(0.65f, 1.2f);
                     p.GroundUp = car.GroundUp;
+                    PickVariant(p, CrestBurst, 0f, Vector3.Zero);
                     p.Flow = Vector3.Zero;
                     // Move adds dt to it.
                     p.Time = arm.Carried - ArmSpacing - dt;
@@ -406,6 +439,11 @@ namespace DriftPhysics
                     p.Pace = Math.Max(1f, car.Speed / PaceSpeed);
                     p.Ground = hubs[i] - car.Up * WheelRadius;
                     p.GroundUp = car.Up;
+                    if (!front && wind.Scale > 0f)
+                    {
+                        float streamer = Math.Max(StreamerFast * Smooth((car.Speed - StreamerFrom) / (StreamerFull - StreamerFrom)), StreamerGust * wind.Gust);
+                        PickVariant(p, CrestThin + (CrestThick - CrestThin) * thick, streamer, car.Velocity * (1f / Math.Max(1f, car.Speed)));
+                    }
                     Puffs.Add(p);
                 }
                 trail.Carried = length - (next - spacing);
@@ -449,6 +487,9 @@ namespace DriftPhysics
             return half * Math.Max(0f, Math.Min(1f, (distance - CameraNear) / (CameraFar - CameraNear)));
         }
 
+        /// <summary>How far up the puff's outline is drawn in the accent color, m, so it shows along the upper edges; half as from HalfWidth.</summary>
+        public static float RimShift(float half) => Math.Min(RimUp, RimPart * 2f * half);
+
         public static int Frame(Puff p) => Math.Min(Frames - 1, (int)(p.Time / p.Life * Frames));
 
         /// <summary>
@@ -459,6 +500,17 @@ namespace DriftPhysics
         {
             Vector3 right = view.Right, up = view.Up;
             double angle = p.Angle * Math.PI / 180.0 - MaxTurn * Math.Tanh(Vector3.Dot(p.Turned, view.Forward) / MaxTurn);
+            if (p.Heading != Vector3.Zero)
+            {
+                // A streamer's front is at its right; mirrored when it goes left, so its light stays on top.
+                float ahead = Vector3.Dot(p.Heading, right), upward = Vector3.Dot(p.Heading, up);
+                if (Math.Abs(ahead) > 0.15f)
+                {
+                    p.Mirror = ahead < 0f;
+                    double slope = Math.Atan(upward / ahead);
+                    angle = Math.Max(-StreamerAngle, Math.Min(StreamerAngle, slope)) + angle * 0.25;
+                }
+            }
             float sin = (float)Math.Sin(angle), cos = (float)Math.Cos(angle);
             float xr = cos, xu = sin, yr = -sin, yu = cos;
             float flowRight = Vector3.Dot(p.Flow, right), flowUp = Vector3.Dot(p.Flow, up);

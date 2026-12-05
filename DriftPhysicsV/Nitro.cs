@@ -48,7 +48,7 @@ namespace DriftPhysics
         bool wasHeld;
         CarLevel lastCar;
 
-        /// <summary>In-game switch; [Nitro] Enabled at game start.</summary>
+        /// <summary>Switch; [Nitro] Enabled.</summary>
         public bool On;
         /// <summary>Charges in a full tank, 1 to MaxCharges; 0 fires the tank while the key is held.</summary>
         public int Charges;
@@ -86,14 +86,11 @@ namespace DriftPhysics
             public float Burn, RingHold;
         }
 
-        public void Load(IniFile ini, bool atStart)
+        public void Load(IniFile ini)
         {
             settings.Load(ini);
-            if (atStart)
-            {
-                On = ini.GetValue("Nitro", "Enabled", false);
-                Charges = Math.Max(0, Math.Min(MaxCharges, ini.GetValue("Nitro", "Charges", 0)));
-            }
+            On = ini.GetValue("Nitro", "Enabled", false);
+            Charges = Math.Max(0, Math.Min(MaxCharges, ini.GetValue("Nitro", "Charges", 0)));
             EmptyCooldown = Math.Max(0f, ini.GetValue("Nitro", "EmptyCooldown", 2f));
             PassiveFill = Math.Max(0f, ini.GetValue("Nitro", "PassiveFill", 0f));
             PassiveDelay = Math.Max(0f, ini.GetValue("Nitro", "PassiveDelay", 1f));
