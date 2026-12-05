@@ -11,6 +11,7 @@ namespace DriftPhysics
     /// <summary>Settings from DriftPhysicsV.ini.</summary>
     sealed class Config
     {
+        public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey;
         public Keys MenuKey, OverlayKey, LogKey, MarkKey, DumpKey, EditKey, ReloadKey, SlidePowerKey, YawAssistKey, SteeringAssistKey, ModeKey, AirControlKey, NitroToggleKey;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
@@ -62,6 +63,9 @@ namespace DriftPhysics
                 AirControlKey = GetKey(ini, "AirControl", Keys.None),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
+                ReplayInstantKey = GetKey(ini, "ReplayInstant", Keys.F9),
+                ReplayTakeKey = GetKey(ini, "ReplayTake", Keys.Control | Keys.F9),
+                ReplayPlayKey = GetKey(ini, "ReplayPlay", Keys.F11),
                 CameraCloserKey = GetKey(ini, "CameraCloser", Keys.PageUp),
                 CameraFartherKey = GetKey(ini, "CameraFarther", Keys.PageDown),
                 CameraResetKey = GetKey(ini, "CameraReset", Keys.Home),

@@ -469,6 +469,28 @@ namespace DriftPhysics
             }
         }
 
+        bool startedByReplay;
+
+        /// <summary>A replay starting: the camera turns on, with its current shot, while the module is on.</summary>
+        public void StartForReplay(Vehicle car)
+        {
+            if (On && !Active && car != null && car.Exists())
+            {
+                Start(car);
+                startedByReplay = Active;
+            }
+        }
+
+        /// <summary>A replay ending: the camera turns off if the replay turned it on.</summary>
+        public void EndReplay()
+        {
+            if (startedByReplay)
+            {
+                Stop(true);
+            }
+            startedByReplay = false;
+        }
+
         public void Dispose()
         {
             Stop(false);

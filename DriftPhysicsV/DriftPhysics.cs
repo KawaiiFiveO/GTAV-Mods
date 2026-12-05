@@ -46,6 +46,7 @@ namespace DriftPhysics
         readonly NitroFx nitroFx;
         readonly DriftFx driftFx = new DriftFx();
         readonly CarCamera carCamera = new CarCamera();
+        readonly Replay replay = new Replay();
         int audioMessages;
         bool realisticNitroWarned;
         DriftMenu menu;
@@ -65,6 +66,13 @@ namespace DriftPhysics
             nitroFx = new NitroFx(audio);
             telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio) { NearMiss = nearMissDetector };
             carCamera.ShotChanged = shot => Save("CarCamera", "Shot", shot.ToString());
+            replay.Notify = Notify;
+            replay.Started += () =>
+            {
+                nitro.SetLevel(replay.StartNitroLevel);
+                carCamera.StartForReplay(state.Vehicle);
+            };
+            replay.Stopped += carCamera.EndReplay;
             LoadSettings();
             menu = BuildMenu();
             testMenu = driftFx.BuildTestMenu();
@@ -81,6 +89,7 @@ namespace DriftPhysics
             nitroFx.StopFiring(true);
             nitroFx.ClearSpeedo();
             driftFx.Dispose();
+            replay.Dispose();
             carCamera.Dispose();
             audio.Dispose();
             telemetry.Dispose();
@@ -121,6 +130,7 @@ namespace DriftPhysics
             nitroFx.Load(config.Ini);
             driftFx.Load(config.Ini);
             carCamera.Load(config.Ini);
+            replay.Load(config.Ini);
             carCamera.CloserKey = config.CameraCloserKey;
             carCamera.FartherKey = config.CameraFartherKey;
             loaded = true;
@@ -152,6 +162,8 @@ namespace DriftPhysics
             }
             // Vanilla mode: the modules see no car, so they restore the handling and act on nothing; telemetry still
             // measures.
+            // During a replay, the modules drive on the recorded inputs.
+            replay.SetInputs(state, nitro);
             bool vanilla = mode == DriveMode.Vanilla;
             bool physics = hasCar && !vanilla;
             audio.Update();
@@ -185,6 +197,7 @@ namespace DriftPhysics
                 mode == DriveMode.Adaptive && adaptiveMode.Armed);
             driftSet.Update(state, physics, driftBlend);
             state.ApplySpin();
+            replay.Update(state, hasCar, nitro);
             // Before the overlay, which it can hide.
             carCamera.Update(state.Vehicle, MenuOpen);
             telemetry.Hidden = carCamera.HidesOverlay;
@@ -313,6 +326,18 @@ namespace DriftPhysics
             {
                 carCamera.NextShot(-1);
             }
+            else if (key == config.ReplayInstantKey)
+            {
+                replay.Instant(state.Vehicle);
+            }
+            else if (key == config.ReplayTakeKey)
+            {
+                replay.ToggleTake();
+            }
+            else if (key == config.ReplayPlayKey)
+            {
+                replay.TogglePlay(state.Vehicle);
+            }
             else if (key == config.SteeringAssistKey)
             {
                 SetSteeringAssist(!steeringAssist.On);
@@ -358,6 +383,7 @@ namespace DriftPhysics
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, and wings, and their colors.", () => driftFx.On));
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
+            AddReplayItems(m.AddMenu("Replay", "Replays of the player's driving, played back under the game's physics, for Car Camera shots.", () => replay.BufferOn));
             AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint));
             AddPhysicsItems(m.AddMenu("Physics", "Switches for each part of the driving physics. Not saved: all are on when the game starts."));
             if (config.Debug)
@@ -589,6 +615,30 @@ namespace DriftPhysics
             Save("DriftFx", "Enabled", on);
             Notify("drift effects " + OnOff(on));
         }
+
+        void AddReplayItems(DriftMenu m)
+        {
+            m.AddToggle("Buffer", "Keeps the last " + replay.BufferLength.ToString("0") + " s of driving, for an instant replay.", () => replay.BufferOn, on =>
+            {
+                replay.SetBuffer(on);
+                Save("Replay", "Buffer", on);
+            });
+            m.AddAction(() => "Instant replay", "The buffer becomes the take, and plays from " + replay.InstantLength.ToString("0") + " s before its end." + KeyHint(config.ReplayInstantKey),
+                () => replay.Instant(state.Vehicle), true);
+            m.AddAction(() => replay.Recording ? "Stop take" : "Record take", "Records a take until stopped, to play back." + KeyHint(config.ReplayTakeKey),
+                replay.ToggleTake, true);
+            m.AddAction(() => replay.Playing ? "Stop replay" : "Play take", "Plays the take once; again plays it again." + KeyHint(config.ReplayPlayKey),
+                () => replay.TogglePlay(state.Vehicle), true);
+            m.AddChoice("After", "Where the car is when a replay ends. Left: where the replay ended. Back: where it was when the replay started.",
+                Enum.GetNames(typeof(ReplayAfter)), () => (int)replay.After, i => Save("Replay", "After", (replay.After = (ReplayAfter)i).ToString()));
+            m.AddChoice("Traffic", "During a replay. Cleared: no traffic or peds, and those near the take removed at its start. Thinned: fewer. Normal: as usual.",
+                Enum.GetNames(typeof(ReplayTraffic)), () => (int)replay.Traffic, i => Save("Replay", "Traffic", (replay.Traffic = (ReplayTraffic)i).ToString()));
+            var speeds = new[] { 1f, 0.5f, 0.25f };
+            m.AddChoice("Slow motion", "Speed of the replay; the whole game slows with it.", new[] { "1x", "0.5x", "0.25x" },
+                () => Array.IndexOf(speeds, replay.SlowMotion), i => Save("Replay", "SlowMotion", (replay.SlowMotion = speeds[i]).ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        static string KeyHint(Keys key) => key == Keys.None ? "" : " Key: " + Config.KeyName(key) + ".";
 
         void SetCarCamera(bool on)
         {

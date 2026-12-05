@@ -68,6 +68,10 @@ namespace DriftPhysics
         /// <summary>With Charges: what is left of the burning charge, 0 to 1, and the next charge's refill, 0 to 1.</summary>
         public float Burn { get; private set; }
         public float Refill { get; private set; }
+        /// <summary>The nitro input this frame, from the player or HeldOverride.</summary>
+        public bool Held { get; private set; }
+        /// <summary>During a replay, the recorded input in place of the player's; null otherwise.</summary>
+        public bool? HeldOverride;
         /// <summary>
         /// Nitro ring's fill, 0 to 1: the level; with Charges, what is left of the burning charge, full while a charge
         /// is ready, else the next charge's refill.
@@ -121,6 +125,18 @@ namespace DriftPhysics
         }
 
         /// <summary>Fills the player's vehicle's tank.</summary>
+        /// <summary>Sets the current vehicle's tank, 0 to 1, as at a replay's start.</summary>
+        public void SetLevel(float level)
+        {
+            if (Vehicle != null && levels.TryGetValue(Vehicle.Handle, out CarLevel car))
+            {
+                car.Level = Math.Max(0f, Math.Min(1f, level));
+                car.Cooldown = 0f;
+                car.Burn = 0f;
+                Level = car.Level;
+            }
+        }
+
         public void Fill()
         {
             if (Vehicle != null && levels.TryGetValue(Vehicle.Handle, out CarLevel car))
@@ -144,7 +160,8 @@ namespace DriftPhysics
             Level = Ring = Burn = Refill = 0f;
             Ready = 0;
             Prune();
-            bool held = IsInputHeld(config);
+            bool held = HeldOverride ?? IsInputHeld(config);
+            Held = held;
             bool pressed = held && !wasHeld;
             wasHeld = held;
             Ped player = Game.Player.Character;
