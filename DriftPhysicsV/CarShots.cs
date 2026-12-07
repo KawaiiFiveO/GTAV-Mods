@@ -5,7 +5,7 @@ using GTA.Math;
 
 namespace DriftPhysics
 {
-    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, Drone, FrontDrone, ManualDrone, Automatic }
+    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, DashCam, RearCam, Drone, FrontDrone, ManualDrone, Automatic }
 
     /// <summary>Locked shot: Level keeps the horizon level; Fixed tilts with the car; Damped tilts through a spring.</summary>
     enum LockedTilt { Level, Fixed, Damped }
@@ -29,6 +29,8 @@ namespace DriftPhysics
         public float Heading, Pitch, Roll;
         /// <summary>Model's bounding box, from its origin.</summary>
         public Vector3 Min, Max;
+        /// <summary>Dash cam's place on the car, near the top of the windscreen, and the rear bumper cam's, in the world.</summary>
+        public Vector3 Mount, RearMount;
     }
 
     /// <summary>
@@ -44,6 +46,8 @@ namespace DriftPhysics
         /// <summary>Camera at Position, toward which collision pulls it to Pivot, instead of Distance back along the view.</summary>
         public bool Placed;
         public Vector3 Position;
+        /// <summary>On the car itself, as the dash cam: at Position, with no collision.</summary>
+        public bool Inside;
     }
 
     /// <summary>The player's moves and zoom on a shot.</summary>
@@ -87,6 +91,12 @@ namespace DriftPhysics
         public DroneStyle Style = DroneStyle.Locked;
         /// <summary>Partial: share of the drone's move up or down that the view tilts with, 0 to 1.</summary>
         public float DroneAimLock = 0.5f;
+        /// <summary>
+        /// Dash cam and rear bumper cam: rates their view follows the car's pitch and roll, and its heading, 1/s; slow enough
+        /// that the car's body moves in frame as it squats, dives, and rolls. Their field of view and tilt down, deg.
+        /// </summary>
+        public float DashRate = 8f, DashTurnRate = 14f;
+        const float DashFov = 62f, DashPitch = -4f;
         /// <summary>Gimbal: tilt for each degree the player moves, and the rate the view follows, 1/s.</summary>
         const float GimbalScale = 0.5f, GimbalRate = 3f;
         /// <summary>Drone's angle above the car with no moves, deg; negative looks down.</summary>
@@ -95,7 +105,7 @@ namespace DriftPhysics
         bool fresh = true;
         ShotSide side;
         float chaseHeading, lowHeading, frontHeading, sideHeading, highHeading, droneHeading, speedPull, orbitAngle,
-            dampPitch, dampRoll, droneRoll, droneTilt, gimbalPitch;
+            dampPitch, dampRoll, droneRoll, droneTilt, gimbalPitch, dashHeading, dashPitch, dashRoll;
         Vector3 dronePosition, droneVelocity;
 
         /// <summary>Next frame starts the shot over, at its own place. Varied: a random side and orbit angle, for cuts.</summary>
@@ -199,13 +209,30 @@ namespace DriftPhysics
                     pose.Distance = length * 2f + 16f;
                     pose.Fov = 32f * o.Zoom;
                     break;
+                case CarShot.DashCam:
+                case CarShot.RearCam:
+                    // Fixed to the car, with its view following the car's turn and tilt through springs. Looking back, the
+                    // car's pitch and roll show reversed.
+                    bool rear = shot == CarShot.RearCam;
+                    float facing = rear ? car.Heading + 180f : car.Heading, sign = rear ? -1f : 1f;
+                    dashHeading = fresh ? facing : ApproachAngle(dashHeading, facing, DashTurnRate, dt);
+                    dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
+                    dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
+                    pose.Inside = true;
+                    pose.Position = rear ? car.RearMount : car.Mount;
+                    pose.Heading = dashHeading + o.Yaw;
+                    pose.Pitch = dashPitch + DashPitch + o.Pitch;
+                    pose.Roll = dashRoll;
+                    pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
+                    pose.Fov = DashFov * o.Zoom;
+                    break;
                 case CarShot.Drone:
                 case CarShot.FrontDrone:
                     pose = Drone(car, roof, pathHeading, baseDistance, o, dt, shot == CarShot.FrontDrone);
                     break;
             }
             fresh = false;
-            if (!pose.Placed)
+            if (!pose.Placed && !pose.Inside)
             {
                 pose.Distance *= Framing(pose.Fov);
             }

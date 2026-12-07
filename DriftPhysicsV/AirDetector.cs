@@ -17,6 +17,8 @@ namespace DriftPhysics
 
         /// <summary>The player's vehicle is in a jump this frame.</summary>
         public bool Active { get; private set; }
+        /// <summary>A replay car the detector watches in place of the player's vehicle; null for the player's.</summary>
+        public Vehicle For;
 
         public void Load(IniFile ini)
         {
@@ -32,8 +34,8 @@ namespace DriftPhysics
         {
             Active = false;
             Ped player = Game.Player.Character;
-            Vehicle v = player.CurrentVehicle;
-            if (!needed || v == null || !v.Exists() || v.Driver != player || !Nitro.IsLand(v))
+            Vehicle v = For ?? player.CurrentVehicle;
+            if (!needed || v == null || !v.Exists() || (For == null && v.Driver != player) || !Nitro.IsLand(v))
             {
                 time = 0f;
                 return;

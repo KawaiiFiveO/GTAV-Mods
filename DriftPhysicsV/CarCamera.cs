@@ -75,9 +75,9 @@ namespace DriftPhysics
         /// <summary>Rate a reset eases the moves and zoom back, 1/s.</summary>
         const float ResetRate = 5f;
 
-        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Drone", "Front drone", "Manual drone", "Automatic" };
+        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Drone", "Front drone", "Manual drone", "Automatic" };
         /// <summary>Shots that Automatic cuts between.</summary>
-        static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.Drone, CarShot.FrontDrone };
+        static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone };
 
         static readonly Control[] Disabled =
         {
@@ -124,6 +124,19 @@ namespace DriftPhysics
         bool buttonTaken;
         int dimsHandle;
         Vector3 carMin, carMax;
+        /// <summary>
+        /// Dash cam's place in the car's frame: up the windscreen from its middle, and back along its slope, or near the top of
+        /// the box ahead of its middle.
+        /// </summary>
+        Vector3 dashMount;
+        /// <summary>How far above the windscreen's middle the dash cam is, and behind it, m; DashUp and DashBack.</summary>
+        float dashUp = 0.15f, dashBack = 0.08f;
+        /// <summary>
+        /// Rear bumper cam's place in the car's frame: above the rear bumper, and ahead of its back, so the bumper shows at
+        /// the bottom of the view; RearUp and RearForward, m.
+        /// </summary>
+        Vector3 rearMount;
+        float rearUp = 0.25f, rearForward = 0.1f;
         readonly TextElement label = new TextElement("", new PointF(640f, 640f), 0.5f, Color.White, GTA.UI.Font.ChaletLondon, Alignment.Center) { Shadow = true, Outline = true };
 
         /// <summary>Distance the collision rays allow, eased back out; negative to take it at once.</summary>
@@ -235,6 +248,12 @@ namespace DriftPhysics
             motion.DroneAimLock = Clamp(ini.GetValue("CarCamera", "DroneAimLock", 0.5f), 0f, 1f);
             manualTop = Clamp(ini.GetValue("CarCamera", "ManualDroneSpeed", 45f), 5f, 100f);
             manualInvert = ini.GetValue("CarCamera", "ManualDroneInvert", false);
+            dashUp = Clamp(ini.GetValue("CarCamera", "DashUp", 0.15f), -1f, 1f);
+            dashBack = Clamp(ini.GetValue("CarCamera", "DashBack", 0.08f), -1f, 1.5f);
+            rearUp = Clamp(ini.GetValue("CarCamera", "RearUp", 0.25f), -1f, 1.5f);
+            rearForward = Clamp(ini.GetValue("CarCamera", "RearForward", 0.1f), -1f, 1.5f);
+            // The mount is found again for the new numbers.
+            dimsHandle = 0;
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
@@ -757,6 +776,17 @@ namespace DriftPhysics
             {
                 car.Model.GetDimensions(out carMin, out carMax);
                 dimsHandle = car.Handle;
+                EntityBone screen = car.Bones["windscreen"];
+                dashMount = screen.IsValid
+                    ? car.GetPositionOffset(screen.Position) + new Vector3(0f, -dashBack, dashUp)
+                    : new Vector3(0f, carMax.Y * 0.2f - dashBack, carMax.Z - 0.35f + dashUp);
+                dashMount.X = 0f;
+                // Below the roof.
+                dashMount.Z = Math.Min(dashMount.Z, carMax.Z - 0.12f);
+                EntityBone bumper = car.Bones["bumper_r"];
+                rearMount = bumper.IsValid
+                    ? new Vector3(0f, carMin.Y, car.GetPositionOffset(bumper.Position).Z) + new Vector3(0f, rearForward, rearUp)
+                    : new Vector3(0f, carMin.Y + rearForward, carMin.Z + 0.5f + rearUp);
             }
             Vector3 rotation = Function.Call<Vector3>(Hash.GET_ENTITY_ROTATION, car, 2);
             var pose = new CarPose
@@ -769,6 +799,8 @@ namespace DriftPhysics
                 Roll = rotation.Y,
                 Min = carMin,
                 Max = carMax,
+                Mount = car.GetOffsetPosition(dashMount),
+                RearMount = car.GetOffsetPosition(rearMount),
             };
             if (Shot == CarShot.Free && !offsets.ContainsKey(CarShot.Free))
             {
@@ -784,6 +816,12 @@ namespace DriftPhysics
                 Vector3 slide = Vector3.Cross(CarShots.Forward(shot.Heading, 0f), Vector3.WorldUp) * offset.Side + Vector3.WorldUp * offset.Up;
                 shot.Pivot += slide;
                 shot.Position += slide;
+            }
+            if (shot.Inside)
+            {
+                distance = -1f;
+                Set(shot.Position, shot.Heading, shot.Pitch, shot.Roll, shot.Fov);
+                return;
             }
             // Collision pulls the camera in toward the pivot, along the view or from where the shot placed it.
             Vector3 back = shot.Placed ? shot.Position - shot.Pivot : -CarShots.Forward(shot.Heading, shot.Pitch);

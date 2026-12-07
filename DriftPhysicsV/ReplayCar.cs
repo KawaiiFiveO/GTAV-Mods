@@ -1,5 +1,5 @@
-// Replay cars: spawned cars that play a take, with a clone of the player driving. Milestone 5 of
-// references/car-camera-plan.md tests whether they can follow one.
+// Replay cars: spawned cars that play a take, with a clone of the player driving. Plan:
+// references/car-camera-plan.md.
 
 using System;
 using System.Collections.Generic;
@@ -237,6 +237,7 @@ namespace DriftPhysics
             Function.Call(Hash.SET_VEHICLE_WHEELS_CAN_BREAK, car, false);
             Function.Call(Hash.SET_VEHICLE_CAN_BREAK, car, false);
             Function.Call(Hash.SET_VEHICLE_STRONG, car, true);
+            Function.Call(Hash.SET_VEHICLE_DIRT_LEVEL, car, 0f);
             var replayCar = new ReplayCar { Car = car };
             if (clone)
             {
@@ -258,9 +259,6 @@ namespace DriftPhysics
             return replayCar;
         }
 
-        /// <summary>The game runs the car with simplified physics.</summary>
-        public bool IsDummy => Function.Call<bool>((Hash)0x8533CAFDE1F0F336, Car); // GET_VEHICLE_IS_DUMMY
-
         /// <summary>The car is touching another vehicle: the player's car or traffic.</summary>
         bool Touching()
         {
@@ -276,6 +274,27 @@ namespace DriftPhysics
 
         public bool Usable => Car != null && Car.Exists() && !Car.IsDead;
 
+        /// <summary>Time between repairs of what invincibility leaves: scratches, dents, and dirt; ms.</summary>
+        const int CleanMs = 1000;
+        int nextClean;
+
+        /// <summary>Takes off scratches, dents, and dirt, which an invincible car still gets, once a second.</summary>
+        public void KeepClean()
+        {
+            if (Game.GameTime < nextClean)
+            {
+                return;
+            }
+            nextClean = Game.GameTime + CleanMs;
+            if (Car.BodyHealth < 1000f || Car.EngineHealth < 1000f)
+            {
+                Function.Call(Hash.SET_VEHICLE_FIXED, Car);
+            }
+            Function.Call(Hash.SET_VEHICLE_DEFORMATION_FIXED, Car);
+            Function.Call(Hash.REMOVE_DECALS_FROM_VEHICLE, Car);
+            Function.Call(Hash.SET_VEHICLE_DIRT_LEVEL, Car, 0f);
+        }
+
         /// <summary>
         /// Drives the car toward the take at time t, for this frame: inputs written, then velocity and spin corrected. Gives
         /// the gap to the recording before the correction, m, and whether the car was moved onto it.
@@ -283,6 +302,7 @@ namespace DriftPhysics
         public void Drive(List<ReplayFrame> take, float t, out float gap, out bool snapped)
         {
             ReplayFrame f = Replay.Sample(take, t, ref index);
+            KeepClean();
             Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Car, true, true, false);
             // Brake while rolling backward was the reverse pedal.
             bool reversing = Vector3.Dot(Car.Velocity, Car.ForwardVector) < -0.5f;
@@ -299,6 +319,13 @@ namespace DriftPhysics
                 Car.LocalRotationVelocity = Replay.ToLocal(Car, f.Spin);
             }
             snapped = Replay.Correct(Car, f, WorldSpin(Car));
+        }
+
+        /// <summary>Puts the car at the take's time t at once.</summary>
+        public void MoveTo(List<ReplayFrame> take, float t)
+        {
+            index = 0;
+            Replay.MoveTo(Car, Replay.Sample(take, t, ref index));
         }
 
         public void Delete()

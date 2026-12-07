@@ -54,13 +54,13 @@ namespace DriftPhysics
         /// <summary>Skip length, s; scrub speed, as a multiple of playback; and the dead zone of the controls.</summary>
         const float SkipLength = 5f, ScrubSpeed = 3f, DeadZone = 0.15f;
         /// <summary>
-        /// Taken from the game during a replay: getting out, the radio and headlights on the skip buttons, and the horn the
-        /// manual drone uses.
+        /// Taken from the game during a replay: getting out, the radio and headlights on the skip buttons, the horn the
+        /// manual drone uses, and the radio wheel on LB, the next car.
         /// </summary>
         static readonly Control[] Blocked =
         {
             Control.VehicleExit, Control.VehicleHeadlight, Control.VehicleNextRadio, Control.VehiclePrevRadio,
-            Control.VehicleNextRadioTrack, Control.VehiclePrevRadioTrack, Control.VehicleHorn,
+            Control.VehicleNextRadioTrack, Control.VehiclePrevRadioTrack, Control.VehicleHorn, Control.VehicleRadioWheel,
         };
         /// <summary>Distance from the car, m, within which other vehicles are checked for contact.</summary>
         const float ContactReach = 8f;
@@ -118,25 +118,67 @@ namespace DriftPhysics
         bool driverCouldFly;
         int clockMinute = -1, clockChanged;
 
-        // Replay car test: a copy of the player's car plays the take, while the player drives.
-        /// <summary>The copy has a clone of the player driving; or no one.</summary>
-        public bool TestClone = true;
-        /// <summary>Car Camera shows the replay car, set by the script each frame; the world loads around it.</summary>
-        public bool TestFocus;
+        // Replay cars: layers of takes, each played by a replay car beside the player's car.
+        public readonly List<ReplayLayer> Layers = new List<ReplayLayer>();
+        /// <summary>Most layers, MaxReplayCars.</summary>
+        public int MaxLayers = 3;
+        /// <summary>Recording against the layers: the player's car behind the first one's start, or where it is.</summary>
+        public bool StartBehind = true;
+        /// <summary>Catch-up assist, and the sync overlay, while recording against the layers.</summary>
+        public bool CatchUp, SyncOverlayOn = true;
+        public float CatchUpAccel = 20f, CatchUpFar = 100f, CatchUpNear = 10f;
+        /// <summary>Speed the catch-up assist can add over the target car's, m/s, at full push.</summary>
+        const float CatchUpOverSpeed = 30f;
+        /// <summary>Countdown before recording against the layers, s; and the gap between the first one's rear and the player's front, m.</summary>
+        const float Countdown = 3f, BehindGap = 3f;
+        /// <summary>DriftFX for a layer's car during playback, with its palette, from the script; and a palette's overlay color.</summary>
+        public Func<int, bool, LayerFx> NewLayerFx;
+        /// <summary>
+        /// The layer whose car has full DriftFX in playback, as the player's: MainNone for none, all of them lighter; or
+        /// MainFollowed for the one Car Camera follows at the moment.
+        /// </summary>
+        public int MainLayer { get; private set; } = MainNone;
+        public const int MainNone = -1, MainFollowed = -2;
+        /// <summary>Replay cars other than the main car have the lighter DriftFX; or none.</summary>
+        public bool OthersFx = true;
+        /// <summary>The layer with full DriftFX now; -1 for none.</summary>
+        int FullLayer => MainLayer == MainFollowed ? CameraCar - 1 : MainLayer;
+        public Func<int, Color> LayerColor = i => Color.White;
+        /// <summary>DriftFX's palettes, and the player's, which new layers' colors follow.</summary>
+        public int PaletteCount = 1, BasePalette;
+        public readonly SyncOverlay Overlay = new SyncOverlay();
+        /// <summary>Recording against the layers, from the countdown on.</summary>
+        bool layered;
+        float layerWait;
+        Vehicle layerOwn;
+        /// <summary>Catch-up assist's push this frame, 0 to 1.</summary>
+        public float CatchUpPush { get; private set; }
+
+        /// <summary>Car Camera's car during a replay or while recording against the layers: 0 the player's, else layer CameraCar - 1.</summary>
+        public int CameraCar { get; private set; }
+        /// <summary>Car Camera shows, set by the script each frame; the world loads around a replay car it follows.</summary>
+        public bool CameraShows;
         bool focused;
-        /// <summary>The player's car starts behind the copy, both held through a countdown, for a chase; or where it is.</summary>
-        public bool TestBehind = true;
-        /// <summary>Countdown before a chase start, s; and the gap between the copy's rear and the player's front, m.</summary>
-        const float TestCountdown = 3f, BehindGap = 3f;
-        float testWait;
-        /// <summary>Car Camera's car in the test: the copy, watched from where the player is; none for a chase start.</summary>
-        public Vehicle TestSubject => Testing && !TestBehind ? testCar.Car : null;
-        ReplayCar testCar;
-        Vehicle testOwn;
-        float testGapSum, testGapMax;
-        int testFrames, testSnaps;
-        public bool Testing => testCar != null;
-        public event Action TestStarted;
+        /// <summary>Car Camera's car changed; it cuts to it.</summary>
+        public event Action CameraCarChanged;
+        public bool Layered => layered;
+        /// <summary>Playing the replay cars alone: the player's car waits, frozen, where it is.</summary>
+        bool layersOnly;
+        public bool LayersOnly => Playing && layersOnly;
+        /// <summary>Length of what plays: the take, or the longest replay car's take.</summary>
+        float PlayLength => layersOnly ? LayersLength : TakeLength;
+        float LayersLength
+        {
+            get
+            {
+                float length = 0f;
+                foreach (ReplayLayer layer in Layers)
+                {
+                    length = Math.Max(length, layer.Length);
+                }
+                return length;
+            }
+        }
 
         public bool Recording => recording != null;
         public bool Playing => car != null;
@@ -145,7 +187,7 @@ namespace DriftPhysics
         public string TakeName { get; private set; } = "";
         public float TakeLength => HasTake ? take[take.Count - 1].Time : 0f;
         /// <summary>Nitro tank where the replay starts.</summary>
-        public float StartNitroLevel => Playing ? Sample(time).NitroLevel : 0f;
+        public float StartNitroLevel => Playing && !layersOnly ? Sample(time).NitroLevel : 0f;
         /// <summary>Started this frame; Car Camera turns on with it.</summary>
         public event Action Started, Stopped;
         /// <summary>A skip moved the car this frame; Car Camera cuts to it.</summary>
@@ -161,6 +203,17 @@ namespace DriftPhysics
             SlowMotion = Clamp(ini.GetValue("Replay", "SlowMotion", 1f), 0.1f, 1f);
             KeepDriver = ini.GetValue("Replay", "KeepDriver", true);
             AutoSave = ini.GetValue("Replay", "AutoSave", false);
+            OthersFx = !ini.GetValue("Replay", "OtherCarEffects", "Light").Trim().Equals("None", StringComparison.OrdinalIgnoreCase);
+            MaxLayers = Math.Max(1, Math.Min(5, ini.GetValue("Replay", "MaxReplayCars", 3)));
+            StartBehind = !ini.GetValue("Replay", "Start", "Behind").Trim().Equals("Here", StringComparison.OrdinalIgnoreCase);
+            CatchUp = ini.GetValue("Replay", "CatchUp", false);
+            CatchUpAccel = Clamp(ini.GetValue("Replay", "CatchUpAccel", 20f), 1f, 50f);
+            CatchUpFar = Clamp(ini.GetValue("Replay", "CatchUpFar", 100f), 10f, 1000f);
+            CatchUpNear = Clamp(ini.GetValue("Replay", "CatchUpNear", 10f), 0f, CatchUpFar - 1f);
+            SyncOverlayOn = ini.GetValue("Replay", "SyncOverlay", true);
+            Overlay.PathAhead = Clamp(ini.GetValue("Replay", "PathAhead", 5f), 1f, 30f);
+            Overlay.DriftAngle = ini.GetValue("Nitro", "DriftAngle", 15f);
+            Overlay.DriftSpeed = ini.GetValue("Nitro", "DriftSpeed", 8f);
             if (!BufferOn)
             {
                 buffer.Clear();
@@ -179,8 +232,20 @@ namespace DriftPhysics
         /// <summary>Starts recording a take, or stops it and keeps it.</summary>
         public void ToggleTake()
         {
-            if (Playing || Testing)
+            if (Playing)
             {
+                return;
+            }
+            if (layered && recording == null)
+            {
+                // During the countdown.
+                EndLayered();
+                Notify?.Invoke("recording against the replay cars cancelled.");
+                return;
+            }
+            if (recording == null && Layers.Count > 0)
+            {
+                StartLayered();
                 return;
             }
             if (recording == null)
@@ -193,12 +258,13 @@ namespace DriftPhysics
             }
             KeepTake(recording);
             recording = null;
+            EndLayered();
         }
 
         /// <summary>The whole buffer becomes the take, and plays from InstantLength s before its end.</summary>
         public void Instant(Vehicle current)
         {
-            if (Playing || Testing)
+            if (Playing || layered)
             {
                 return;
             }
@@ -220,17 +286,12 @@ namespace DriftPhysics
             take = Rebase(buffer);
             takeLook = bufferLook;
             TakeName = "Instant replay";
-            Play(current, Math.Max(0f, TakeLength - InstantLength));
+            Play(current, Math.Max(0f, TakeLength - InstantLength), false);
         }
 
         /// <summary>Plays the take, or stops it while it plays.</summary>
         public void TogglePlay(Vehicle current)
         {
-            if (Testing)
-            {
-                StopTest();
-                return;
-            }
             if (Playing)
             {
                 Stop();
@@ -242,7 +303,8 @@ namespace DriftPhysics
                 KeepTake(recording);
                 recording = null;
             }
-            Play(current);
+            EndLayered();
+            Play(current, 0f, true);
         }
 
         void KeepTake(List<ReplayFrame> frames)
@@ -269,7 +331,7 @@ namespace DriftPhysics
             {
                 return;
             }
-            if (Playing || Testing)
+            if (Playing || layered)
             {
                 // Its controls read the keys typed.
                 Notify?.Invoke("stop the replay to save the take.");
@@ -352,7 +414,7 @@ namespace DriftPhysics
         /// <summary>Makes a file the take; notes when its car differs from the player's.</summary>
         public void LoadTake(ReplayFileInfo file, Vehicle current)
         {
-            if (Playing || Testing)
+            if (Playing || layered)
             {
                 return;
             }
@@ -377,7 +439,8 @@ namespace DriftPhysics
             Notify?.Invoke($"take loaded: {file.Name}.{note}");
         }
 
-        void Play(Vehicle current, float startAt = 0f)
+        /// <summary>Plays the take from startAt, with every layer on the same clock when withLayers.</summary>
+        void Play(Vehicle current, float startAt, bool withLayers)
         {
             if (!HasTake)
             {
@@ -391,6 +454,7 @@ namespace DriftPhysics
                 return;
             }
             car = current;
+            layersOnly = false;
             backPosition = car.Position;
             backRotation = car.Quaternion;
             backVelocity = car.Velocity;
@@ -398,6 +462,19 @@ namespace DriftPhysics
             index = 0;
             Function.Call(Hash.SET_VEHICLE_FIXED, car);
             MoveTo(Sample(time));
+            if (withLayers && !SpawnLayers(startAt, current))
+            {
+                car = null;
+                return;
+            }
+            foreach (ReplayLayer layer in Layers)
+            {
+                if (layer.Vehicle != null)
+                {
+                    StartFx(layer);
+                }
+            }
+            CameraCar = 0;
             StartWorld(car);
             driver = player;
             driverCouldFly = Function.Call<bool>(Hash.GET_PED_CONFIG_FLAG, player, 32, true);
@@ -410,7 +487,14 @@ namespace DriftPhysics
         {
             if (Traffic == ReplayTraffic.Cleared)
             {
-                ClearAlongTake(own);
+                if (!layered && !layersOnly)
+                {
+                    ClearAlong(take, own);
+                }
+                foreach (ReplayLayer layer in Layers)
+                {
+                    ClearAlong(layer.Take, own);
+                }
             }
             pausedClock = !ClockPaused();
             if (pausedClock)
@@ -441,22 +525,14 @@ namespace DriftPhysics
             Function.Call(Hash.SET_TIME_SCALE, 1f);
         }
 
-        /// <summary>
-        /// Replay car test: a copy of the player's car, spawned at the take's first frame, plays the take, while the player
-        /// drives on. Again stops it.
-        /// </summary>
-        public void ToggleTest(Vehicle current)
+        /// <summary>Adds the take as a layer, played by a replay car.</summary>
+        public void AddLayer()
         {
-            if (Testing)
-            {
-                StopTest();
-                return;
-            }
-            if (Playing)
+            if (Playing || layered)
             {
                 return;
             }
-            if (recording != null)
+            if (Recording)
             {
                 KeepTake(recording);
                 recording = null;
@@ -466,34 +542,415 @@ namespace DriftPhysics
                 Notify?.Invoke("no take yet.");
                 return;
             }
+            if (Layers.Exists(l => l.Take == take))
+            {
+                Notify?.Invoke("the take is a replay car already.");
+                return;
+            }
+            if (Layers.Count >= MaxLayers)
+            {
+                Notify?.Invoke($"up to {MaxLayers} replay cars.");
+                return;
+            }
+            Layers.Add(new ReplayLayer
+            {
+                Take = take,
+                Look = takeLook,
+                Name = TakeName,
+                Palette = (BasePalette + Layers.Count + 1) % Math.Max(1, PaletteCount),
+            });
+            Notify?.Invoke($"replay car {Layers.Count}: {TakeName}.");
+        }
+
+        /// <summary>Plays the replay cars alone, each as recorded, with the player's car frozen where it is; or stops it.</summary>
+        public void TogglePlayLayers(Vehicle current)
+        {
+            if (Playing)
+            {
+                Stop();
+                return;
+            }
+            if (layered)
+            {
+                return;
+            }
+            if (Layers.Count == 0)
+            {
+                Notify?.Invoke("no replay cars yet.");
+                return;
+            }
             Ped player = Game.Player.Character;
             if (current == null || !current.Exists() || current.IsDead || current.Driver != player)
             {
                 Notify?.Invoke("get in a car first.");
                 return;
             }
-            index = 0;
-            // The car the take was recorded in, which can differ from the player's.
-            testCar = ReplayCar.Spawn(takeLook ?? VehicleLook.Of(current), take[0], TestClone);
-            if (testCar == null)
+            if (Recording)
             {
-                Notify?.Invoke("~r~replay car not created.");
+                KeepTake(recording);
+                recording = null;
+            }
+            if (!SpawnLayers(0f, current))
+            {
                 return;
             }
-            testOwn = current;
+            car = current;
+            layersOnly = true;
+            backPosition = car.Position;
+            backRotation = car.Quaternion;
+            backVelocity = Vector3.Zero;
+            car.Velocity = Vector3.Zero;
+            Function.Call(Hash.FREEZE_ENTITY_POSITION, car, true);
             time = 0f;
-            testGapSum = testGapMax = 0f;
-            testFrames = testSnaps = 0;
-            testWait = 0f;
-            if (TestBehind)
+            foreach (ReplayLayer layer in Layers)
             {
-                PutBehind(testOwn, testCar.Car, take[0]);
-                Function.Call(Hash.FREEZE_ENTITY_POSITION, testCar.Car, true);
-                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, true);
-                testWait = TestCountdown;
+                StartFx(layer);
             }
-            StartWorld(testOwn);
-            TestStarted?.Invoke();
+            CameraCar = 1;
+            StartWorld(car);
+            driver = player;
+            driverCouldFly = Function.Call<bool>(Hash.GET_PED_CONFIG_FLAG, player, 32, true);
+            HoldDriver();
+            Started?.Invoke();
+        }
+
+        public void RemoveLayer(int i)
+        {
+            if (!Playing && !layered && i >= 0 && i < Layers.Count)
+            {
+                Layers.RemoveAt(i);
+                if (MainLayer >= 0)
+                {
+                    MainLayer = MainLayer == i ? MainNone : MainLayer > i ? MainLayer - 1 : MainLayer;
+                }
+            }
+        }
+
+        void StartFx(ReplayLayer layer)
+        {
+            if (NewLayerFx != null)
+            {
+                layer.StartFx(NewLayerFx(layer.Palette, Layers.IndexOf(layer) == FullLayer));
+            }
+        }
+
+        /// <summary>Gives a layer's car full DriftFX, or the followed one's, and the others lighter; at once during playback.</summary>
+        public void SetMainLayer(int i) => MainLayer = i == MainFollowed || (i >= 0 && i < Layers.Count) ? i : MainNone;
+
+        public void ClearLayers()
+        {
+            if (!Playing && !layered)
+            {
+                Layers.Clear();
+                MainLayer = MainLayer == MainFollowed ? MainFollowed : MainNone;
+            }
+        }
+
+        /// <summary>Spawns every layer's car at time t; on a failure, none stay.</summary>
+        bool SpawnLayers(float t, Vehicle own)
+        {
+            VehicleLook fallback = null;
+            foreach (ReplayLayer layer in Layers)
+            {
+                if (layer.Look == null && fallback == null)
+                {
+                    fallback = VehicleLook.Of(own);
+                }
+                if (!layer.Spawn(t, fallback))
+                {
+                    DeleteLayers();
+                    Notify?.Invoke("~r~replay car not created.");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void DeleteLayers()
+        {
+            foreach (ReplayLayer layer in Layers)
+            {
+                layer.Delete();
+            }
+        }
+
+        /// <summary>
+        /// Recording against the layers: their cars at their first frames, the player's car behind the first or where it is,
+        /// all held through a countdown; then they play, and the take records, from the same moment.
+        /// </summary>
+        void StartLayered()
+        {
+            Ped player = Game.Player.Character;
+            Vehicle own = player.CurrentVehicle;
+            if (own == null || !own.Exists() || own.IsDead || own.Driver != player)
+            {
+                Notify?.Invoke("get in a car first.");
+                return;
+            }
+            if (!SpawnLayers(0f, own))
+            {
+                return;
+            }
+            layered = true;
+            layerOwn = own;
+            if (StartBehind)
+            {
+                PutBehind(own, Layers[0].Vehicle, Layers[0].Take[0]);
+            }
+            Function.Call(Hash.FREEZE_ENTITY_POSITION, own, true);
+            layerWait = Countdown;
+            time = 0f;
+            CameraCar = 0;
+            CatchUpPush = 0f;
+            StartWorld(own);
+            Notify?.Invoke($"recording against {Layers.Count} replay car{(Layers.Count > 1 ? "s" : "")}.");
+        }
+
+        /// <summary>Ends recording against the layers, once the take is kept or dropped.</summary>
+        void EndLayered()
+        {
+            if (!layered)
+            {
+                return;
+            }
+            if (layerWait > 0f && layerOwn != null && layerOwn.Exists())
+            {
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, layerOwn, false);
+            }
+            layered = false;
+            layerWait = 0f;
+            layerOwn = null;
+            CatchUpPush = 0f;
+            CameraCar = 0;
+            DeleteLayers();
+            ClearFocus();
+            EndWorld();
+        }
+
+        /// <summary>
+        /// While recording against the layers, before the take's frame is recorded: the countdown, then their cars driven on
+        /// the take's clock. False during the countdown, when nothing records.
+        /// </summary>
+        bool UpdateLayered(VehicleState state)
+        {
+            Ped player = Game.Player.Character;
+            if (layerOwn == null || !layerOwn.Exists() || !player.IsInVehicle(layerOwn) || player.IsDead || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE))
+            {
+                if (recording != null && recording.Count > 1)
+                {
+                    KeepTake(recording);
+                }
+                recording = null;
+                EndLayered();
+                return false;
+            }
+            HoldWorld();
+            if (layerWait > 0f)
+            {
+                layerWait -= Game.LastFrameTime;
+                Vector3 p = layerOwn.Position;
+                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, p.X, p.Y, p.Z);
+                foreach (ReplayLayer layer in Layers)
+                {
+                    layer.HoldStart();
+                }
+                if (layerWait > 0f)
+                {
+                    DrawOverlay(-1, 0f, Math.Ceiling(layerWait).ToString("0"));
+                    return false;
+                }
+                foreach (ReplayLayer layer in Layers)
+                {
+                    layer.MoveTo(0f);
+                }
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, layerOwn, false);
+                if (StartBehind)
+                {
+                    // Both go at the take's first speed.
+                    layerOwn.Velocity = Layers[0].Take[0].Velocity;
+                }
+                recording = new List<ReplayFrame>();
+                recordingTime = 0f;
+                recordingVehicle = 0;
+                Notify?.Invoke("recording a take.");
+            }
+            return true;
+        }
+
+        /// <summary>After the take's frame is recorded: the layers' cars at its time, the catch-up assist, and the overlay.</summary>
+        void DriveLayered(VehicleState state)
+        {
+            // On the take's clock, which starts at its first frame.
+            time = recordingTime - recording[0].Time;
+            foreach (ReplayLayer layer in Layers)
+            {
+                layer.Drive(time);
+            }
+            int target = Target(out float distance);
+            CatchUpPush = CatchUp && target >= 0 ? PushToward(state, Layers[target].Vehicle, distance) : 0f;
+            DrawOverlay(target, distance, null);
+            Focus();
+        }
+
+        void DrawOverlay(int target, float distance, string countdown)
+        {
+            if (SyncOverlayOn)
+            {
+                Overlay.Draw(Layers, layerOwn, time, target, distance, CatchUpPush, LayerColor, countdown);
+            }
+            else if (countdown != null)
+            {
+                timeLabel.Caption = countdown;
+                timeLabel.Draw();
+            }
+        }
+
+        /// <summary>The nearest replay car the player's car is behind, along its direction of travel; -1 for none.</summary>
+        int Target(out float distance)
+        {
+            int best = -1;
+            distance = float.MaxValue;
+            for (int i = 0; i < Layers.Count; i++)
+            {
+                Vehicle v = Layers[i].Vehicle;
+                if (v == null)
+                {
+                    continue;
+                }
+                Vector3 gap = v.Position - layerOwn.Position;
+                Vector3 travel = v.Velocity.Length() > 1f ? Vector3.Normalize(v.Velocity) : v.ForwardVector;
+                float d = gap.Length();
+                if (Vector3.Dot(gap, travel) > 0f && d < distance)
+                {
+                    best = i;
+                    distance = d;
+                }
+            }
+            if (best < 0)
+            {
+                distance = 0f;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Catch-up assist: at full throttle, in a forward gear, on the ground, with no brake, pushes the player's car along its
+        /// direction of travel, full from CatchUpFar m out and none at CatchUpNear, up to the target's speed plus
+        /// CatchUpOverSpeed scaled the same. Returns the push, 0 to 1.
+        /// </summary>
+        float PushToward(VehicleState state, Vehicle target, float distance)
+        {
+            if (state.Vehicle != layerOwn || state.ThrottleInput < 0.9f || state.BrakeInput > 0.1f || state.HandbrakeInput || state.Gear < 1
+                || state.LocalVelocity.Y < 1f || state.InAir)
+            {
+                return 0f;
+            }
+            float push = DriftSmoke.Smooth((distance - CatchUpNear) / (CatchUpFar - CatchUpNear));
+            if (push <= 0f)
+            {
+                return 0f;
+            }
+            Vector3 velocity = layerOwn.Velocity;
+            float speed = velocity.Length(), cap = target.Velocity.Length() + CatchUpOverSpeed * push;
+            if (speed < cap)
+            {
+                layerOwn.Velocity = velocity + velocity / speed * Math.Min(CatchUpAccel * push * Game.LastFrameTime, cap - speed);
+            }
+            return push;
+        }
+
+        /// <summary>Moves Car Camera to the next car: the player's, then each replay car.</summary>
+        public void NextCameraCar()
+        {
+            if (!Playing && !layered)
+            {
+                Notify?.Invoke("no replay cars now.");
+                return;
+            }
+            SetCameraCar((CameraCar + 1) % (Layers.Count + 1));
+        }
+
+        public void SetCameraCar(int i)
+        {
+            if ((Playing || layered) && i >= 0 && i <= Layers.Count && i != CameraCar)
+            {
+                CameraCar = i;
+                CameraCarChanged?.Invoke();
+            }
+        }
+
+        /// <summary>Names of the cars Car Camera can follow, as SetCameraCar counts them.</summary>
+        public string[] CameraCarNames()
+        {
+            var names = new string[Layers.Count + 1];
+            names[0] = "This car";
+            for (int i = 0; i < Layers.Count; i++)
+            {
+                names[i + 1] = $"{i + 1}: {Layers[i].Name}";
+            }
+            return names;
+        }
+
+        /// <summary>The replay car Car Camera follows; null for the player's.</summary>
+        public Vehicle CameraSubject => (Playing || layered) && CameraCar > 0 && CameraCar <= Layers.Count ? Layers[CameraCar - 1].Vehicle : null;
+
+        /// <summary>While Car Camera shows a replay car, the world loads around it, and collision around the player's car.</summary>
+        void Focus()
+        {
+            Vehicle subject = CameraSubject;
+            if (!CameraShows || subject == null)
+            {
+                ClearFocus();
+                return;
+            }
+            Vehicle own = car ?? layerOwn;
+            Vector3 p = subject.Position, v = subject.Velocity;
+            Function.Call(Hash.SET_FOCUS_POS_AND_VEL, p.X, p.Y, p.Z, v.X, v.Y, v.Z);
+            if (own != null && own.Exists())
+            {
+                Vector3 o = own.Position;
+                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, o.X, o.Y, o.Z);
+            }
+            focused = true;
+        }
+
+        void ClearFocus()
+        {
+            if (focused)
+            {
+                Function.Call(Hash.CLEAR_FOCUS);
+                focused = false;
+            }
+        }
+
+        /// <summary>The replay cars' DriftFX and light trails during playback; after the player's, which come first.</summary>
+        public void UpdateLayerFx()
+        {
+            if (!Playing)
+            {
+                return;
+            }
+            // The main car's first, for the shared triangles.
+            int full = FullLayer;
+            if (full >= 0 && full < Layers.Count)
+            {
+                Layers[full].UpdateFx(time, true);
+            }
+            for (int i = 0; i < Layers.Count; i++)
+            {
+                if (i == full)
+                {
+                    continue;
+                }
+                if (OthersFx)
+                {
+                    Layers[i].UpdateFx(time, false);
+                }
+                else
+                {
+                    Layers[i].HideFx();
+                }
+            }
         }
 
         /// <summary>Puts a car behind another at a take's first frame, facing the same way, at its height above the ground.</summary>
@@ -522,101 +979,17 @@ namespace DriftPhysics
             return Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, p.X, p.Y, p.Z + 2f, z, false, false) ? z.GetResult<float>() : float.NaN;
         }
 
-        void StopTest()
-        {
-            if (testCar == null)
-            {
-                return;
-            }
-            float mean = testFrames > 0 ? testGapSum / testFrames : 0f;
-            Notify?.Invoke($"replay car test, {(testCar.Driver != null ? "clone" : "no")} driver: gap {mean:0.00} m on average, {testGapMax:0.0} m at most; moved onto the take {testSnaps} times.");
-            testCar.Delete();
-            testCar = null;
-            if (testWait > 0f && testOwn != null && testOwn.Exists())
-            {
-                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, false);
-            }
-            testWait = 0f;
-            testOwn = null;
-            if (focused)
-            {
-                Function.Call(Hash.CLEAR_FOCUS);
-                focused = false;
-            }
-            EndWorld();
-            Stopped?.Invoke();
-        }
-
-        void DriveTest()
-        {
-            Ped player = Game.Player.Character;
-            if (!testCar.Usable || testOwn == null || !testOwn.Exists() || !player.IsInVehicle(testOwn) || player.IsDead
-                || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE))
-            {
-                StopTest();
-                return;
-            }
-            Function.Call(Hash.SET_TIME_SCALE, SlowMotion);
-            HoldWorld();
-            foreach (Control control in Blocked)
-            {
-                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)control, true);
-            }
-            if (testWait > 0f)
-            {
-                testWait -= Game.LastFrameTime;
-                Vector3 own = testOwn.Position;
-                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, own.X, own.Y, own.Z);
-                if (testWait > 0f)
-                {
-                    timeLabel.Caption = $"Replay car test  starting in {Math.Ceiling(testWait):0}";
-                    timeLabel.Draw();
-                    return;
-                }
-                // Both go at the take's first speed.
-                Function.Call(Hash.FREEZE_ENTITY_POSITION, testCar.Car, false);
-                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, false);
-                MoveTo(testCar.Car, take[0]);
-                testOwn.Velocity = take[0].Velocity;
-            }
-            time += Game.LastFrameTime;
-            if (time >= TakeLength)
-            {
-                StopTest();
-                return;
-            }
-            testCar.Drive(take, time, out float gap, out bool snapped);
-            if (TestFocus)
-            {
-                // The world loads around the replay car, ahead along its path, and collision around the player's car.
-                Vector3 p = testCar.Car.Position, v = testCar.Car.Velocity, own = testOwn.Position;
-                Function.Call(Hash.SET_FOCUS_POS_AND_VEL, p.X, p.Y, p.Z, v.X, v.Y, v.Z);
-                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, own.X, own.Y, own.Z);
-                focused = true;
-            }
-            else if (focused)
-            {
-                Function.Call(Hash.CLEAR_FOCUS);
-                focused = false;
-            }
-            testGapSum += gap;
-            testGapMax = Math.Max(testGapMax, gap);
-            testFrames++;
-            testSnaps += snapped ? 1 : 0;
-            timeLabel.Caption = $"Replay car test  {time:0.0} / {TakeLength:0.0} s  gap {gap:0.00} m  average {testGapSum / testFrames:0.00} m  moved onto take {testSnaps}{(testCar.IsDummy ? "  dummy" : "")}";
-            timeLabel.Draw();
-        }
-
         public void Stop()
         {
             if (car == null)
             {
                 return;
             }
-            if (paused && car.Exists())
+            if ((paused || layersOnly) && car.Exists())
             {
                 Function.Call(Hash.FREEZE_ENTITY_POSITION, car, false);
             }
+            layersOnly = false;
             paused = false;
             if (After == ReplayAfter.Back && car.Exists())
             {
@@ -631,6 +1004,9 @@ namespace DriftPhysics
             }
             driver = null;
             car = null;
+            DeleteLayers();
+            CameraCar = 0;
+            ClearFocus();
             Stopped?.Invoke();
         }
 
@@ -650,6 +1026,14 @@ namespace DriftPhysics
                 Stop();
                 return;
             }
+            if (layersOnly)
+            {
+                // The player's car waits; its inputs are no one's.
+                state.SteerInput = state.ThrottleInput = state.BrakeInput = 0f;
+                state.HandbrakeInput = false;
+                nitro.HeldOverride = false;
+                return;
+            }
             ReplayFrame f = Sample(time);
             state.SteerInput = f.Steer;
             state.ThrottleInput = f.Throttle;
@@ -666,15 +1050,15 @@ namespace DriftPhysics
         {
             UpdateNaming();
             WatchClock();
-            if (Testing)
-            {
-                DriveTest();
-                return;
-            }
             if (Playing)
             {
                 HoldDriver();
                 Drive(state);
+                Focus();
+                return;
+            }
+            if (layered && !UpdateLayered(state))
+            {
                 return;
             }
             bool driving = hasCar && state.Vehicle.Driver == Game.Player.Character;
@@ -731,12 +1115,23 @@ namespace DriftPhysics
                     recording = null;
                 }
             }
+            if (layered)
+            {
+                if (recording == null)
+                {
+                    EndLayered();
+                }
+                else
+                {
+                    DriveLayered(state);
+                }
+            }
         }
 
         public void Dispose()
         {
             Stop();
-            StopTest();
+            EndLayered();
         }
 
         ReplayFrame Measure(VehicleState state, Nitro nitro)
@@ -772,7 +1167,11 @@ namespace DriftPhysics
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)control, true);
             }
             float dt = Game.LastFrameTime;
-            ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn);
+            ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn, out bool nextCar);
+            if (nextCar)
+            {
+                NextCameraCar();
+            }
             // Throttle and brake scrub the take, unless the manual drone flies on them.
             bool scrub = !CameraFlies && Math.Abs(forward) > DeadZone;
             CameraForward = CameraFlies ? forward : 0f;
@@ -801,9 +1200,17 @@ namespace DriftPhysics
                 return;
             }
             time += dt;
-            if (time >= TakeLength)
+            if (time >= PlayLength)
             {
                 Stop();
+                return;
+            }
+            foreach (ReplayLayer layer in Layers)
+            {
+                layer.Drive(time);
+            }
+            if (layersOnly)
+            {
                 return;
             }
             ReplayFrame f = Sample(time);
@@ -867,7 +1274,7 @@ namespace DriftPhysics
         /// <summary>Goes to time t of the take at once, the car with it; past the end, the replay stops.</summary>
         void Seek(float t)
         {
-            if (t >= TakeLength)
+            if (t >= PlayLength)
             {
                 Stop();
                 return;
@@ -878,17 +1285,39 @@ namespace DriftPhysics
                 index = 0;
             }
             time = t;
-            MoveTo(Sample(time));
+            if (!layersOnly)
+            {
+                MoveTo(Sample(time));
+            }
+            foreach (ReplayLayer layer in Layers)
+            {
+                layer.MoveTo(time);
+                if (paused)
+                {
+                    layer.Freeze(true);
+                }
+            }
         }
 
         void SetPaused(bool on)
         {
             paused = on;
-            Function.Call(Hash.FREEZE_ENTITY_POSITION, car, on);
+            Function.Call(Hash.FREEZE_ENTITY_POSITION, car, on || layersOnly);
+            foreach (ReplayLayer layer in Layers)
+            {
+                layer.Freeze(on);
+            }
             if (!on)
             {
                 // Its speed and spin back, as at that frame.
-                MoveTo(Sample(time));
+                if (!layersOnly)
+                {
+                    MoveTo(Sample(time));
+                }
+                foreach (ReplayLayer layer in Layers)
+                {
+                    layer.MoveTo(time);
+                }
             }
         }
 
@@ -896,10 +1325,13 @@ namespace DriftPhysics
         /// The player's controls during a replay, read from the keys and the gamepad's own buttons, since the car's controls
         /// carry the recorded inputs: forward and back, -1 to 1; steering, positive right; up and down, positive up; and presses.
         /// </summary>
-        void ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn)
+        void ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn, out bool nextCar)
         {
+            // The next car's key, Delete, is read with the hotkeys.
+            nextCar = false;
             if (Game.LastInputMethod == InputMethod.GamePad)
             {
+                nextCar = JustPressed(Control.ScriptLB);
                 forward = Dead(GameApi.GetControlValue(Control.ScriptRT) - GameApi.GetControlValue(Control.ScriptLT));
                 steer = Dead(GameApi.GetControlValue(Control.ScriptLeftAxisX));
                 vertical = Dead(-GameApi.GetControlValue(Control.ScriptLeftAxisY));
@@ -943,7 +1375,7 @@ namespace DriftPhysics
             }
             if (TimeShown && Game.GameTime < timeShownUntil)
             {
-                timeLabel.Caption = (paused ? "Paused  " : "") + $"{time:0.0} / {TakeLength:0.0} s";
+                timeLabel.Caption = (paused ? "Paused  " : "") + $"{time:0.0} / {PlayLength:0.0} s";
                 timeLabel.Draw();
             }
         }
@@ -1007,12 +1439,15 @@ namespace DriftPhysics
             Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, density, density);
         }
 
-        /// <summary>Removes traffic and peds near the take's path, but the player's car, own, and no mission or kept vehicles and peds.</summary>
-        void ClearAlongTake(Vehicle own)
+        /// <summary>
+        /// Removes traffic and peds near a take's path, but the player's car, own, and no mission or kept vehicles and peds,
+        /// replay cars among them.
+        /// </summary>
+        void ClearAlong(List<ReplayFrame> frames, Vehicle own)
         {
             Vector3 last = new Vector3(float.MaxValue, 0f, 0f);
             Ped player = Game.Player.Character;
-            foreach (ReplayFrame f in take)
+            foreach (ReplayFrame f in frames)
             {
                 if ((f.Position - last).Length() < ClearSpacing)
                 {

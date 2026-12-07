@@ -175,6 +175,8 @@ namespace DriftPhysics
         /// <summary>Drifts so far.</summary>
         public int Drifts;
         public float Size = 1f, Density = 1f, BurstSize = 1.4f, BurstSpread = 1f;
+        /// <summary>Scale on the puffs' life; less fades them sooner.</summary>
+        public float LifeScale = 1f;
         public bool FrontTires = true, Stretch = true, KeepClear = true;
         public bool IsBursting => arms.Count > 0;
 
@@ -385,6 +387,7 @@ namespace DriftPhysics
                 float radius = car.Speed / Math.Max(0.01f, Math.Abs(car.Yaw));
                 life += (LongLife - SmokeLife) * Smooth((LongLifeHigh - car.Speed) / (LongLifeHigh - LongLifeLow)) * Smooth((DonutHigh - radius) / (DonutHigh - DonutLow));
             }
+            life *= LifeScale;
             // Farther apart at high speed, so puffs reach the end of their life before there are MaxPuffs.
             float rearSpacing = on ? Math.Max(Spacing / Density, car.Speed * life * (RearWheels + 0.3f) / MaxPuffs) : Spacing;
             for (int i = 0; i < trails.Length; i++)

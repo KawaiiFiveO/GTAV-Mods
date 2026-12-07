@@ -224,6 +224,10 @@ namespace DriftPhysics
         Vector3 camera, forward, right, up;
         FxView view;
         int triangles;
+        /// <summary>Triangles sent this frame by every drawer, which share MaxTriangles.</summary>
+        static int budgetUsed;
+        /// <summary>A replay car's effects: the texture dictionary stays requested by the player's, which owns it.</summary>
+        readonly bool sharedTextures;
 
         readonly Stopwatch clock = Stopwatch.StartNew();
         double windowStart, scriptTime;
@@ -250,6 +254,8 @@ namespace DriftPhysics
         float circleChance = 1f;
         public readonly LightTrails Trails = new LightTrails();
         public string[] PaletteNames => Array.ConvertAll(palettes, p => p.Name);
+        /// <summary>A palette's first accent color, as a replay car's sync overlay color.</summary>
+        public Color PaletteColor(int index) => palettes[Math.Max(0, Math.Min(palettes.Length - 1, index))].Accents[0];
         public int PaletteIndex
         {
             get => Array.IndexOf(palettes, palette);
@@ -261,8 +267,9 @@ namespace DriftPhysics
             set => accents.Preset = value;
         }
 
-        public DriftFx()
+        public DriftFx(bool sharedTextures = false)
         {
+            this.sharedTextures = sharedTextures;
             wind = new Wind(random);
             smoke = new DriftSmoke(random, wind);
             accents = new DriftAccents(random, wind);
@@ -341,6 +348,44 @@ namespace DriftPhysics
         static string Percent(float x) => Math.Round(x * 100f) + "%";
 
         static T Next<T>(T[] values, T value) => values[(Array.IndexOf(values, value) + 1) % values.Length];
+
+        /// <summary>
+        /// A replay car's lighter effects, or its full ones back: half the smoke, fading in half the time, none from the front
+        /// tires, and fewer accents. What is already drawn stays.
+        /// </summary>
+        public void SetLight(bool on)
+        {
+            if (on == light)
+            {
+                return;
+            }
+            light = on;
+            if (on)
+            {
+                fullFrontTires = smoke.FrontTires;
+                fullDensity = smoke.Density;
+                fullPreset = accents.Preset;
+                fullDriftAccents = driftAccents;
+                fullCircleChance = circleChance;
+                smoke.FrontTires = false;
+                smoke.Density *= 0.5f;
+                smoke.LifeScale = 0.5f;
+                accents.Preset = DriftFxPreset.Light;
+                driftAccents = false;
+                circleChance *= 0.5f;
+                return;
+            }
+            smoke.FrontTires = fullFrontTires;
+            smoke.Density = fullDensity;
+            smoke.LifeScale = 1f;
+            accents.Preset = fullPreset;
+            driftAccents = fullDriftAccents;
+            circleChance = fullCircleChance;
+        }
+
+        bool light, fullFrontTires, fullDriftAccents;
+        float fullDensity, fullCircleChance;
+        DriftFxPreset fullPreset;
 
         public void SetOn(bool on)
         {
@@ -797,10 +842,14 @@ namespace DriftPhysics
             AddVisible(smoke.Puffs);
             AddVisible(cloud);
             drawn.Sort((a, b) => b.Distance.CompareTo(a.Distance));
-            if (drawn.Count > MaxDrawn)
+            // Only puffs whose outline and fill both fit in what's left of the shared triangles, after this car's accents.
+            int perPuff = Outline != SmokeOutline.Off ? 4 : 2;
+            int others = 2 * (accents.Accents.Count + accents.Spikes.Count + circles.Circles.Count) + (wingFrame >= 0 ? WingTriangles : 0);
+            int most = Math.Min(MaxDrawn, Math.Max(0, (MaxTriangles - budgetUsed - others) / perPuff));
+            if (drawn.Count > most)
             {
                 // The farthest are left out.
-                drawn.RemoveRange(0, drawn.Count - MaxDrawn);
+                drawn.RemoveRange(0, drawn.Count - most);
             }
 
             // Triangles show in the order sent: every outline first gives the cloud one outline, and accents come last.
@@ -925,7 +974,7 @@ namespace DriftPhysics
 
         void Triangle(IntPtr texture, Color color, Vector3 a, float ua, float va, Vector3 b, float ub, float vb, Vector3 c, float uc, float vc)
         {
-            if (triangles >= MaxTriangles)
+            if (triangles >= MaxTriangles || !TakeTriangle())
             {
                 return;
             }
@@ -944,6 +993,23 @@ namespace DriftPhysics
             Function.Call(Hash.DRAW_TEXTURED_POLY, args);
             triangles++;
         }
+
+        /// <summary>
+        /// Counts a triangle against MaxTriangles, shared by the player's effects, replay cars' effects, and the sync
+        /// overlay in a frame; false when none are left.
+        /// </summary>
+        public static bool TakeTriangle()
+        {
+            if (budgetUsed >= MaxTriangles)
+            {
+                return false;
+            }
+            budgetUsed++;
+            return true;
+        }
+
+        /// <summary>Starts the shared count; call at the start of each frame, before anything draws.</summary>
+        public static void NewFrame() => budgetUsed = 0;
 
         void Set(int i, Vector3 v)
         {
@@ -988,7 +1054,7 @@ namespace DriftPhysics
         public void Dispose()
         {
             Trails.Stop();
-            if (requested)
+            if (requested && !sharedTextures)
             {
                 Function.Call(Hash.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED, Dict);
             }

@@ -20,6 +20,9 @@ namespace DriftPhysics
         /// <summary>For each item, what brings it in step with the script.</summary>
         readonly List<Action> syncs = new List<Action>();
         bool syncing;
+        /// <summary>For a submenu built each time it opens: what builds it, and whether to build it again now.</summary>
+        Action<DriftMenu> builder;
+        bool rebuild;
 
         /// <summary>The subtitle shows in capitals, after prefix as it is.</summary>
         public DriftMenu(string subtitle, string prefix = "") : this(prefix + subtitle.ToUpperInvariant(), new ObjectPool())
@@ -73,6 +76,32 @@ namespace DriftPhysics
                 });
             }
             return sub;
+        }
+
+        /// <summary>
+        /// An item that opens a submenu whose items build adds each time it opens, and after Rebuild; build adds toggles,
+        /// choices, and actions, not submenus.
+        /// </summary>
+        public void AddBuiltMenu(string title, string description, Action<DriftMenu> build)
+        {
+            var sub = new DriftMenu(title.ToUpperInvariant(), pool) { builder = build };
+            NativeSubmenuItem item = menu.AddSubMenu(sub.menu, Arrows);
+            item.Title = title;
+            item.Description = description;
+            sub.menu.Shown += (sender, e) => sub.Build();
+            submenus.Add(sub);
+        }
+
+        /// <summary>Builds this submenu again in the next frame, for items that came or went.</summary>
+        public void Rebuild() => rebuild = true;
+
+        void Build()
+        {
+            rebuild = false;
+            menu.Clear();
+            syncs.Clear();
+            builder(this);
+            Sync();
         }
 
         /// <summary>One item of a list submenu: its title, the text at its right, and its description.</summary>
@@ -214,6 +243,10 @@ namespace DriftPhysics
 
         void SyncVisible()
         {
+            if (menu.Visible && rebuild && builder != null)
+            {
+                Build();
+            }
             if (menu.Visible)
             {
                 Sync();

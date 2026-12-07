@@ -8,7 +8,8 @@ namespace DriftPhysics
     enum BrakeTrails { On, Night, Off }
 
     /// <summary>
-    /// The game's own red light trails behind the taillights: while braking, and faint ones at speed while the lights are on.
+    /// The game's own red light trails behind the taillights: while braking, while the handbrake is held, and faint ones at
+    /// speed while the lights are on.
     /// They need no textures of the mod, and show with the drift effects off too.
     /// </summary>
     sealed class LightTrails
@@ -34,6 +35,8 @@ namespace DriftPhysics
         float strength;
 
         public BrakeTrails Brake = BrakeTrails.Off;
+        /// <summary>Full trails while the handbrake is held, day and night, whatever Brake is.</summary>
+        public bool Handbrake;
         /// <summary>Faint trails at speed, and their size and opacity against brake trails, 0 to 1.</summary>
         public bool Faint;
         public float FaintStrength = 0.25f;
@@ -47,6 +50,7 @@ namespace DriftPhysics
         {
             Brake = Enum.TryParse(ini.GetValue("LightTrails", "Brake", "Off").Trim(), true, out BrakeTrails b) && Enum.IsDefined(typeof(BrakeTrails), b) ? b : BrakeTrails.Off;
             Faint = ini.GetValue("LightTrails", "AtSpeed", false);
+            Handbrake = ini.GetValue("LightTrails", "Handbrake", false);
             FaintStrength = Math.Max(0f, Math.Min(1f, ini.GetValue("LightTrails", "AtSpeedStrength", 0.25f)));
             Brightness = Math.Max(0.1f, Math.Min(MaxCopies / 2f, ini.GetValue("LightTrails", "Brightness", 1f)));
         }
@@ -107,6 +111,10 @@ namespace DriftPhysics
                 return 0f;
             }
             if ((Brake == BrakeTrails.On || (Brake == BrakeTrails.Night && night)) && state.BrakeInput >= MinBrake && state.Speed >= MinSpeed)
+            {
+                return 1f;
+            }
+            if (Handbrake && state.HandbrakeInput && state.Speed >= MinSpeed)
             {
                 return 1f;
             }
