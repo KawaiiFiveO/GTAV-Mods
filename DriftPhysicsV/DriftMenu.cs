@@ -75,6 +75,41 @@ namespace DriftPhysics
             return sub;
         }
 
+        /// <summary>One item of a list submenu: its title, the text at its right, and its description.</summary>
+        public struct ListEntry
+        {
+            public string Title, AltTitle, Description;
+        }
+
+        /// <summary>
+        /// An item that opens a submenu of entries(), read each time it opens; selecting an entry calls pick with its index.
+        /// With no entries, it shows empty, which can't be selected.
+        /// </summary>
+        public void AddList(string title, string description, Func<IList<ListEntry>> entries, Action<int> pick, string empty)
+        {
+            var sub = new DriftMenu(title.ToUpperInvariant(), pool);
+            NativeSubmenuItem item = menu.AddSubMenu(sub.menu, Arrows);
+            item.Title = title;
+            item.Description = description;
+            sub.menu.Shown += (sender, e) =>
+            {
+                sub.menu.Clear();
+                IList<ListEntry> list = entries();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int index = i;
+                    var entry = new NativeItem(list[i].Title, list[i].Description, list[i].AltTitle);
+                    entry.Activated += (s, a) => pick(index);
+                    sub.menu.Add(entry);
+                }
+                if (list.Count == 0)
+                {
+                    sub.menu.Add(new NativeItem(empty) { Enabled = false });
+                }
+            };
+            submenus.Add(sub);
+        }
+
         /// <summary>A checkbox that shows get() and calls set() when the player changes it.</summary>
         public void AddToggle(string title, string description, Func<bool> get, Action<bool> set)
         {
@@ -139,8 +174,11 @@ namespace DriftPhysics
             });
         }
 
-        /// <summary>An item that runs action when selected; title() is read each frame the menu is open.</summary>
-        public void AddAction(Func<string> title, string description, Action action, bool closeMenu)
+        /// <summary>
+        /// An item that runs action when selected; title() is read each frame the menu is open, and alt(), shown at its right,
+        /// too.
+        /// </summary>
+        public void AddAction(Func<string> title, string description, Action action, bool closeMenu, Func<string> alt = null)
         {
             var item = new NativeItem(title(), description);
             item.Activated += (sender, e) =>
@@ -158,6 +196,11 @@ namespace DriftPhysics
                 if (item.Title != text)
                 {
                     item.Title = text;
+                }
+                string right = alt?.Invoke() ?? "";
+                if (item.AltTitle != right)
+                {
+                    item.AltTitle = right;
                 }
             });
         }

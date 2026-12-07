@@ -27,6 +27,23 @@ namespace DriftPhysics
         /// <summary>How long the shot's name shows after a change, ms.</summary>
         const int LabelMs = 1500;
         const float MinOffsetPitch = -70f, MaxOffsetPitch = 60f, MinZoom = 0.25f, MaxZoom = 3f;
+        /// <summary>Replays: camera sideways and up and down, m/s at full input, and the most, m.</summary>
+        const float SlideSpeed = 3f, MaxSlide = 10f;
+        /// <summary>
+        /// Manual drone: how fast it reaches the speed it's given, 1/s; turn rate, deg/s; height for each unit of the log of
+        /// the distance input, m; and climbing speed, as a share of the top speed.
+        /// </summary>
+        const float ManualResponse = 2f, ManualTurn = 90f, ManualLift = 4f, ManualClimbShare = 0.4f;
+        /// <summary>Manual drone: the triggers' camera tilt, deg/s; and how fast its turn and tilt follow the player's, 1/s.</summary>
+        const float ManualTiltSpeed = 45f, ManualAimRate = 6f;
+        /// <summary>Manual drone holding its speed: how fast full stick speeds it up or slows it down, m/s².</summary>
+        const float ManualHoldAccel = 15f;
+        /// <summary>
+        /// Manual drone's catch-up: its place, this far behind the car's length, m, and at this angle above it, deg, negative;
+        /// the rate it closes the gap, 1/s, and the most it closes at, m/s; how fast it turns to the car, 1/s; how close counts
+        /// as there, m; and the longest it flies before it's put there, s.
+        /// </summary>
+        const float CatchDistance = 6f, CatchPitch = -18f, CatchRate = 3f, CatchMaxSpeed = 150f, CatchAimRate = 8f, CatchDone = 2f, CatchMaxTime = 4f;
         /// <summary>Drones' Height style: meters for each degree the player moves up or down, and limits, m.</summary>
         const float HeightPerDegree = 0.08f, MinHeight = -10f, MaxHeight = 40f;
         /// <summary>Zoom factor for each step of the mouse wheel.</summary>
@@ -58,7 +75,7 @@ namespace DriftPhysics
         /// <summary>Rate a reset eases the moves and zoom back, 1/s.</summary>
         const float ResetRate = 5f;
 
-        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Drone", "Front drone", "Automatic" };
+        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Drone", "Front drone", "Manual drone", "Automatic" };
         /// <summary>Shots that Automatic cuts between.</summary>
         static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.Drone, CarShot.FrontDrone };
 
@@ -68,6 +85,10 @@ namespace DriftPhysics
             Control.VehicleCinematicUpDown, Control.VehicleCinematicLeftRight,
             Control.WeaponWheelNext, Control.WeaponWheelPrev, Control.SelectNextWeapon, Control.SelectPrevWeapon,
             Control.VehicleSelectNextWeapon, Control.VehicleSelectPrevWeapon,
+            // The number keys, which pick shots.
+            Control.SelectWeaponUnarmed, Control.SelectWeaponMelee, Control.SelectWeaponHandgun, Control.SelectWeaponShotgun,
+            Control.SelectWeaponSmg, Control.SelectWeaponAutoRifle, Control.SelectWeaponSniper, Control.SelectWeaponHeavy,
+            Control.SelectWeaponSpecial,
         };
 
         /// <summary>With a gamepad, d-pad up and down are taken from the phone and character wheel for closer and farther.</summary>
@@ -212,6 +233,8 @@ namespace DriftPhysics
             string control = ini.GetValue("CarCamera", "DroneControl", "Flying").Trim();
             DroneFly = !control.Equals("Camera", StringComparison.OrdinalIgnoreCase) && !control.Equals("Orbit", StringComparison.OrdinalIgnoreCase);
             motion.DroneAimLock = Clamp(ini.GetValue("CarCamera", "DroneAimLock", 0.5f), 0f, 1f);
+            manualTop = Clamp(ini.GetValue("CarCamera", "ManualDroneSpeed", 45f), 5f, 100f);
+            manualInvert = ini.GetValue("CarCamera", "ManualDroneInvert", false);
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
@@ -247,6 +270,7 @@ namespace DriftPhysics
         public void SetShot(CarShot shot, bool byPlayer)
         {
             Shot = shot;
+            manualFresh = true;
             isFixed = false;
             resetting = false;
             distance = -1f;
@@ -269,7 +293,49 @@ namespace DriftPhysics
         public void NextShot(int step = 1)
         {
             int i = shots.IndexOf(Shot);
-            SetShot(shots[((i + step) % shots.Count + shots.Count) % shots.Count], true);
+            for (int n = 0; n < shots.Count; n++)
+            {
+                i = ((i + step) % shots.Count + shots.Count) % shots.Count;
+                // The manual drone is only for replays.
+                if (shots[i] != CarShot.ManualDrone || InReplay)
+                {
+                    SetShot(shots[i], true);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Goes to the shot at a place in the shot list, from 0; none for a place past its end, or the manual drone outside a replay.</summary>
+        public void PickShot(int place)
+        {
+            if (place < 0 || place >= shots.Count || (shots[place] == CarShot.ManualDrone && !InReplay))
+            {
+                return;
+            }
+            SetShot(shots[place], true);
+        }
+
+        /// <summary>The car the camera films in place of the player's, while it exists, such as a replay car.</summary>
+        public Vehicle Subject;
+
+        Vehicle Target(Vehicle car) => Subject != null && Subject.Exists() ? Subject : car;
+
+        // Replay: set by the script each frame while a replay plays, from the car's controls, which the replay frees.
+        public bool InReplay { get; private set; }
+        float driveForward, driveSteer, driveVertical;
+        bool driveHorn;
+
+        /// <summary>
+        /// This frame's replay controls for the camera: forward and back, -1 to 1; steering, positive right; up and down,
+        /// positive up; and a horn press.
+        /// </summary>
+        public void SetReplayInput(bool inReplay, float forward, float steer, float vertical, bool horn)
+        {
+            InReplay = inReplay;
+            driveForward = inReplay ? forward : 0f;
+            driveSteer = inReplay ? steer : 0f;
+            driveVertical = inReplay ? vertical : 0f;
+            driveHorn = inReplay && horn;
         }
 
         /// <summary>Holds the camera where it is in the world, or lets it go back to the shot.</summary>
@@ -304,9 +370,33 @@ namespace DriftPhysics
             }
         }
 
+        /// <summary>A world-fixed camera, or the manual drone locked on the car, turns to it at once this frame.</summary>
+        bool cutAim;
+
+        /// <summary>
+        /// Cuts to the car at once, as after a replay's skip, rather than moving to it: the shot at its own place, with its
+        /// moves kept; a world-fixed camera, or the manual drone, stays where it is.
+        /// </summary>
+        public void Cut()
+        {
+            if (!Active)
+            {
+                return;
+            }
+            motion.Cut();
+            distance = -1f;
+            reattachEnd = 0;
+            cutAim = true;
+        }
+
         /// <summary>Puts the shot back at its own angle and distance; or the world-fixed camera's aim on the car.</summary>
         public void Reset(Vehicle car)
         {
+            if (Shot == CarShot.ManualDrone && Active)
+            {
+                StartCatchUp();
+                return;
+            }
             // Eased in Update; the player's next move stops it.
             resetting = true;
         }
@@ -332,8 +422,10 @@ namespace DriftPhysics
                 o.Pitch -= o.Pitch * k;
                 o.Zoom = (float)Math.Exp(Math.Log(o.Zoom) * (1f - k));
                 o.Height -= o.Height * k;
+                o.Side -= o.Side * k;
+                o.Up -= o.Up * k;
                 done = Math.Abs(CarShots.Wrap(yaw - o.Yaw)) < 0.1f && Math.Abs(o.Pitch) < 0.1f && Math.Abs(o.Zoom - 1f) < 0.002f
-                    && Math.Abs(o.Height) < 0.02f;
+                    && Math.Abs(o.Height) < 0.02f && Math.Abs(o.Side) < 0.02f && Math.Abs(o.Up) < 0.02f;
                 offsets[Shot] = done ? new ShotOffsets { Yaw = yaw, Zoom = 1f } : o;
             }
             resetting = !done;
@@ -363,6 +455,7 @@ namespace DriftPhysics
                 GiveButtonBack();
                 return;
             }
+            car = Target(car);
             Function.Call(Hash.SET_CINEMATIC_BUTTON_ACTIVE, false);
             buttonTaken = true;
             Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleCinCam, true);
@@ -392,7 +485,8 @@ namespace DriftPhysics
             {
                 Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)control, true);
             }
-            if (PadDistance && Game.LastInputMethod == InputMethod.GamePad)
+            // The manual drone takes Up and Down, and the d-pad's, from the phone too.
+            if ((PadDistance && Game.LastInputMethod == InputMethod.GamePad) || (Shot == CarShot.ManualDrone && InReplay))
             {
                 foreach (Control control in PadDistanceDisabled)
                 {
@@ -437,6 +531,20 @@ namespace DriftPhysics
             }
             else
             {
+                if (Shot == CarShot.ManualDrone && !InReplay)
+                {
+                    // A replay ended on the manual drone.
+                    NextShot();
+                }
+                if (Shot == CarShot.ManualDrone)
+                {
+                    FlyManual(car, dt, turn, tilt, scale);
+                    if ((ShotNamesShown || noticeShown) && Game.GameTime < labelEnd)
+                    {
+                        label.Draw();
+                    }
+                    return;
+                }
                 if (Shot == CarShot.Automatic)
                 {
                     if (Game.GameTime >= autoEnd)
@@ -448,6 +556,8 @@ namespace DriftPhysics
                 {
                     ShotOffsets o = OffsetsOf(Shot);
                     o.Yaw = CarShots.Wrap(o.Yaw + turn);
+                    o.Side = Clamp(o.Side + driveSteer * SlideSpeed * dt, -MaxSlide, MaxSlide);
+                    o.Up = Clamp(o.Up + driveVertical * SlideSpeed * dt, -MaxSlide, MaxSlide);
                     if ((Shot == CarShot.Drone || Shot == CarShot.FrontDrone) && motion.Style == DroneStyle.Height)
                     {
                         // Straight up and down: with Flying, up dives, as the other flying styles; with Camera, as the
@@ -463,7 +573,7 @@ namespace DriftPhysics
                 }
                 Place(car, dt);
             }
-            if (ShotNamesShown && Game.GameTime < labelEnd)
+            if ((ShotNamesShown || noticeShown) && Game.GameTime < labelEnd)
             {
                 label.Draw();
             }
@@ -504,6 +614,7 @@ namespace DriftPhysics
             {
                 DestroyCam(ref fadingCam);
             }
+            car = Target(car);
             cam = Function.Call<int>(Hash.CREATE_CAM_WITH_PARAMS, "DEFAULT_SCRIPTED_CAMERA", 0f, 0f, 0f, 0f, 0f, 0f, CarShots.Fov, false, 2);
             if (cam == -1)
             {
@@ -562,6 +673,17 @@ namespace DriftPhysics
         {
             label.Caption = ShotNames[(int)Shot];
             labelEnd = Game.GameTime + LabelMs;
+            noticeShown = false;
+        }
+
+        /// <summary>The label shows a notice, such as the manual drone holding its speed, even with shot names off.</summary>
+        bool noticeShown;
+
+        void ShowNotice(string text)
+        {
+            label.Caption = text;
+            labelEnd = Game.GameTime + LabelMs;
+            noticeShown = true;
         }
 
         void GiveButtonBack()
@@ -654,7 +776,15 @@ namespace DriftPhysics
                 offsets[CarShot.Free] = new ShotOffsets { Yaw = rotation.Z, Zoom = 1f };
             }
             bool automatic = Shot == CarShot.Automatic;
-            ShotPose shot = motion.Compute(automatic ? autoShot : Shot, pose, automatic ? ShotOffsets.None : OffsetsOf(Shot), dt);
+            ShotOffsets offset = automatic ? ShotOffsets.None : OffsetsOf(Shot);
+            ShotPose shot = motion.Compute(automatic ? autoShot : Shot, pose, offset, dt);
+            if (offset.Side != 0f || offset.Up != 0f)
+            {
+                // Camera and aim point together, so the car moves off center.
+                Vector3 slide = Vector3.Cross(CarShots.Forward(shot.Heading, 0f), Vector3.WorldUp) * offset.Side + Vector3.WorldUp * offset.Up;
+                shot.Pivot += slide;
+                shot.Position += slide;
+            }
             // Collision pulls the camera in toward the pivot, along the view or from where the shot placed it.
             Vector3 back = shot.Placed ? shot.Position - shot.Pivot : -CarShots.Forward(shot.Heading, shot.Pitch);
             back = back.Length() < 0.01f ? -CarShots.Forward(shot.Heading, shot.Pitch) : Vector3.Normalize(back);
@@ -784,6 +914,194 @@ namespace DriftPhysics
             return position;
         }
 
+        /// <summary>Manual drone's top speed, m/s.</summary>
+        float manualTop = 45f;
+        /// <summary>Up on the left stick, and Up, descend, as a flight game.</summary>
+        bool manualInvert;
+
+        // Manual drone: where it is, its speed, and the way it faces and its camera's tilt, which ease toward the aim the
+        // player gives; whether its aim is locked on the car; and a catch-up flight to the car, and how long it has taken.
+        Vector3 manualPosition, manualVelocity;
+        float manualHeading, manualPitch, manualAimHeading, manualAimPitch, manualCatchTime;
+        bool manualLocked, manualFresh = true, manualCatching;
+        // Manual drone holding its speed: whether it does, and the speed, forward and right as it faces, m/s.
+        bool manualHold;
+        float manualHoldForward, manualHoldSide;
+
+        /// <summary>Manual drone's catch-up: flies back to the car, then the player has it again.</summary>
+        void StartCatchUp()
+        {
+            manualCatching = true;
+            manualCatchTime = 0f;
+        }
+
+        /// <summary>
+        /// Flies the manual drone to a place behind and above the car, through what is in the way, aimed at the car; the
+        /// player has it again once it's there, or after CatchMaxTime, when it is put there.
+        /// </summary>
+        void CatchUp(Vehicle car, float dt)
+        {
+            manualCatchTime += dt;
+            Vector3 carVelocity = car.Velocity;
+            float heading = carVelocity.Length() > 2f ? (float)(Math.Atan2(-carVelocity.X, carVelocity.Y) * 180.0 / Math.PI) : car.Heading;
+            Vector3 roof = car.Position + new Vector3(0f, 0f, carMax.Z + 0.2f);
+            Vector3 target = roof - CarShots.Forward(heading, CatchPitch) * ((carMax.Y - carMin.Y) * 0.9f + CatchDistance);
+            Vector3 gap = target - manualPosition;
+            if (manualCatchTime > CatchMaxTime)
+            {
+                manualPosition = target;
+                gap = Vector3.Zero;
+            }
+            // Closes the gap at CatchRate, on top of the car's speed, and no faster than CatchMaxSpeed.
+            Vector3 closing = gap * CatchRate;
+            if (closing.Length() > CatchMaxSpeed)
+            {
+                closing = Vector3.Normalize(closing) * CatchMaxSpeed;
+            }
+            manualVelocity = carVelocity + closing;
+            Vector3 next = manualPosition + manualVelocity * dt;
+            manualPosition = AboveGround(next, next, car);
+            Vector3 to = roof - manualPosition;
+            float length = to.Length();
+            if (length > 0.01f)
+            {
+                float k = 1f - (float)Math.Exp(-CatchAimRate * dt);
+                float aimHeading = (float)(Math.Atan2(-to.X, to.Y) * 180.0 / Math.PI);
+                float aimPitch = (float)(Math.Asin(Clamp(to.Z / length, -1f, 1f)) * 180.0 / Math.PI);
+                manualHeading = CarShots.Wrap(manualHeading + CarShots.Wrap(aimHeading - manualHeading) * k);
+                manualPitch += (aimPitch - manualPitch) * k;
+            }
+            manualAimHeading = manualHeading;
+            manualAimPitch = manualPitch;
+            if ((target - manualPosition).Length() < CatchDone)
+            {
+                manualCatching = false;
+                // Holding speed, it keeps pace with the car.
+                KeepSpeed();
+            }
+        }
+
+        /// <summary>
+        /// Flies the manual drone by hand, as a real drone in Mode 2, with up on the left stick climbing, or descending with
+        /// ManualDroneInvert;
+        /// distance input flies it up and down too, and the horn locks its aim on the car, turning it to face the car.
+        /// </summary>
+        void FlyManual(Vehicle car, float dt, float turn, float tilt, float scale)
+        {
+            if (manualFresh)
+            {
+                manualFresh = false;
+                manualCatching = manualHold = false;
+                manualPosition = lastPosition;
+                manualHeading = manualAimHeading = lastHeading;
+                manualPitch = manualAimPitch = lastPitch;
+                manualVelocity = Vector3.Zero;
+            }
+            // Y, the exit button, which replays take from the game.
+            if (Game.LastInputMethod == InputMethod.GamePad && JustPressed(Control.ScriptRUp))
+            {
+                StartCatchUp();
+            }
+            // Duck, X or A, holds the speed or lets it go.
+            Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleDuck, true);
+            if (JustPressed(Control.VehicleDuck))
+            {
+                manualHold = !manualHold;
+                KeepSpeed();
+                ShowNotice(manualHold ? "Holding speed" : "Speed let go");
+            }
+            if (manualCatching)
+            {
+                CatchUp(car, dt);
+                Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, MinFov, MaxFov));
+                return;
+            }
+            if (driveHorn)
+            {
+                manualLocked = !manualLocked;
+            }
+            // Inputs, -1 to 1: forward, right, and up.
+            float ahead, sideways, climb;
+            if (Game.LastInputMethod == InputMethod.GamePad)
+            {
+                // Left stick turns and climbs, right stick flies, triggers tilt the camera.
+                float x = GameApi.GetControlValue(Control.ScriptRightAxisX), y = GameApi.GetControlValue(Control.ScriptRightAxisY);
+                ahead = Math.Abs(y) < StickDeadZone ? 0f : -y;
+                sideways = Math.Abs(x) < StickDeadZone ? 0f : x;
+                turn = -driveSteer * ManualTurn * dt;
+                tilt = -driveForward * ManualTiltSpeed * dt;
+            }
+            else
+            {
+                // W, A, S, and D fly; the mouse turns and tilts; Up climbs.
+                ahead = driveForward;
+                sideways = driveSteer;
+            }
+            climb = manualInvert ? -driveVertical : driveVertical;
+            if (manualLocked)
+            {
+                Vector3 to = car.Position + new Vector3(0f, 0f, carMax.Z + 0.2f) - manualPosition;
+                float length = to.Length();
+                if (length > 0.01f)
+                {
+                    float k = cutAim ? 1f : 1f - (float)Math.Exp(-FixedFollow * dt);
+                    float heading = (float)(Math.Atan2(-to.X, to.Y) * 180.0 / Math.PI);
+                    float pitchTo = (float)(Math.Asin(Clamp(to.Z / length, -1f, 1f)) * 180.0 / Math.PI);
+                    manualHeading = CarShots.Wrap(manualHeading + CarShots.Wrap(heading - manualHeading) * k);
+                    manualPitch += (pitchTo - manualPitch) * k;
+                }
+                manualAimHeading = manualHeading;
+                manualAimPitch = manualPitch;
+            }
+            else
+            {
+                manualAimHeading = CarShots.Wrap(manualAimHeading + turn);
+                manualAimPitch = Clamp(manualAimPitch + tilt, -89f, 89f);
+                float k = 1f - (float)Math.Exp(-ManualAimRate * dt);
+                manualHeading = CarShots.Wrap(manualHeading + CarShots.Wrap(manualAimHeading - manualHeading) * k);
+                manualPitch += (manualAimPitch - manualPitch) * k;
+            }
+            float rise = dt > 0f ? (float)-Math.Log(scale) * ManualLift / dt : 0f;
+            rise = Clamp(rise + climb * manualTop * ManualClimbShare, -manualTop, manualTop);
+            Vector3 forward = CarShots.Forward(manualHeading, 0f);
+            Vector3 right = Vector3.Cross(forward, Vector3.WorldUp);
+            Vector3 want;
+            if (manualHold)
+            {
+                // The stick speeds it up and slows it down, and it keeps the speed when let go, turning with the drone.
+                manualHoldForward = Clamp(manualHoldForward + ahead * ManualHoldAccel * dt, -manualTop, manualTop);
+                manualHoldSide = Clamp(manualHoldSide + sideways * ManualHoldAccel * dt, -manualTop, manualTop);
+                want = forward * manualHoldForward + right * manualHoldSide + Vector3.WorldUp * rise;
+            }
+            else
+            {
+                want = (forward * ahead + right * sideways) * manualTop + Vector3.WorldUp * rise;
+            }
+            manualVelocity += (want - manualVelocity) * (1f - (float)Math.Exp(-ManualResponse * dt));
+            Vector3 next = manualPosition + manualVelocity * dt;
+            Vector3 move = next - manualPosition;
+            if (move.Length() > 0.001f)
+            {
+                Vector3 dir = Vector3.Normalize(move);
+                if (World.Raycast(manualPosition, next + dir * CameraRadius, Solid, null).DidHit)
+                {
+                    next = manualPosition;
+                    manualVelocity = Vector3.Zero;
+                    manualHoldForward = manualHoldSide = 0f;
+                }
+            }
+            manualPosition = AboveGround(next, next, car);
+            Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, MinFov, MaxFov));
+        }
+
+        /// <summary>The speed to hold: the manual drone's own, forward and sideways as it faces.</summary>
+        void KeepSpeed()
+        {
+            Vector3 forward = CarShots.Forward(manualHeading, 0f);
+            manualHoldForward = Vector3.Dot(manualVelocity, forward);
+            manualHoldSide = Vector3.Dot(manualVelocity, Vector3.Cross(forward, Vector3.WorldUp));
+        }
+
         /// <summary>Keeps the camera at its world position, turning smoothly toward the car.</summary>
         void PlaceFixed(Vehicle car, float dt)
         {
@@ -806,7 +1124,7 @@ namespace DriftPhysics
             float length = to.Length();
             if (length > 0.01f)
             {
-                float k = 1f - (float)Math.Exp(-FixedFollow * dt);
+                float k = cutAim ? 1f : 1f - (float)Math.Exp(-FixedFollow * dt);
                 float heading = (float)(Math.Atan2(-to.X, to.Y) * 180.0 / Math.PI);
                 float pitchTo = (float)(Math.Asin(Clamp(to.Z / length, -1f, 1f)) * 180.0 / Math.PI);
                 fixedHeading = CarShots.Wrap(fixedHeading + CarShots.Wrap(heading - fixedHeading) * k);
@@ -817,6 +1135,8 @@ namespace DriftPhysics
 
         void Set(Vector3 position, float heading, float pitch, float roll, float fov)
         {
+            // Every place the camera is put ends here, so a cut lasts the one frame.
+            cutAim = false;
             int now = Game.GameTime;
             if (!isFixed && now < reattachEnd)
             {

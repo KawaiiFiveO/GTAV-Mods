@@ -5,7 +5,7 @@ using GTA.Math;
 
 namespace DriftPhysics
 {
-    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, Drone, FrontDrone, Automatic }
+    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, Drone, FrontDrone, ManualDrone, Automatic }
 
     /// <summary>Locked shot: Level keeps the horizon level; Fixed tilts with the car; Damped tilts through a spring.</summary>
     enum LockedTilt { Level, Fixed, Damped }
@@ -14,7 +14,6 @@ namespace DriftPhysics
 
     /// <summary>Lens on every shot: Wide and Narrow scale its field of view by the INI's factors.</summary>
     enum CameraLens { Normal, Wide, Narrow }
-
     /// <summary>
     /// How the drone stays on the car. With flying control: Locked aims at the car; Partial tilts the view only part of the
     /// way. With camera control: Orbit swings the drone around the car, aimed at it; Gimbal tilts the view alone, with the
@@ -53,6 +52,8 @@ namespace DriftPhysics
         public float Yaw, Pitch, Zoom;
         /// <summary>Drones: height added to where they fly, m.</summary>
         public float Height;
+        /// <summary>During replays: the camera and its aim point moved sideways, m, positive right, and up, m.</summary>
+        public float Side, Up;
         public static readonly ShotOffsets None = new ShotOffsets { Zoom = 1f };
     }
 
@@ -103,6 +104,12 @@ namespace DriftPhysics
             fresh = true;
             side = random == null ? Side : random.Next(2) == 0 ? ShotSide.Left : ShotSide.Right;
             orbitAngle = random == null ? 180f : (float)random.NextDouble() * 360f;
+        }
+
+        /// <summary>Next frame puts the shot at its own place, at once, keeping its side and orbit angle.</summary>
+        public void Cut()
+        {
+            fresh = true;
         }
 
         public ShotPose Compute(CarShot shot, CarPose car, ShotOffsets o, float dt)

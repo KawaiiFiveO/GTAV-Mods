@@ -3,9 +3,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
+using GTA.UI;
 using Control = GTA.Control;
 
 namespace DriftPhysics
@@ -25,6 +29,8 @@ namespace DriftPhysics
         public Vector3 Spin;
         /// <summary>Inputs: steering, -1 to 1, positive left, as VehicleState; throttle and brake, 0 to 1.</summary>
         public float Steer, Throttle, Brake;
+        /// <summary>Front wheels' angle, deg, positive left, as VehicleState.SteeringAngle.</summary>
+        public float SteerAngle;
         public bool Handbrake, Nitro;
         public float NitroLevel;
     }
@@ -45,14 +51,48 @@ namespace DriftPhysics
         const float ClearSpacing = 40f, ClearRadius = 60f;
         /// <summary>Real time without the clock's minute changing, ms, after which it is taken as paused.</summary>
         const int ClockPausedAfter = 4000;
+        /// <summary>Skip length, s; scrub speed, as a multiple of playback; and the dead zone of the controls.</summary>
+        const float SkipLength = 5f, ScrubSpeed = 3f, DeadZone = 0.15f;
+        /// <summary>
+        /// Taken from the game during a replay: getting out, the radio and headlights on the skip buttons, and the horn the
+        /// manual drone uses.
+        /// </summary>
+        static readonly Control[] Blocked =
+        {
+            Control.VehicleExit, Control.VehicleHeadlight, Control.VehicleNextRadio, Control.VehiclePrevRadio,
+            Control.VehicleNextRadioTrack, Control.VehiclePrevRadioTrack, Control.VehicleHorn,
+        };
         /// <summary>Distance from the car, m, within which other vehicles are checked for contact.</summary>
         const float ContactReach = 8f;
 
         public bool BufferOn;
+        /// <summary>The manual drone flies on the car's controls, set by the script each frame.</summary>
+        public bool CameraFlies;
+        /// <summary>The replay's time shows while paused, scrubbing, or after a skip.</summary>
+        public bool TimeShown = true;
+        /// <summary>The player's controls for Car Camera this frame, during a replay: as SetReplayInput takes them.</summary>
+        public float CameraForward { get; private set; }
+        public float CameraSteer { get; private set; }
+        public float CameraVertical { get; private set; }
+        public bool CameraHorn { get; private set; }
+        bool paused;
         public float BufferLength = 60f, InstantLength = 15f;
         public ReplayAfter After = ReplayAfter.Left;
         public ReplayTraffic Traffic = ReplayTraffic.Cleared;
         public float SlowMotion = 1f;
+        /// <summary>The player isn't thrown through the windscreen in a crash during a replay.</summary>
+        public bool KeepDriver = true;
+        /// <summary>Every take kept is saved to a file too.</summary>
+        public bool AutoSave;
+        /// <summary>Folder of the replay files, set by the script.</summary>
+        public string FilesDir = "";
+        /// <summary>The game's keyboard is open to name a take being saved; hotkeys wait.</summary>
+        public bool Naming => naming != null;
+        List<ReplayFrame> naming;
+        VehicleLook namingLook;
+        const int MaxNameLength = 40;
+        /// <summary>Newest replay files, read when the Files submenu opens and after a save.</summary>
+        public List<ReplayFileInfo> Files { get; private set; } = new List<ReplayFileInfo>();
         /// <summary>Called with each message for the player.</summary>
         public Action<string> Notify;
 
@@ -63,6 +103,8 @@ namespace DriftPhysics
         int recordingVehicle;
         float recordingTime;
         List<ReplayFrame> take;
+        /// <summary>Look of the car each was recorded in, from its start: model, colors, and mods, for replay cars.</summary>
+        VehicleLook bufferLook, recordingLook, takeLook;
 
         // Playback.
         Vehicle car;
@@ -71,16 +113,43 @@ namespace DriftPhysics
         Vector3 backPosition, backVelocity;
         Quaternion backRotation;
         bool pausedClock;
+        /// <summary>The player's own windscreen flag, put back when the replay ends.</summary>
+        Ped driver;
+        bool driverCouldFly;
         int clockMinute = -1, clockChanged;
+
+        // Replay car test: a copy of the player's car plays the take, while the player drives.
+        /// <summary>The copy has a clone of the player driving; or no one.</summary>
+        public bool TestClone = true;
+        /// <summary>Car Camera shows the replay car, set by the script each frame; the world loads around it.</summary>
+        public bool TestFocus;
+        bool focused;
+        /// <summary>The player's car starts behind the copy, both held through a countdown, for a chase; or where it is.</summary>
+        public bool TestBehind = true;
+        /// <summary>Countdown before a chase start, s; and the gap between the copy's rear and the player's front, m.</summary>
+        const float TestCountdown = 3f, BehindGap = 3f;
+        float testWait;
+        /// <summary>Car Camera's car in the test: the copy, watched from where the player is; none for a chase start.</summary>
+        public Vehicle TestSubject => Testing && !TestBehind ? testCar.Car : null;
+        ReplayCar testCar;
+        Vehicle testOwn;
+        float testGapSum, testGapMax;
+        int testFrames, testSnaps;
+        public bool Testing => testCar != null;
+        public event Action TestStarted;
 
         public bool Recording => recording != null;
         public bool Playing => car != null;
         public bool HasTake => take != null && take.Count > 1;
+        /// <summary>The take's file name once saved or loaded; else what it is.</summary>
+        public string TakeName { get; private set; } = "";
         public float TakeLength => HasTake ? take[take.Count - 1].Time : 0f;
         /// <summary>Nitro tank where the replay starts.</summary>
         public float StartNitroLevel => Playing ? Sample(time).NitroLevel : 0f;
         /// <summary>Started this frame; Car Camera turns on with it.</summary>
         public event Action Started, Stopped;
+        /// <summary>A skip moved the car this frame; Car Camera cuts to it.</summary>
+        public event Action Skipped;
 
         public void Load(IniFile ini)
         {
@@ -90,6 +159,8 @@ namespace DriftPhysics
             After = Parse(ini.GetValue("Replay", "After", "Left"), ReplayAfter.Left);
             Traffic = Parse(ini.GetValue("Replay", "Traffic", "Cleared"), ReplayTraffic.Cleared);
             SlowMotion = Clamp(ini.GetValue("Replay", "SlowMotion", 1f), 0.1f, 1f);
+            KeepDriver = ini.GetValue("Replay", "KeepDriver", true);
+            AutoSave = ini.GetValue("Replay", "AutoSave", false);
             if (!BufferOn)
             {
                 buffer.Clear();
@@ -108,7 +179,7 @@ namespace DriftPhysics
         /// <summary>Starts recording a take, or stops it and keeps it.</summary>
         public void ToggleTake()
         {
-            if (Playing)
+            if (Playing || Testing)
             {
                 return;
             }
@@ -127,7 +198,7 @@ namespace DriftPhysics
         /// <summary>The whole buffer becomes the take, and plays from InstantLength s before its end.</summary>
         public void Instant(Vehicle current)
         {
-            if (Playing)
+            if (Playing || Testing)
             {
                 return;
             }
@@ -147,12 +218,19 @@ namespace DriftPhysics
                 Notify?.Invoke("take recording stopped for the instant replay.");
             }
             take = Rebase(buffer);
+            takeLook = bufferLook;
+            TakeName = "Instant replay";
             Play(current, Math.Max(0f, TakeLength - InstantLength));
         }
 
         /// <summary>Plays the take, or stops it while it plays.</summary>
         public void TogglePlay(Vehicle current)
         {
+            if (Testing)
+            {
+                StopTest();
+                return;
+            }
             if (Playing)
             {
                 Stop();
@@ -175,7 +253,128 @@ namespace DriftPhysics
                 return;
             }
             take = Rebase(frames);
+            takeLook = recordingLook;
+            TakeName = "Not saved";
             Notify?.Invoke($"take kept: {TakeLength:0.0} s.");
+            if (AutoSave)
+            {
+                WriteTake(ReplayFiles.DefaultName(), take, takeLook);
+            }
+        }
+
+        /// <summary>Opens the game's keyboard to name the take, with the date and time to start; Enter saves it to a file.</summary>
+        public void SaveTake()
+        {
+            if (Naming)
+            {
+                return;
+            }
+            if (Playing || Testing)
+            {
+                // Its controls read the keys typed.
+                Notify?.Invoke("stop the replay to save the take.");
+                return;
+            }
+            if (Recording)
+            {
+                KeepTake(recording);
+                recording = null;
+                if (AutoSave)
+                {
+                    // KeepTake saved it.
+                    return;
+                }
+            }
+            if (!HasTake)
+            {
+                Notify?.Invoke("no take yet.");
+                return;
+            }
+            naming = take;
+            namingLook = takeLook;
+            Function.Call(Hash.DISPLAY_ONSCREEN_KEYBOARD, 6, "FMMC_KEY_TIP8", "", ReplayFiles.DefaultName(), "", "", "", MaxNameLength);
+        }
+
+        /// <summary>While the keyboard is open to name a take: saves it on Enter, or not on Esc.</summary>
+        void UpdateNaming()
+        {
+            if (!Naming)
+            {
+                return;
+            }
+            // 0 while typing, 1 when entered, 2 when cancelled, 3 when it isn't showing.
+            int state = Function.Call<int>(Hash.UPDATE_ONSCREEN_KEYBOARD);
+            if (state == 0)
+            {
+                return;
+            }
+            List<ReplayFrame> frames = naming;
+            naming = null;
+            if (state != 1)
+            {
+                Notify?.Invoke("take not saved.");
+                return;
+            }
+            WriteTake(Function.Call<string>(Hash.GET_ONSCREEN_KEYBOARD_RESULT), frames, namingLook);
+        }
+
+        void WriteTake(string name, List<ReplayFrame> frames, VehicleLook look)
+        {
+            try
+            {
+                name = ReplayFiles.Save(FilesDir, name, frames, look);
+                if (frames == take)
+                {
+                    TakeName = name;
+                }
+                Notify?.Invoke($"take saved: {name}.");
+                ReadFiles();
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Notify?.Invoke("~r~take not saved: " + e.Message);
+            }
+        }
+
+        /// <summary>Reads the list of replay files again.</summary>
+        public void ReadFiles()
+        {
+            try
+            {
+                Files = ReplayFiles.List(FilesDir);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Files = new List<ReplayFileInfo>();
+            }
+        }
+
+        /// <summary>Makes a file the take; notes when its car differs from the player's.</summary>
+        public void LoadTake(ReplayFileInfo file, Vehicle current)
+        {
+            if (Playing || Testing)
+            {
+                return;
+            }
+            if (Recording)
+            {
+                recording = null;
+                Notify?.Invoke("take recording stopped for the file.");
+            }
+            try
+            {
+                take = ReplayFiles.Load(file.Path, out takeLook);
+                index = 0;
+                TakeName = file.Name;
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
+            {
+                Notify?.Invoke("~r~take not loaded: " + (e is EndOfStreamException ? "the file is cut short." : e.Message));
+                return;
+            }
+            string note = takeLook != null && current != null && current.Exists() && current.Model.Hash != takeLook.Model
+                ? $" Recorded in the {takeLook.Name}; plays on this car." : "";
+            Notify?.Invoke($"take loaded: {file.Name}.{note}");
         }
 
         void Play(Vehicle current, float startAt = 0f)
@@ -199,16 +398,213 @@ namespace DriftPhysics
             index = 0;
             Function.Call(Hash.SET_VEHICLE_FIXED, car);
             MoveTo(Sample(time));
+            StartWorld(car);
+            driver = player;
+            driverCouldFly = Function.Call<bool>(Hash.GET_PED_CONFIG_FLAG, player, 32, true);
+            HoldDriver();
+            Started?.Invoke();
+        }
+
+        /// <summary>Clears traffic along the take, per the Traffic choice, and pauses the clock, at a replay's start.</summary>
+        void StartWorld(Vehicle own)
+        {
             if (Traffic == ReplayTraffic.Cleared)
             {
-                ClearAlongTake();
+                ClearAlongTake(own);
             }
             pausedClock = !ClockPaused();
             if (pausedClock)
             {
                 Function.Call(Hash.PAUSE_CLOCK, true);
             }
-            Started?.Invoke();
+        }
+
+        /// <summary>With KeepDriver, the player can't be thrown through the windscreen; each frame, for a change in the menu.</summary>
+        void HoldDriver()
+        {
+            if (driver != null && driver.Exists())
+            {
+                Function.Call(Hash.SET_PED_CONFIG_FLAG, driver, 32, driverCouldFly && !KeepDriver);
+            }
+        }
+
+        /// <summary>Runs the clock again if the replay paused it, and the game at full speed.</summary>
+        void EndWorld()
+        {
+            if (pausedClock)
+            {
+                Function.Call(Hash.PAUSE_CLOCK, false);
+                // Running again from now, so the next replay doesn't take it as paused.
+                clockChanged = Game.GameTime;
+                pausedClock = false;
+            }
+            Function.Call(Hash.SET_TIME_SCALE, 1f);
+        }
+
+        /// <summary>
+        /// Replay car test: a copy of the player's car, spawned at the take's first frame, plays the take, while the player
+        /// drives on. Again stops it.
+        /// </summary>
+        public void ToggleTest(Vehicle current)
+        {
+            if (Testing)
+            {
+                StopTest();
+                return;
+            }
+            if (Playing)
+            {
+                return;
+            }
+            if (recording != null)
+            {
+                KeepTake(recording);
+                recording = null;
+            }
+            if (!HasTake)
+            {
+                Notify?.Invoke("no take yet.");
+                return;
+            }
+            Ped player = Game.Player.Character;
+            if (current == null || !current.Exists() || current.IsDead || current.Driver != player)
+            {
+                Notify?.Invoke("get in a car first.");
+                return;
+            }
+            index = 0;
+            // The car the take was recorded in, which can differ from the player's.
+            testCar = ReplayCar.Spawn(takeLook ?? VehicleLook.Of(current), take[0], TestClone);
+            if (testCar == null)
+            {
+                Notify?.Invoke("~r~replay car not created.");
+                return;
+            }
+            testOwn = current;
+            time = 0f;
+            testGapSum = testGapMax = 0f;
+            testFrames = testSnaps = 0;
+            testWait = 0f;
+            if (TestBehind)
+            {
+                PutBehind(testOwn, testCar.Car, take[0]);
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, testCar.Car, true);
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, true);
+                testWait = TestCountdown;
+            }
+            StartWorld(testOwn);
+            TestStarted?.Invoke();
+        }
+
+        /// <summary>Puts a car behind another at a take's first frame, facing the same way, at its height above the ground.</summary>
+        static void PutBehind(Vehicle own, Vehicle ahead, ReplayFrame first)
+        {
+            own.Model.GetDimensions(out Vector3 ownMin, out Vector3 ownMax);
+            ahead.Model.GetDimensions(out Vector3 aheadMin, out _);
+            Vector3 forward = first.Rotation * Vector3.RelativeFront;
+            Vector3 place = first.Position + forward * (aheadMin.Y - ownMax.Y - BehindGap);
+            float above = first.Position.Z - Ground(first.Position);
+            float ground = Ground(place);
+            if (!float.IsNaN(above) && !float.IsNaN(ground))
+            {
+                place.Z = ground + above;
+            }
+            Function.Call(Hash.REQUEST_COLLISION_AT_COORD, place.X, place.Y, place.Z);
+            Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, own, place.X, place.Y, place.Z, false, false, false);
+            own.Quaternion = first.Rotation;
+            own.Velocity = Vector3.Zero;
+        }
+
+        /// <summary>Ground height under a point, from 2 m above it; NaN where there's none loaded.</summary>
+        static float Ground(Vector3 p)
+        {
+            var z = new OutputArgument();
+            return Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, p.X, p.Y, p.Z + 2f, z, false, false) ? z.GetResult<float>() : float.NaN;
+        }
+
+        void StopTest()
+        {
+            if (testCar == null)
+            {
+                return;
+            }
+            float mean = testFrames > 0 ? testGapSum / testFrames : 0f;
+            Notify?.Invoke($"replay car test, {(testCar.Driver != null ? "clone" : "no")} driver: gap {mean:0.00} m on average, {testGapMax:0.0} m at most; moved onto the take {testSnaps} times.");
+            testCar.Delete();
+            testCar = null;
+            if (testWait > 0f && testOwn != null && testOwn.Exists())
+            {
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, false);
+            }
+            testWait = 0f;
+            testOwn = null;
+            if (focused)
+            {
+                Function.Call(Hash.CLEAR_FOCUS);
+                focused = false;
+            }
+            EndWorld();
+            Stopped?.Invoke();
+        }
+
+        void DriveTest()
+        {
+            Ped player = Game.Player.Character;
+            if (!testCar.Usable || testOwn == null || !testOwn.Exists() || !player.IsInVehicle(testOwn) || player.IsDead
+                || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE))
+            {
+                StopTest();
+                return;
+            }
+            Function.Call(Hash.SET_TIME_SCALE, SlowMotion);
+            HoldWorld();
+            foreach (Control control in Blocked)
+            {
+                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)control, true);
+            }
+            if (testWait > 0f)
+            {
+                testWait -= Game.LastFrameTime;
+                Vector3 own = testOwn.Position;
+                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, own.X, own.Y, own.Z);
+                if (testWait > 0f)
+                {
+                    timeLabel.Caption = $"Replay car test  starting in {Math.Ceiling(testWait):0}";
+                    timeLabel.Draw();
+                    return;
+                }
+                // Both go at the take's first speed.
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, testCar.Car, false);
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, testOwn, false);
+                MoveTo(testCar.Car, take[0]);
+                testOwn.Velocity = take[0].Velocity;
+            }
+            time += Game.LastFrameTime;
+            if (time >= TakeLength)
+            {
+                StopTest();
+                return;
+            }
+            testCar.Drive(take, time, out float gap, out bool snapped);
+            if (TestFocus)
+            {
+                // The world loads around the replay car, ahead along its path, and collision around the player's car.
+                Vector3 p = testCar.Car.Position, v = testCar.Car.Velocity, own = testOwn.Position;
+                Function.Call(Hash.SET_FOCUS_POS_AND_VEL, p.X, p.Y, p.Z, v.X, v.Y, v.Z);
+                Function.Call(Hash.REQUEST_COLLISION_AT_COORD, own.X, own.Y, own.Z);
+                focused = true;
+            }
+            else if (focused)
+            {
+                Function.Call(Hash.CLEAR_FOCUS);
+                focused = false;
+            }
+            testGapSum += gap;
+            testGapMax = Math.Max(testGapMax, gap);
+            testFrames++;
+            testSnaps += snapped ? 1 : 0;
+            timeLabel.Caption = $"Replay car test  {time:0.0} / {TakeLength:0.0} s  gap {gap:0.00} m  average {testGapSum / testFrames:0.00} m  moved onto take {testSnaps}{(testCar.IsDummy ? "  dummy" : "")}";
+            timeLabel.Draw();
         }
 
         public void Stop()
@@ -217,19 +613,23 @@ namespace DriftPhysics
             {
                 return;
             }
+            if (paused && car.Exists())
+            {
+                Function.Call(Hash.FREEZE_ENTITY_POSITION, car, false);
+            }
+            paused = false;
             if (After == ReplayAfter.Back && car.Exists())
             {
                 Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, car, backPosition.X, backPosition.Y, backPosition.Z, false, false, false);
                 car.Quaternion = backRotation;
                 car.Velocity = backVelocity;
             }
-            if (pausedClock)
+            EndWorld();
+            if (driver != null && driver.Exists())
             {
-                Function.Call(Hash.PAUSE_CLOCK, false);
-                // Running again from now, so the next replay doesn't take it as paused.
-                clockChanged = Game.GameTime;
+                Function.Call(Hash.SET_PED_CONFIG_FLAG, driver, 32, driverCouldFly);
             }
-            Function.Call(Hash.SET_TIME_SCALE, 1f);
+            driver = null;
             car = null;
             Stopped?.Invoke();
         }
@@ -264,9 +664,16 @@ namespace DriftPhysics
         /// </summary>
         public void Update(VehicleState state, bool hasCar, Nitro nitro)
         {
+            UpdateNaming();
             WatchClock();
+            if (Testing)
+            {
+                DriveTest();
+                return;
+            }
             if (Playing)
             {
+                HoldDriver();
                 Drive(state);
                 return;
             }
@@ -289,6 +696,7 @@ namespace DriftPhysics
                 {
                     buffer.Clear();
                     bufferVehicle = state.Vehicle.Handle;
+                    bufferLook = VehicleLook.Of(state.Vehicle);
                     bufferTime = 0f;
                 }
                 bufferTime += dt;
@@ -308,12 +716,17 @@ namespace DriftPhysics
                     recording = null;
                     return;
                 }
+                if (recording.Count == 0)
+                {
+                    recordingLook = VehicleLook.Of(state.Vehicle);
+                }
                 recordingVehicle = state.Vehicle.Handle;
                 recordingTime += dt;
                 frame.Time = recordingTime;
                 recording.Add(frame);
                 if (recordingTime >= MaxTakeLength)
                 {
+                    Notify?.Invoke("take reached the 5-minute limit; recording stopped.");
                     KeepTake(recording);
                     recording = null;
                 }
@@ -323,6 +736,7 @@ namespace DriftPhysics
         public void Dispose()
         {
             Stop();
+            StopTest();
         }
 
         ReplayFrame Measure(VehicleState state, Nitro nitro)
@@ -335,6 +749,7 @@ namespace DriftPhysics
                 Rotation = v.Quaternion,
                 Spin = state.WorldSpin,
                 Steer = state.SteerInput,
+                SteerAngle = state.SteeringAngle,
                 Throttle = state.ThrottleInput,
                 Brake = state.BrakeInput,
                 Handbrake = state.HandbrakeInput,
@@ -352,9 +767,40 @@ namespace DriftPhysics
             }
             Function.Call(Hash.SET_TIME_SCALE, SlowMotion);
             HoldWorld();
-            // Getting out mid-take would leave the car driving itself.
-            Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleExit, true);
-            time += Game.LastFrameTime;
+            foreach (Control control in Blocked)
+            {
+                Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)control, true);
+            }
+            float dt = Game.LastFrameTime;
+            ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn);
+            // Throttle and brake scrub the take, unless the manual drone flies on them.
+            bool scrub = !CameraFlies && Math.Abs(forward) > DeadZone;
+            CameraForward = CameraFlies ? forward : 0f;
+            CameraSteer = steer;
+            CameraVertical = vertical;
+            CameraHorn = horn;
+            if (pause)
+            {
+                SetPaused(!paused);
+            }
+            if (skip != 0)
+            {
+                Seek(time + skip * SkipLength);
+                if (Playing)
+                {
+                    Skipped?.Invoke();
+                }
+            }
+            if (scrub)
+            {
+                Seek(time + forward * ScrubSpeed * dt);
+            }
+            ShowTime(paused || scrub || skip != 0);
+            if (!Playing || paused || scrub)
+            {
+                return;
+            }
+            time += dt;
             if (time >= TakeLength)
             {
                 Stop();
@@ -371,11 +817,14 @@ namespace DriftPhysics
                 // Keeps the recorded speed through another vehicle, which the crash knocks aside.
                 car.Velocity = f.Velocity;
             }
-            Correct(f, state);
+            Correct(car, f, state.Vehicle == car ? state.AppliedWorldSpin : f.Spin);
         }
 
-        /// <summary>Nudges the car's velocity and spin toward the recording, or moves it there when it strays too far.</summary>
-        void Correct(ReplayFrame f, VehicleState state)
+        /// <summary>
+        /// Nudges a car's velocity and spin toward the recording, from its spin in world axes this frame, or moves it there
+        /// when it strays too far; true when it was moved.
+        /// </summary>
+        internal static bool Correct(Vehicle car, ReplayFrame f, Vector3 spin)
         {
             Vector3 gap = f.Position - car.Position;
             Quaternion turn = f.Rotation * Quaternion.Invert(car.Quaternion);
@@ -386,8 +835,8 @@ namespace DriftPhysics
             float angle = 2f * (float)Math.Acos(Math.Min(1f, turn.W));
             if (gap.Length() > SnapDistance || angle * 180f / Math.PI > SnapAngle)
             {
-                MoveTo(f);
-                return;
+                MoveTo(car, f);
+                return true;
             }
             float dt = Game.LastFrameTime;
             float blend = 1f - (float)Math.Exp(-VelocityBlend * dt);
@@ -397,9 +846,9 @@ namespace DriftPhysics
             Vector3 axis = new Vector3(turn.X, turn.Y, turn.Z);
             float sin = axis.Length();
             Vector3 pull = sin > 1e-5f ? axis / sin * (angle * RotationGain) : Vector3.Zero;
-            Vector3 spin = state.Vehicle == car ? state.AppliedWorldSpin : f.Spin;
             Vector3 target = spin + (f.Spin + pull - spin) * blend;
             car.LocalRotationVelocity = ToLocal(car, target);
+            return false;
         }
 
         /// <summary>The car is touching another vehicle.</summary>
@@ -415,8 +864,96 @@ namespace DriftPhysics
             return false;
         }
 
-        /// <summary>Puts the car at a frame's place, rotation, velocity, and spin at once.</summary>
-        void MoveTo(ReplayFrame f)
+        /// <summary>Goes to time t of the take at once, the car with it; past the end, the replay stops.</summary>
+        void Seek(float t)
+        {
+            if (t >= TakeLength)
+            {
+                Stop();
+                return;
+            }
+            t = Math.Max(0f, t);
+            if (t < time)
+            {
+                index = 0;
+            }
+            time = t;
+            MoveTo(Sample(time));
+        }
+
+        void SetPaused(bool on)
+        {
+            paused = on;
+            Function.Call(Hash.FREEZE_ENTITY_POSITION, car, on);
+            if (!on)
+            {
+                // Its speed and spin back, as at that frame.
+                MoveTo(Sample(time));
+            }
+        }
+
+        /// <summary>
+        /// The player's controls during a replay, read from the keys and the gamepad's own buttons, since the car's controls
+        /// carry the recorded inputs: forward and back, -1 to 1; steering, positive right; up and down, positive up; and presses.
+        /// </summary>
+        void ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn)
+        {
+            if (Game.LastInputMethod == InputMethod.GamePad)
+            {
+                forward = Dead(GameApi.GetControlValue(Control.ScriptRT) - GameApi.GetControlValue(Control.ScriptLT));
+                steer = Dead(GameApi.GetControlValue(Control.ScriptLeftAxisX));
+                vertical = Dead(-GameApi.GetControlValue(Control.ScriptLeftAxisY));
+                pause = JustPressed(Control.ScriptRB);
+                skip = JustPressed(Control.ScriptPadRight) ? 1 : JustPressed(Control.ScriptPadLeft) ? -1 : 0;
+                horn = JustPressed(Control.ScriptLS);
+                return;
+            }
+            forward = (Game.IsKeyPressed(Keys.W) ? 1f : 0f) - (Game.IsKeyPressed(Keys.S) ? 1f : 0f);
+            steer = (Game.IsKeyPressed(Keys.D) ? 1f : 0f) - (Game.IsKeyPressed(Keys.A) ? 1f : 0f);
+            // Up and Down fly the manual drone up and down, as the left stick.
+            vertical = CameraFlies ? (Game.IsKeyPressed(Keys.Up) ? 1f : 0f) - (Game.IsKeyPressed(Keys.Down) ? 1f : 0f) : 0f;
+            pause = KeyPress(Keys.Space, ref spaceHeld);
+            bool right = KeyPress(Keys.Right, ref rightHeld), left = KeyPress(Keys.Left, ref leftHeld);
+            skip = right ? 1 : left ? -1 : 0;
+            horn = KeyPress(Keys.E, ref hornHeld);
+        }
+
+        bool spaceHeld, rightHeld, leftHeld, hornHeld;
+
+        static bool KeyPress(Keys key, ref bool held)
+        {
+            bool now = Game.IsKeyPressed(key);
+            bool pressed = now && !held;
+            held = now;
+            return pressed;
+        }
+
+        static float Dead(float value) => Math.Abs(value) < DeadZone ? 0f : value;
+
+        static bool JustPressed(Control control) => Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, (int)control);
+
+        readonly TextElement timeLabel = new TextElement("", new PointF(640f, 670f), 0.4f, Color.White, GTA.UI.Font.ChaletLondon, Alignment.Center) { Shadow = true, Outline = true };
+
+        /// <summary>The replay's time, while paused, scrubbing, or just skipped, unless ShowTime is off.</summary>
+        void ShowTime(bool now)
+        {
+            if (now)
+            {
+                timeShownUntil = Game.GameTime + 1000;
+            }
+            if (TimeShown && Game.GameTime < timeShownUntil)
+            {
+                timeLabel.Caption = (paused ? "Paused  " : "") + $"{time:0.0} / {TakeLength:0.0} s";
+                timeLabel.Draw();
+            }
+        }
+
+        int timeShownUntil;
+
+        void MoveTo(ReplayFrame f) => MoveTo(car, f);
+
+        /// <summary>Puts a car at a frame's place, rotation, velocity, and spin at once.</summary>
+        internal static void MoveTo(Vehicle car, ReplayFrame f)
         {
             Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, car, f.Position.X, f.Position.Y, f.Position.Z, false, false, false);
             car.Quaternion = f.Rotation;
@@ -424,8 +961,13 @@ namespace DriftPhysics
             car.LocalRotationVelocity = ToLocal(car, f.Spin);
         }
 
-        /// <summary>The take at time t, between its frames: place and rotation blended, inputs from the earlier frame.</summary>
-        ReplayFrame Sample(float t)
+        ReplayFrame Sample(float t) => Sample(take, t, ref index);
+
+        /// <summary>
+        /// A take at time t, between its frames: place and rotation blended, inputs from the earlier frame. index is where the
+        /// last search ended; set it to 0 to go back in time.
+        /// </summary>
+        internal static ReplayFrame Sample(List<ReplayFrame> take, float t, ref int index)
         {
             while (index < take.Count - 2 && take[index + 1].Time <= t)
             {
@@ -440,6 +982,7 @@ namespace DriftPhysics
             f.Velocity = Vector3.Lerp(a.Velocity, b.Velocity, s);
             f.Rotation = Quaternion.Slerp(a.Rotation, b.Rotation, s);
             f.Spin = Vector3.Lerp(a.Spin, b.Spin, s);
+            f.SteerAngle = a.SteerAngle + (b.SteerAngle - a.SteerAngle) * s;
             return f;
         }
 
@@ -464,8 +1007,8 @@ namespace DriftPhysics
             Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, density, density);
         }
 
-        /// <summary>Removes traffic and peds near the take's path, but no mission or kept vehicles and peds.</summary>
-        void ClearAlongTake()
+        /// <summary>Removes traffic and peds near the take's path, but the player's car, own, and no mission or kept vehicles and peds.</summary>
+        void ClearAlongTake(Vehicle own)
         {
             Vector3 last = new Vector3(float.MaxValue, 0f, 0f);
             Ped player = Game.Player.Character;
@@ -478,7 +1021,7 @@ namespace DriftPhysics
                 last = f.Position;
                 foreach (Vehicle v in World.GetNearbyVehicles(f.Position, ClearRadius))
                 {
-                    if (v.Handle == car.Handle || v.IsPersistent)
+                    if (v.Handle == own.Handle || v.IsPersistent)
                     {
                         continue;
                     }
@@ -534,7 +1077,7 @@ namespace DriftPhysics
             return rebased;
         }
 
-        static Vector3 ToLocal(Vehicle v, Vector3 world)
+        internal static Vector3 ToLocal(Vehicle v, Vector3 world)
         {
             return new Vector3(Vector3.Dot(world, v.RightVector), Vector3.Dot(world, v.ForwardVector), Vector3.Dot(world, v.UpVector));
         }
