@@ -33,7 +33,10 @@ jobs:
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
-          else { $v = '1.6.0-dev.' + $env:GITHUB_SHA.Substring(0, 7) }
+          else {
+            $base = (Select-Xml -Path DriftPhysicsV/DriftPhysicsV.csproj -XPath '//Version').Node.InnerText
+            $v = "$base-dev." + $env:GITHUB_SHA.Substring(0, 7)
+          }
           "VERSION=$v" >> $env:GITHUB_ENV
 
       - name: Build DriftPhysicsV

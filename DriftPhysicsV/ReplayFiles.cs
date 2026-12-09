@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using GTA.Math;
@@ -32,7 +33,7 @@ namespace DriftPhysics
         public const int Listed = 20;
 
         /// <summary>Name of a file saved now, with no name given: the date and time.</summary>
-        public static string DefaultName() => DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+        public static string DefaultName() => DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Saves a take under name, cleaned of characters a file name can't have, or the date and time when none is left;

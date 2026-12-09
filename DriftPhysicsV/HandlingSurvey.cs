@@ -22,7 +22,7 @@ namespace DriftPhysics
         public static string Write(string dumpDir, out int count)
         {
             Directory.CreateDirectory(dumpDir);
-            string path = Path.Combine(dumpDir, "vanilla-survey-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
+            string path = Path.Combine(dumpDir, "vanilla-survey-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv");
             HandlingFields.Field[] fields = HandlingFields.All.Values.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
             var header = new List<string> { "model", "handling", "class", "length", "width", "height" };

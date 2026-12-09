@@ -77,6 +77,9 @@ namespace DriftPhysics
         float master;
         volatile bool gameMuted;
         int lastTick = Environment.TickCount;
+        /// <summary>First waveOutWrite error on the mixing thread, or 0; added to Messages once by Update.</summary>
+        volatile int writeError;
+        bool writeErrorReported;
 
         /// <summary>Files that failed to load, and why; each once.</summary>
         public readonly List<string> Messages = new List<string>();
@@ -165,6 +168,11 @@ namespace DriftPhysics
             lastTick = Environment.TickCount;
             gameMuted = Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE) || Game.IsPaused
                 || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT) || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE);
+            if (writeError != 0 && !writeErrorReported)
+            {
+                writeErrorReported = true;
+                Messages.Add("audio device: waveOutWrite error " + writeError);
+            }
         }
 
         bool Open()
@@ -206,7 +214,14 @@ namespace DriftPhysics
                 headers[i] = Marshal.AllocHGlobal(headerSize);
                 var header = new WaveHeader { lpData = buffers[i], dwBufferLength = (uint)(BufferFrames * 4) };
                 Marshal.StructureToPtr(header, headers[i], false);
-                waveOutPrepareHeader(device, headers[i], (uint)headerSize);
+                int prepared = waveOutPrepareHeader(device, headers[i], (uint)headerSize);
+                if (prepared != 0)
+                {
+                    Messages.Add("audio device: waveOutPrepareHeader error " + prepared);
+                    Release(i);
+                    openFailed = true;
+                    return false;
+                }
             }
             running = true;
             thread = new Thread(MixLoop) { IsBackground = true, Name = "DriftPhysicsV audio", Priority = ThreadPriority.Highest };
@@ -235,8 +250,13 @@ namespace DriftPhysics
                     }
                     Fill(pcm);
                     Marshal.Copy(pcm, 0, buffers[i], pcm.Length);
-                    free[i] = false;
-                    waveOutWrite(device, headers[i], (uint)headerSize);
+                    int result = waveOutWrite(device, headers[i], (uint)headerSize);
+                    // A refused buffer is written again on the next pass.
+                    free[i] = result != 0;
+                    if (result != 0 && writeError == 0)
+                    {
+                        writeError = result;
+                    }
                 }
                 ready.WaitOne(50);
             }
@@ -303,21 +323,30 @@ namespace DriftPhysics
             running = false;
             ready.Set();
             thread.Join(500);
-            waveOutReset(device);
-            int headerSize = Marshal.SizeOf(typeof(WaveHeader));
-            for (int i = 0; i < BufferCount; i++)
-            {
-                waveOutUnprepareHeader(device, headers[i], (uint)headerSize);
-                Marshal.FreeHGlobal(headers[i]);
-                Marshal.FreeHGlobal(buffers[i]);
-            }
-            waveOutClose(device);
-            device = IntPtr.Zero;
-            ready.Dispose();
+            _ = waveOutReset(device);
+            Release(BufferCount);
             lock (sync)
             {
                 voices.Clear();
             }
+        }
+
+        /// <summary>Unprepares the first prepared headers, frees the buffers, and closes the device; errors are ignored.</summary>
+        void Release(int prepared)
+        {
+            int headerSize = Marshal.SizeOf(typeof(WaveHeader));
+            for (int i = 0; i < BufferCount; i++)
+            {
+                if (i < prepared)
+                {
+                    _ = waveOutUnprepareHeader(device, headers[i], (uint)headerSize);
+                }
+                Marshal.FreeHGlobal(headers[i]);
+                Marshal.FreeHGlobal(buffers[i]);
+            }
+            _ = waveOutClose(device);
+            device = IntPtr.Zero;
+            ready.Dispose();
         }
 
         /// <summary>A 16-bit PCM WAV file, mono or stereo, as stereo samples at Rate.</summary>
