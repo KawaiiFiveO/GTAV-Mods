@@ -207,7 +207,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// A spawned car that plays a take: its velocity and spin corrected toward the recording each frame, as the player's car
-    /// in a replay, and the recorded throttle, brake, handbrake, and wheel angle written to it, since only the player's car
+    /// in a replay, and the recorded throttle, brake, handbrake, and wheel angle written to it; only the player's car
     /// takes inputs through its controls. Driven by a clone of the player, with its AI's reactions blocked, or by no one.
     /// </summary>
     sealed class ReplayCar
@@ -248,7 +248,7 @@ namespace DriftPhysics
                     Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, driver, true);
                     Function.Call(Hash.SET_PED_CAN_BE_DRAGGED_OUT, driver, false);
                     Function.Call(Hash.SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, driver, 1);
-                    // Not thrown through the windscreen in a crash.
+                    // Not thrown through the windshield in a crash.
                     Function.Call(Hash.SET_PED_CONFIG_FLAG, driver, 32, false);
                     Function.Call(Hash.SET_ENTITY_INVINCIBLE, driver, true);
                     replayCar.Driver = driver;
@@ -286,13 +286,19 @@ namespace DriftPhysics
                 return;
             }
             nextClean = Game.GameTime + CleanMs;
-            if (Car.BodyHealth < 1000f || Car.EngineHealth < 1000f)
-            {
-                Function.Call(Hash.SET_VEHICLE_FIXED, Car);
-            }
-            Function.Call(Hash.SET_VEHICLE_DEFORMATION_FIXED, Car);
-            Function.Call(Hash.REMOVE_DECALS_FROM_VEHICLE, Car);
+            Repair(Car);
             Function.Call(Hash.SET_VEHICLE_DIRT_LEVEL, Car, 0f);
+        }
+
+        /// <summary>Takes off scratches and dents; repaired too if its health dropped.</summary>
+        internal static void Repair(Vehicle car)
+        {
+            if (car.BodyHealth < 1000f || car.EngineHealth < 1000f)
+            {
+                Function.Call(Hash.SET_VEHICLE_FIXED, car);
+            }
+            Function.Call(Hash.SET_VEHICLE_DEFORMATION_FIXED, car);
+            Function.Call(Hash.REMOVE_DECALS_FROM_VEHICLE, car);
         }
 
         /// <summary>
@@ -304,6 +310,7 @@ namespace DriftPhysics
             ReplayFrame f = Replay.Sample(take, t, ref index);
             KeepClean();
             Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Car, true, true, false);
+            Replay.KeepGear(Car, f, "replay car " + Car.Handle);
             // Brake while rolling backward was the reverse pedal.
             bool reversing = Vector3.Dot(Car.Velocity, Car.ForwardVector) < -0.5f;
             Car.SteeringAngle = f.SteerAngle;
@@ -346,6 +353,77 @@ namespace DriftPhysics
         {
             Vector3 s = v.LocalRotationVelocity;
             return v.RightVector * s.X + v.ForwardVector * s.Y + v.UpVector * s.Z;
+        }
+    }
+
+    /// <summary>
+    /// The player's car made invulnerable during a replay, as replay cars are, with scratches and dents taken off once a
+    /// second; its own settings put back after. Visible damage, breaking, and strength can't be read, and go back to the
+    /// game's defaults.
+    /// </summary>
+    sealed class CarProtection
+    {
+        const int CleanMs = 1000;
+        Vehicle car;
+        bool invincible, tiresBurst, wheelsBreak;
+        readonly OutputArgument[] proofs = new OutputArgument[8];
+        readonly bool[] saved = new bool[8];
+        int nextClean;
+
+        public void Apply(Vehicle v)
+        {
+            Restore();
+            if (v == null || !v.Exists())
+            {
+                return;
+            }
+            car = v;
+            invincible = car.IsInvincible;
+            tiresBurst = car.CanTiresBurst;
+            wheelsBreak = car.CanWheelsBreak;
+            for (int i = 0; i < proofs.Length; i++)
+            {
+                proofs[i] = new OutputArgument();
+            }
+            Function.Call((Hash)0xBE8CD9BE829BBEBF, car, proofs[0], proofs[1], proofs[2], proofs[3], proofs[4], proofs[5], proofs[6], proofs[7]); // GET_ENTITY_PROOFS
+            for (int i = 0; i < proofs.Length; i++)
+            {
+                saved[i] = proofs[i].GetResult<bool>();
+            }
+            Function.Call(Hash.SET_ENTITY_INVINCIBLE, car, true);
+            Function.Call(Hash.SET_ENTITY_PROOFS, car, true, true, true, true, true, true, saved[6], true);
+            Function.Call(Hash.SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED, car, false);
+            Function.Call(Hash.SET_VEHICLE_TYRES_CAN_BURST, car, false);
+            Function.Call(Hash.SET_VEHICLE_WHEELS_CAN_BREAK, car, false);
+            Function.Call(Hash.SET_VEHICLE_CAN_BREAK, car, false);
+            Function.Call(Hash.SET_VEHICLE_STRONG, car, true);
+            nextClean = 0;
+        }
+
+        /// <summary>Call every frame of the replay.</summary>
+        public void KeepClean()
+        {
+            if (car == null || !car.Exists() || Game.GameTime < nextClean)
+            {
+                return;
+            }
+            nextClean = Game.GameTime + CleanMs;
+            ReplayCar.Repair(car);
+        }
+
+        public void Restore()
+        {
+            if (car != null && car.Exists())
+            {
+                Function.Call(Hash.SET_ENTITY_INVINCIBLE, car, invincible);
+                Function.Call(Hash.SET_ENTITY_PROOFS, car, saved[0], saved[1], saved[2], saved[3], saved[4], saved[5], saved[6], saved[7]);
+                Function.Call(Hash.SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED, car, true);
+                Function.Call(Hash.SET_VEHICLE_TYRES_CAN_BURST, car, tiresBurst);
+                Function.Call(Hash.SET_VEHICLE_WHEELS_CAN_BREAK, car, wheelsBreak);
+                Function.Call(Hash.SET_VEHICLE_CAN_BREAK, car, true);
+                Function.Call(Hash.SET_VEHICLE_STRONG, car, false);
+            }
+            car = null;
         }
     }
 }

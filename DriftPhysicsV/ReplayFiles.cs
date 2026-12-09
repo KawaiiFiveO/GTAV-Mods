@@ -27,7 +27,7 @@ namespace DriftPhysics
     {
         const string Extension = ".dpvreplay";
         const uint Tag = 0x52565044; // "DPVR"
-        public const int Version = 1;
+        public const int Version = 2;
         /// <summary>Files the menu lists, newest first.</summary>
         public const int Listed = 20;
 
@@ -68,6 +68,7 @@ namespace DriftPhysics
                     Write(w, f.Spin);
                     w.Write(f.Steer); w.Write(f.Throttle); w.Write(f.Brake); w.Write(f.SteerAngle); w.Write(f.NitroLevel);
                     w.Write((byte)((f.Handbrake ? 1 : 0) | (f.Nitro ? 2 : 0)));
+                    w.Write((sbyte)f.Gear);
                 }
             }
             return Path.GetFileNameWithoutExtension(path);
@@ -114,7 +115,7 @@ namespace DriftPhysics
         {
             using (var r = new BinaryReader(File.OpenRead(path)))
             {
-                ReadHeader(r, out int count, out _, out look);
+                int version = ReadHeader(r, out int count, out _, out look);
                 var take = new List<ReplayFrame>(count);
                 for (int i = 0; i < count; i++)
                 {
@@ -134,6 +135,7 @@ namespace DriftPhysics
                     byte flags = r.ReadByte();
                     f.Handbrake = (flags & 1) != 0;
                     f.Nitro = (flags & 2) != 0;
+                    f.Gear = version >= 2 ? r.ReadSByte() : -1;
                     take.Add(f);
                 }
                 if (take.Count < 2)
@@ -144,7 +146,8 @@ namespace DriftPhysics
             }
         }
 
-        static void ReadHeader(BinaryReader r, out int count, out float length, out VehicleLook look)
+        /// <summary>Reads the header; returns the format version.</summary>
+        static int ReadHeader(BinaryReader r, out int count, out float length, out VehicleLook look)
         {
             if (r.ReadUInt32() != Tag)
             {
@@ -158,6 +161,7 @@ namespace DriftPhysics
             count = r.ReadInt32();
             length = r.ReadSingle();
             look = r.ReadBoolean() ? VehicleLook.Read(r) : null;
+            return version;
         }
 
         static void Write(BinaryWriter w, Vector3 v)

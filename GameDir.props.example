@@ -1,6 +1,9 @@
 <Project>
-  <!-- Copy this file to GameDir.props and set the path to your GTA V install (the folder with GTA5.exe). -->
+  <!-- Copy this file to GameDir.props and set the paths to your GTA V installs (the folders with GTA5.exe). -->
   <PropertyGroup>
+    <!-- Legacy; builds compile against its ScriptHookVDotNet3.dll. -->
     <GameDir>C:\Path\To\Grand Theft Auto V</GameDir>
+    <!-- Optional: Enhanced, for deploy.ps1. -->
+    <EnhancedGameDir></EnhancedGameDir>
   </PropertyGroup>
 </Project>

@@ -16,7 +16,7 @@ namespace DriftPhysics
     }
 
     /// <summary>
-    /// Circles around the wheels: drawn on, gone over again, then broken up. DriftFx draws them. Uses no game calls, so
+    /// Circles around the wheels: drawn on, gone over again, then broken up. DriftFx draws them. Uses no game calls;
     /// tools/driftfx_preview runs it too.
     /// </summary>
     sealed class WheelCircles

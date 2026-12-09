@@ -17,6 +17,8 @@ namespace DriftPhysics
         public List<ReplayFrame> Take;
         public VehicleLook Look;
         public string Name;
+        /// <summary>Name of the replay file it was loaded from or saved to; null for none.</summary>
+        public string File;
         int palette;
         public ReplayCar Car;
         LayerFx fx;
@@ -126,13 +128,16 @@ namespace DriftPhysics
             fx = effects;
         }
 
-        /// <summary>The car's DriftFX and light trails, at time t, full or lighter; during playback only.</summary>
-        public void UpdateFx(float t, bool full)
+        /// <summary>
+        /// The car's DriftFX, full or lighter, and light trails, each if shown, at time t; during playback only. No jumps are
+        /// detected while a scrub moves the car.
+        /// </summary>
+        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true)
         {
             if (fx != null && Vehicle != null)
             {
                 fx.SetFull(full);
-                fx.Update(Car.Car, Sample(t));
+                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails);
             }
         }
 
@@ -160,21 +165,24 @@ namespace DriftPhysics
         readonly DriftDetector drift = new DriftDetector();
         readonly AirDetector air = new AirDetector();
         readonly NearMissDetector nearMiss = new NearMissDetector();
+        readonly DriftFx player;
         float minSlipSpeed;
 
-        /// <summary>Lighter than the player's, unless full: the main replay car's.</summary>
-        public LayerFx(IniFile ini, bool on, int palette, float minSlipSpeed, bool full)
+        /// <summary>Lighter than the player's, unless full: the main replay car's; with the player's choices from the menu.</summary>
+        public LayerFx(IniFile ini, DriftFx player, int palette, float minSlipSpeed, bool full)
         {
+            this.player = player;
             fx.Load(ini);
+            fx.Trails.Name = "replay" + palette;
+            fx.Follow(player);
             fx.SetLight(!full);
-            fx.SetOn(on);
             SetPalette(palette);
             drift.Load(ini);
             air.Load(ini);
             this.minSlipSpeed = minSlipSpeed;
         }
 
-        public void Update(Vehicle car, ReplayFrame f)
+        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails)
         {
             bool has = state.Update(car, minSlipSpeed);
             if (has)
@@ -187,8 +195,10 @@ namespace DriftPhysics
             drift.For = car;
             air.For = car;
             drift.Update(state, has, true);
-            air.Update(state, has, true);
+            air.Update(state, has, !scrubbing);
             nearMiss.Update(false);
+            fx.Follow(player, effects);
+            fx.ShowTrails = trails;
             fx.Update(state, has, drift, nearMiss, air, f.Nitro, false);
         }
 

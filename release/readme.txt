@@ -105,10 +105,49 @@ gauge, or in a small bar when the gauge is off.
 DriftPhysicsV's nitro replaces RealisticNitro. Remove RealisticNitro first.
 
 
+Optional: Car Camera
+--------------------
+
+Replaces the game's cinematic camera with custom camera views for car shots. Select your desired camera shots in
+scripts/DriftPhysicsV.ini, Shots under [CarCamera].
+Off by default; turn it on in the DriftPhysicsV menu, under Car Camera.
+
+    Key                           Gamepad              Action
+    R                             B                    Camera on or off
+    C                             Right stick click    Next shot
+    V, Insert                     Select               Previous shot
+    1 to 9, 0                                          First ten shots
+    Mouse                         Right stick          Move the camera around the car
+    Mouse wheel, PageUp/PageDown  D-pad up/down        Closer, farther; d-pad needs D-pad distance in the menu
+    Home                                               Reset the shot
+    End                                                Fix the camera in place, turning to follow the car
+    Delete                        LB                   Next car, in a replay with replay cars
+
+
+Replay
+------
+
+Records driving and plays it back under the game's physics, with Car Camera shots. Replay files are saved in
+scripts/DriftPhysics/replays/. Takes and files selected under Replay cars in the menu play alongside the car.
+
+    F9         Instant replay of the last 15 s; needs Buffer on, in the DriftPhysicsV menu under Replay
+    Ctrl+F9    Record a take, or stop recording
+    F11        Play the active take, or stop a replay
+
+During a replay:
+
+    Key            Gamepad              Action
+    Space          RB                   Pause
+    W, S           RT, LT               Fast-forward, rewind
+    Left, Right    D-pad left/right     Skip 5 s
+    A, D           Left stick           Move the camera
+
+
 Uninstallation
 --------------
 
-To uninstall, delete the files listed above. To remove surface grip, restore the backed-up materials.dat file.
+To uninstall, delete the files listed above, and the scripts/DriftPhysics/ folder (contains replays and logs).
+To remove surface grip, restore the backed-up materials.dat file.
 To remove the gauge or DriftFX, delete driftgauge.ytd or driftfx.ytd from script_txds.rpf.
 
 RealisticNitro from earlier versions is removed by deleting scripts/RealisticNitro.dll and scripts/RealisticNitro.ini.

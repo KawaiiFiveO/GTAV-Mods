@@ -45,6 +45,8 @@ namespace DriftPhysics
         readonly ScriptAudio audio;
         readonly NitroFx nitroFx;
         readonly DriftFx driftFx = new DriftFx();
+        readonly NpcTrails npcTrails = new NpcTrails();
+        readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
         readonly Replay replay = new Replay();
         int audioMessages;
@@ -73,12 +75,13 @@ namespace DriftPhysics
                 {
                     nitro.SetLevel(replay.StartNitroLevel);
                 }
-                carCamera.StartForReplay(state.Vehicle);
+                // Replay cars alone show nothing on the game's camera.
+                carCamera.StartForReplay(state.Vehicle, replay.LayersOnly);
             };
             replay.Stopped += carCamera.EndReplay;
             replay.Skipped += carCamera.Cut;
             replay.CameraCarChanged += carCamera.Cut;
-            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx.On, palette, config.MinSlipSpeed, full);
+            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx, palette, config.MinSlipSpeed, full);
             replay.LayerColor = driftFx.PaletteColor;
             LoadSettings();
             menu = BuildMenu();
@@ -96,10 +99,12 @@ namespace DriftPhysics
             nitroFx.StopFiring(true);
             nitroFx.ClearSpeedo();
             driftFx.Dispose();
+            npcTrails.Stop();
             replay.Dispose();
             carCamera.Dispose();
             audio.Dispose();
             telemetry.Dispose();
+            TrailTrace.Stop();
             steeringAssist.Restore();
             driftAssist.Restore();
             stabilityAssist.Restore();
@@ -136,6 +141,7 @@ namespace DriftPhysics
             nitro.Load(config.Ini);
             nitroFx.Load(config.Ini);
             driftFx.Load(config.Ini);
+            npcTrails.Load(config.Ini);
             carCamera.Load(config.Ini);
             replay.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
@@ -191,7 +197,7 @@ namespace DriftPhysics
             slidePower.Kick = mode == DriveMode.Adaptive ? adaptiveMode.KickTorque : 0f;
             driftDetector.Update(state, hasCar, nitro.On || driftFx.On);
             nearMissDetector.Update((nitro.On && nitro.NearMissTrick) || driftFx.On);
-            airDetector.Update(state, hasCar, (nitro.On && nitro.AirTrick) || driftFx.On);
+            airDetector.Update(state, hasCar, ((nitro.On && nitro.AirTrick) || driftFx.On) && !replay.Scrubbing);
             nitro.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, config);
             slidePower.NitroInput = nitro.Multiplier;
             slidePower.NitroInDrift = nitro.InDrift;
@@ -217,7 +223,9 @@ namespace DriftPhysics
             replay.TimeShown = carCamera.ShotNamesShown;
             replay.CameraShows = carCamera.Active;
             replay.Update(state, hasCar, nitro);
-            carCamera.SetReplayInput(replay.Playing, replay.CameraForward, replay.CameraSteer, replay.CameraVertical, replay.CameraHorn);
+            // The game's camera only follows the player's car, which waits during the replay cars alone.
+            carCamera.SetReplayInput(replay.Playing, replay.CameraForward, replay.CameraSteer, replay.CameraVertical, replay.CameraHorn,
+                replay.LayersOnly || replay.CameraSubject != null);
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
             carCamera.Update(state.Vehicle, MenuOpen);
@@ -229,6 +237,7 @@ namespace DriftPhysics
             // Before the nitro flames, which are particles on the car too.
             driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
             replay.UpdateLayerFx();
+            UpdateNpcTrails();
             nitroFx.Update(nitro, telemetry.GaugeShown);
             saver.Update();
             PostMessages();
@@ -263,8 +272,20 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>DriftPhysicsV's menu or the drift effects test, or the game's pause menu, is open.</summary>
-        bool MenuOpen => menu.Visible || testMenu.Visible || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE);
+        /// <summary>DriftPhysicsV's menu, the drift effects test, the game's pause menu, or a game prompt such as Exit race is open.</summary>
+        bool MenuOpen => menu.Visible || testMenu.Visible || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE) || PromptOpen();
+
+        int promptEnd;
+
+        /// <summary>A game prompt is open, or closed in the last 300 ms; the button that closes it can arrive after it closes.</summary>
+        bool PromptOpen()
+        {
+            if (Function.Call<bool>(Hash.IS_WARNING_MESSAGE_ACTIVE))
+            {
+                promptEnd = Game.GameTime + 300;
+            }
+            return Game.GameTime < promptEnd;
+        }
 
         void ToggleMenu()
         {
@@ -427,22 +448,29 @@ namespace DriftPhysics
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, and wings, and their colors.", () => driftFx.On));
-            AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
-            AddReplayItems(m.AddMenu("Replay", "Replays of the player's driving, played back under the game's physics, for Car Camera shots.", () => replay.BufferOn));
             AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake));
+            AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
+            AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
+                () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
             AddPhysicsItems(m.AddMenu("Physics", "Switches for each part of the driving physics. Not saved: all are on when the game starts."));
             if (config.Debug)
             {
-                m.AddAction(() => telemetry.IsLogging ? "Stop log" : "Start log", "Records the player's car to a CSV file each frame.", ToggleLog, false);
-                m.AddAction(() => "Mark maneuver", "Starts the next maneuver in the log, with a label.", Mark, true);
-                m.AddAction(() => "Dump handling", "Writes the current car's handling memory to a file.", Dump, false);
-                m.AddAction(() => "Edit handling", "Changes handling fields of the current car.", Edit, true);
-                m.AddAction(() => "Fill nitro", "Fills the current vehicle's nitro tank.", nitro.Fill, false);
-                m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
-                m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
+                AddDebugItems(m.AddMenu("Debug", "Logs, handling dumps and edits, and tests."));
             }
             m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
             return m;
+        }
+
+        void AddDebugItems(DriftMenu m)
+        {
+            m.AddAction(() => telemetry.IsLogging ? "Stop log" : "Start log", "Records the player's car to a CSV file each frame.", ToggleLog, false);
+            m.AddAction(() => "Mark maneuver", "Starts the next maneuver in the log, with a label.", Mark, true);
+            m.AddAction(() => "Dump handling", "Writes the current car's handling memory to a file.", Dump, false);
+            m.AddAction(() => "Edit handling", "Changes handling fields of the current car.", Edit, true);
+            m.AddAction(() => "Fill nitro", "Fills the current vehicle's nitro tank.", nitro.Fill, false);
+            m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
+            m.AddAction(() => TrailTrace.On ? "Stop light trail trace" : "Start light trail trace", "Records the light trails and replay moves to a file each frame.", ToggleTrailTrace, false);
+            m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
 
         void AddPhysicsItems(DriftMenu m)
@@ -471,30 +499,34 @@ namespace DriftPhysics
 
         void AddCarCameraItems(DriftMenu m)
         {
-            m.AddToggle("Car Camera", "Takes over the game's cinematic button: a tap turns the camera on or off.", () => carCamera.On, SetCarCamera);
-            m.AddChoice("Car", "The car the camera follows in a replay with replay cars. Gamepad: LB." + KeyHint(config.CameraNextCarKey),
-                replay.CameraCarNames, () => replay.CameraCar, replay.SetCameraCar);
+            m.AddToggle("Car Camera", "Replaces the game's cinematic camera with custom camera views.", () => carCamera.On, SetCarCamera);
             CarShot[] shots = carCamera.Shots.ToArray();
-            m.AddChoice("Shot", "Shots from the Shots list in DriftPhysicsV.ini. The look-behind button, C or the right stick, goes to the next one.",
+            m.AddChoice("Shot", "The camera view in use. The look-behind button, C or the right stick, switches to the next one.",
                 Array.ConvertAll(shots, s => CarCamera.ShotNames[(int)s]), () => Array.IndexOf(shots, carCamera.Shot), i => carCamera.SetShot(shots[i], true));
-            m.AddChoice("Lens", "On every shot. Wide: a wider view, with the camera closer, so the car keeps its size and looks more dramatic. Narrow: a narrower view, with the camera farther, so the background looks closer.",
+            m.AddChoice("Lens", "Field of view for every shot.",
                 Enum.GetNames(typeof(CameraLens)), () => (int)carCamera.Lens, i => Save("CarCamera", "Lens", (carCamera.Lens = (CameraLens)i).ToString()));
-            m.AddChoice("Locked tilt", "Locked shot. Level: horizon stays level. Fixed: tilts with the car. Damped: follows the car's tilt smoothly, without bumps.",
+            var huds = new[] { "Hidden", "Overlay only", "Shown" };
+            m.AddChoice("HUD", "What shows on screen while the camera is on. Overlay only hides the game's HUD and radar but keeps DriftPhysicsV's overlay.",
+                huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
+            m.AddToggle("Shot names", "Shows the shot's name when it changes, and the replay time while paused or scrubbing.",
+                () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
+            DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, and drone shots.");
+            shotMenu.AddChoice("Locked tilt", "How the Locked shot follows the car's tilt. Level keeps the horizon level, Fixed tilts with the car, and Damped follows it smoothly.",
                 Enum.GetNames(typeof(LockedTilt)), () => (int)carCamera.Tilt, i => Save("CarCamera", "LockedTilt", (carCamera.Tilt = (LockedTilt)i).ToString()));
-            m.AddChoice("Side", "Side shot: the side of the car it shows.", Enum.GetNames(typeof(ShotSide)), () => (int)carCamera.Side,
+            shotMenu.AddChoice("Side", "Which side of the car the Side shot shows.", Enum.GetNames(typeof(ShotSide)), () => (int)carCamera.Side,
                 i => Save("CarCamera", "Side", (carCamera.Side = (ShotSide)i).ToString()));
-            m.AddChoice("Orbit direction", "Orbit shot: the way it circles the car, seen from above. Its speed is OrbitSpeed in DriftPhysicsV.ini.",
+            shotMenu.AddChoice("Orbit direction", "Which way the Orbit shot circles the car, seen from above.",
                 new[] { "Counterclockwise", "Clockwise" }, () => carCamera.OrbitSpeed < 0f ? 1 : 0, i =>
                 {
                     float speed = Math.Abs(carCamera.OrbitSpeed);
                     carCamera.OrbitSpeed = i == 1 ? -speed : speed;
                     Save("CarCamera", "OrbitSpeed", carCamera.OrbitSpeed.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture));
                 });
-            m.AddChoice("Drone control", "Drone shot. Flying, as a flight game: right flies it right, and up dives. Camera, as the other shots: right turns the view right, and up as the game's camera.",
+            shotMenu.AddChoice("Drone control", "How the drone responds to the stick. Flying works like a flight game. Camera works like the other shots.",
                 new[] { "Flying", "Camera" }, () => carCamera.DroneFly ? 0 : 1, i => Save("CarCamera", "DroneControl", (carCamera.DroneFly = i == 0) ? "Flying" : "Camera"));
             var flyingStyles = new[] { DroneStyle.Locked, DroneStyle.Partial, DroneStyle.Height };
             var cameraStyles = new[] { DroneStyle.Orbit, DroneStyle.Gimbal, DroneStyle.Height };
-            m.AddChoice("Drone style", "Flying. Locked: the view stays on the car. Partial: the view follows only part of the way, so the car moves in the frame. Camera. Orbit: the drone swings around the car, aimed at it. Gimbal: up and down tilt the view alone. Height, with either: up and down raise and lower the drone straight, aimed at the car.",
+            shotMenu.AddChoice("Drone style", "How the drone moves. With Flying, Locked keeps the car in the center and Partial lets it move in the frame. With Camera, Orbit circles the car and Gimbal tilts the view. Height raises and lowers the drone.",
                 () => Array.ConvertAll(carCamera.DroneFly ? flyingStyles : cameraStyles, s => s.ToString()),
                 () => carCamera.DroneFly ? Array.IndexOf(flyingStyles, carCamera.FlyingStyle) : Array.IndexOf(cameraStyles, carCamera.CameraStyle),
                 i =>
@@ -508,15 +540,12 @@ namespace DriftPhysics
                         Save("CarCamera", "DroneCameraStyle", (carCamera.CameraStyle = cameraStyles[i]).ToString());
                     }
                 });
-            m.AddToggle("D-pad distance", "With a gamepad, d-pad up and down bring the camera closer and farther while it shows, in place of the phone and character wheel.",
+            m.AddToggle("D-pad distance", "On a gamepad, d-pad up and down move the camera closer or farther, instead of opening the phone or character wheel.",
                 () => carCamera.PadDistance, on => Save("CarCamera", "PadDistance", carCamera.PadDistance = on));
-            m.AddToggle("Block game recording", "Turns off the game's recording and action replay, for the Rockstar Editor, at all times, with their prompts. For recording with other programs.",
+            m.AddToggle("Block game recording", "Turns off the Rockstar Editor's recording and action replay, and their prompts, for recording with other software.",
                 () => carCamera.BlockGameRecording, on => Save("CarCamera", "BlockGameRecording", carCamera.BlockGameRecording = on));
-            m.AddToggle("Shot names", "The shot's name shows briefly when it changes, and when the camera turns on; and a replay's time, while paused, scrubbing, or after a skip.",
-                () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
-            var huds = new[] { "Hidden", "Overlay only", "Shown" };
-            m.AddChoice("HUD", "While the camera is on. Hidden: no HUD, radar, or DriftPhysicsV overlay. Overlay only: DriftPhysicsV's overlay without the game's HUD.",
-                huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
+            m.AddChoice("Car", "Which car the camera follows in a replay with replay cars. Gamepad: LB." + KeyHint(config.CameraNextCarKey),
+                replay.CameraCarNames, () => replay.CameraCar, replay.SetCameraCar);
         }
 
         void AddTrailItems(DriftMenu m)
@@ -529,6 +558,31 @@ namespace DriftPhysics
             m.AddToggle("Handbrake", "Trails while the handbrake is held, day and night.", () => driftFx.Trails.Handbrake,
                 on => Save("LightTrails", "Handbrake", driftFx.Trails.Handbrake = on));
             m.AddToggle("At speed", "Faint trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => Save("LightTrails", "AtSpeed", driftFx.Trails.Faint = on));
+            m.AddToggle("Other cars", "Trails on traffic near the camera too.", () => npcTrails.Enabled, on => Save("LightTrails", "OtherCars", npcTrails.Enabled = on));
+        }
+
+        /// <summary>Light trails on traffic; not on the player's car or replay cars, which have their own.</summary>
+        void UpdateNpcTrails()
+        {
+            ownCars.Clear();
+            if (state.Vehicle != null)
+            {
+                ownCars.Add(state.Vehicle.Handle);
+            }
+            Vehicle current = Game.Player.Character.CurrentVehicle;
+            if (current != null)
+            {
+                ownCars.Add(current.Handle);
+            }
+            foreach (ReplayLayer layer in replay.Layers)
+            {
+                Vehicle v = layer.Vehicle;
+                if (v != null)
+                {
+                    ownCars.Add(v.Handle);
+                }
+            }
+            npcTrails.Update(driftFx.Trails, driftFx.ShowTrails, ownCars, Game.LastFrameTime);
         }
 
         void AddDriftFxItems(DriftMenu m)
@@ -667,81 +721,142 @@ namespace DriftPhysics
 
         void AddReplayItems(DriftMenu m)
         {
-            m.AddToggle("Buffer", "Keeps the last " + replay.BufferLength.ToString("0") + " s of driving, for an instant replay.", () => replay.BufferOn, on =>
+            m.AddToggle("Buffer", "Always records the last " + replay.BufferLength.ToString("0") + " s of driving, for instant replays.", () => replay.BufferOn, on =>
             {
                 replay.SetBuffer(on);
                 Save("Replay", "Buffer", on);
             });
-            m.AddAction(() => "Instant replay", "The buffer becomes the take, and plays from " + replay.InstantLength.ToString("0") + " s before its end." + KeyHint(config.ReplayInstantKey),
+            m.AddAction(() => "Instant replay", "Replays the last " + replay.InstantLength.ToString("0") + " s of driving." + KeyHint(config.ReplayInstantKey),
                 () => replay.Instant(state.Vehicle), true);
-            m.AddAction(() => replay.Recording ? "Stop take" : "Record take", "Records a take until stopped; with replay cars, against them." + KeyHint(config.ReplayTakeKey),
+            m.AddAction(() => replay.Recording ? "Stop take" : "Record take", "Records your driving until you stop it. Replay cars drive alongside you." + KeyHint(config.ReplayTakeKey),
                 replay.ToggleTake, true);
-            m.AddAction(() => replay.Playing ? "Stop replay" : "Play take", "Plays the take once; again plays it again." + KeyHint(config.ReplayPlayKey),
-                () => replay.TogglePlay(state.Vehicle), true, () => replay.TakeName);
-            m.AddAction(() => "Save take", "Saves the take to a file in scripts/DriftPhysics/replays/.",
+            m.AddAction(() => replay.Playing ? "Stop replay" : "Play take", "Plays the active take on your car." + KeyHint(config.ReplayPlayKey),
+                () => replay.TogglePlay(state.Vehicle), true, () => replay.HasTake ? DriftMenu.Fit(replay.TakeName, 22) : "None");
+            m.AddAction(() => "Save take", "Saves the active take to a file, with a name you type.",
                 replay.SaveTake, true);
-            m.AddList("Files", "The newest " + ReplayFiles.Listed + " replay files. Selecting one makes it the take.",
+            m.AddList("Files", "Your newest " + ReplayFiles.Listed + " replay files. Choose one to make it the active take.",
                 () =>
                 {
                     replay.ReadFiles();
-                    return replay.Files.Select(f => new DriftMenu.ListEntry
+                    return replay.Files.Select(f =>
                     {
-                        Title = f.Name,
-                        AltTitle = $"{f.Length:0.0} s  {f.Car}",
-                        Description = "Makes this file the take.",
+                        string alt = $"{f.Length:0.0} s  {f.Car}";
+                        return new DriftMenu.ListEntry
+                        {
+                            Title = DriftMenu.Fit(f.Name, FileListWidth - alt.Length),
+                            AltTitle = alt,
+                            Description = $"Loads {f.Name} as the active take.",
+                        };
                     }).ToList();
                 },
                 i => replay.LoadTake(replay.Files[i], state.Vehicle), "No replay files yet");
-            m.AddAction(() => "Add take", "Adds the take as a replay car, played beside this car when recording a take and in playback.", replay.AddLayer, false,
-                () => $"{replay.Layers.Count}/{replay.MaxLayers}");
-            m.AddAction(() => replay.LayersOnly ? "Stop replay" : "Play replay cars", "Plays the replay cars alone, each as recorded, while this car waits where it is.",
+            m.AddAction(() => replay.LayersOnly ? "Stop replay" : "Play replay cars", "Plays only the replay cars, while your car stays where it is.",
                 () => replay.TogglePlayLayers(state.Vehicle), true);
-            m.AddBuiltMenu("Replay cars", "Takes played by replay cars, with their DriftFX colors in playback.", BuildLayerItems);
-            m.AddChoice("Start", "Recording against replay cars. Behind: this car behind the first one. Here: where it is.", new[] { "Behind", "Here" },
-                () => replay.StartBehind ? 0 : 1, i => Save("Replay", "Start", (replay.StartBehind = i == 0) ? "Behind" : "Here"));
-            m.AddToggle("Catch-up", "Recording against replay cars: full throttle pushes this car toward the one ahead, strongly from far away.",
-                () => replay.CatchUp, on => Save("Replay", "CatchUp", replay.CatchUp = on));
-            m.AddToggle("Sync overlay", "Recording against replay cars: their paths and markers, and the distance to the one ahead.",
-                () => replay.SyncOverlayOn, on => Save("Replay", "SyncOverlay", replay.SyncOverlayOn = on));
-            m.AddChoice("After", "Where the car is when a replay ends. Left: where the replay ended. Back: where it was when the replay started.",
+            m.AddBuiltMenu("Replay cars", "Choose takes and files to play alongside your car.", BuildLayerItems,
+                () => $"{replay.Layers.Count}/{replay.MaxLayers}");
+            m.AddChoice("After", "Where your car ends up after a replay. Left: where the replay ended. Back: where it was before the replay.",
                 Enum.GetNames(typeof(ReplayAfter)), () => (int)replay.After, i => Save("Replay", "After", (replay.After = (ReplayAfter)i).ToString()));
-            m.AddChoice("Traffic", "During a replay. Cleared: no traffic or peds, and those near the take removed at its start. Thinned: fewer. Normal: as usual.",
+            m.AddChoice("Traffic", "Traffic and pedestrians during a replay. Cleared removes them, Thinned reduces them, and Normal leaves them as they are.",
                 Enum.GetNames(typeof(ReplayTraffic)), () => (int)replay.Traffic, i => Save("Replay", "Traffic", (replay.Traffic = (ReplayTraffic)i).ToString()));
             var speeds = new[] { 1f, 0.5f, 0.25f };
-            m.AddChoice("Slow motion", "Speed of the replay; the whole game slows with it.", new[] { "1x", "0.5x", "0.25x" },
+            m.AddChoice("Slow motion", "Playback speed. The whole game slows down with it.", new[] { "1x", "0.5x", "0.25x" },
                 () => Array.IndexOf(speeds, replay.SlowMotion), i => Save("Replay", "SlowMotion", (replay.SlowMotion = speeds[i]).ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture)));
-            m.AddToggle("Keep driver in", "During a replay, the driver isn't thrown through the windscreen in a crash.", () => replay.KeepDriver,
+            m.AddToggle("Keep driver in", "Stops the driver from flying through the windshield in a crash during a replay.", () => replay.KeepDriver,
                 on => Save("Replay", "KeepDriver", replay.KeepDriver = on));
         }
 
+        /// <summary>Characters that fit on a menu line: beside a list entry's text, a checkbox, and a choice.</summary>
+        const int FileListWidth = 38, CheckWidth = 32, ChoiceWidth = 20;
+
+        /// <summary>A take's name with its car after it, the name cut to fit.</summary>
+        static string CarTitle(string name, string car, int width)
+        {
+            car = car ?? "";
+            return car.Length == 0 ? DriftMenu.Fit(name, width) : DriftMenu.Fit(name, Math.Max(8, width - car.Length - 2)) + "  " + car;
+        }
+
+        /// <summary>Replay cars: a checklist of the active take, earlier takes, and replay files, then their settings and colors.</summary>
         void BuildLayerItems(DriftMenu m)
         {
+            int rows = 0;
+            if (replay.HasTake)
+            {
+                m.AddToggle(CarTitle("Active take", replay.TakeCar, CheckWidth), $"Adds the active take as a replay car. {replay.TakeName}, {replay.TakeLength:0.0} s.",
+                    () => replay.TakeIsLayer, on =>
+                    {
+                        replay.SetTakeLayer(on);
+                        m.Rebuild();
+                    });
+                rows++;
+            }
+            replay.ReadFiles();
+            // Earlier takes, and files no longer among the newest.
+            foreach (ReplayLayer layer in replay.Layers)
+            {
+                if (replay.IsTake(layer) || (layer.File != null && replay.Files.Exists(f => string.Equals(f.Name, layer.File, StringComparison.OrdinalIgnoreCase))))
+                {
+                    continue;
+                }
+                ReplayLayer l = layer;
+                m.AddToggle(CarTitle(l.Name, l.Look?.Name, CheckWidth), $"An earlier take: {l.Name}, {l.Length:0.0} s.", () => replay.Layers.Contains(l), on =>
+                {
+                    if (!on)
+                    {
+                        replay.RemoveLayer(replay.Layers.IndexOf(l));
+                    }
+                    m.Rebuild();
+                });
+                rows++;
+            }
+            foreach (ReplayFileInfo file in replay.Files)
+            {
+                ReplayFileInfo f = file;
+                m.AddToggle(CarTitle(f.Name, f.Car, CheckWidth), $"Adds {f.Name} as a replay car. {f.Length:0.0} s.", () => replay.FileIsLayer(f), on =>
+                {
+                    replay.SetFileLayer(f, on);
+                    m.Rebuild();
+                });
+                rows++;
+            }
+            if (rows == 0)
+            {
+                m.AddAction(() => "No takes yet", "Record a take to add one.", () => { }, false);
+            }
+
             string[] palettes = driftFx.PaletteNames;
             if (replay.Layers.Count > 0)
             {
                 // None, the followed car, then each replay car.
                 var cars = new List<string> { "None", "Camera's car" };
                 cars.AddRange(replay.CameraCarNames().Skip(1));
-                m.AddChoice("Main car", "Replay car with full DriftFX, as this car's; the others' are lighter. Camera's car: whichever one Car Camera follows.",
+                m.AddChoice("Main car", "Which replay car gets full DriftFX. The others get lighter effects. Camera's car: the one Car Camera follows.",
                     cars.ToArray(), () => replay.MainLayer == Replay.MainNone ? 0 : replay.MainLayer == Replay.MainFollowed ? 1 : replay.MainLayer + 2,
                     i => replay.SetMainLayer(i == 0 ? Replay.MainNone : i == 1 ? Replay.MainFollowed : i - 2));
-                m.AddChoice("Other cars", "DriftFX on the replay cars other than the main car.", new[] { "Light", "None" },
-                    () => replay.OthersFx ? 0 : 1, i => Save("Replay", "OtherCarEffects", (replay.OthersFx = i == 0) ? "Light" : "None"));
-            }
-            for (int i = 0; i < replay.Layers.Count; i++)
-            {
-                int n = i;
-                ReplayLayer layer = replay.Layers[i];
-                m.AddChoice($"{n + 1}: {layer.Name}", "DriftFX colors of this replay car in playback.", palettes, () => layer.Palette, p => layer.Palette = p);
-                m.AddAction(() => $"Remove {n + 1}", "", () =>
+                for (int i = 0; i < replay.Layers.Count; i++)
                 {
-                    replay.RemoveLayer(n);
+                    ReplayLayer layer = replay.Layers[i];
+                    string car = layer.Look?.Name ?? "";
+                    m.AddChoice(DriftMenu.Fit($"{i + 1}: " + (car.Length > 0 ? car + " - " : "") + layer.Name, ChoiceWidth),
+                        $"DriftFX colors for {layer.Name}" + (car.Length > 0 ? $", in the {car}." : "."), palettes, () => layer.Palette, p => layer.Palette = p);
+                }
+                m.AddChoice("Other cars' DriftFX", "DriftFX on the other replay cars.", new[] { "Light", "None" },
+                    () => replay.OthersFx ? 0 : 1, i => Save("Replay", "OtherCarEffects", (replay.OthersFx = i == 0) ? "Light" : "None"));
+                m.AddToggle("Other cars' light trails", "Light trails on the other replay cars.",
+                    () => replay.OthersTrails, on => Save("Replay", "OtherCarTrails", replay.OthersTrails = on));
+            }
+            m.AddChoice("Start", "Where you start when recording with replay cars. Behind: behind the first car. Here: where you are.", new[] { "Behind", "Here" },
+                () => replay.StartBehind ? 0 : 1, i => Save("Replay", "Start", (replay.StartBehind = i == 0) ? "Behind" : "Here"));
+            m.AddToggle("Catch-up", "When recording with replay cars, full throttle pulls you toward the car ahead.",
+                () => replay.CatchUp, on => Save("Replay", "CatchUp", replay.CatchUp = on));
+            m.AddToggle("Sync overlay", "When recording with replay cars, shows their paths and the distance to the car ahead.",
+                () => replay.SyncOverlayOn, on => Save("Replay", "SyncOverlay", replay.SyncOverlayOn = on));
+            if (replay.Layers.Count > 0)
+            {
+                m.AddAction(() => "Clear all", "Removes every replay car.", () =>
+                {
+                    replay.ClearLayers();
                     m.Rebuild();
                 }, false);
-            }
-            if (replay.Layers.Count == 0)
-            {
-                m.AddAction(() => "None yet", "Add take adds the take as one.", () => { }, false);
             }
         }
 
@@ -787,6 +902,19 @@ namespace DriftPhysics
                 RebuildMenu();
             }
             Notify("settings reloaded.");
+        }
+
+        void ToggleTrailTrace()
+        {
+            if (TrailTrace.On)
+            {
+                Notify("trace saved to ~y~" + Relative(TrailTrace.Stop()));
+            }
+            else
+            {
+                TrailTrace.Start(Path.Combine(dataDir, "logs"));
+                Notify("tracing light trails.");
+            }
         }
 
         void ToggleLog()

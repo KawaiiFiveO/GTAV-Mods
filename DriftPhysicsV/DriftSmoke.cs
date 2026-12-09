@@ -73,7 +73,7 @@ namespace DriftPhysics
     }
 
     /// <summary>
-    /// Puffs of smoke from the tires, and how they move, grow, and burst; DriftFx draws them. Uses no game calls, so
+    /// Puffs of smoke from the tires, and how they move, grow, and burst; DriftFx draws them. Uses no game calls;
     /// tools/driftfx_preview runs it too.
     /// </summary>
     sealed class DriftSmoke
@@ -95,8 +95,8 @@ namespace DriftPhysics
         /// </summary>
         const float LongLife = 2.2f, LongLifeLow = 8f, LongLifeHigh = 17f, DonutLow = 7f, DonutHigh = 12f;
         /// <summary>
-        /// Above this speed, m/s, puffs grow and change color faster in proportion, so both happen over the same distance
-        /// behind the tires, before the puffs pass the camera.
+        /// Above this speed, m/s, puffs grow and change color faster in proportion, over the same distance behind the
+        /// tires.
         /// </summary>
         const float PaceSpeed = 12f;
         /// <summary>Part of the car's velocity a puff starts with, how fast it takes the air's, 1/s, and its rise, m/s.</summary>

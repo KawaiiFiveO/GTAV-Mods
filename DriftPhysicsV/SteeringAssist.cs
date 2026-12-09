@@ -76,10 +76,10 @@ namespace DriftPhysics
     /// <summary>
     /// NFSU2's steering, adapted to GTA's tires. The front wheels aim at shaped input × the car's own lock; in grip
     /// mode, the lock eases back while the front tires slip past their peak-grip angle, where NFSU2 lowers lock with
-    /// speed instead. While the car slides and the player steers into the
-    /// slide, they aim at slide angle × factor at most, so they stay inside the direction of travel. The target grows no
-    /// faster than the steering speed with keyboard input. The steering lock is set from the target and the steering input, and trimmed by
-    /// a correction learned from the measured wheel angle, which covers the game's own steering reduction.
+    /// speed instead. While the car slides and the player steers into the slide, they aim at slide angle × factor at
+    /// most, so they stay inside the direction of travel. The target grows no faster than the steering speed with
+    /// keyboard input. The steering lock is set from the target and the steering input, and trimmed by a correction
+    /// learned from the measured wheel angle, which covers the game's own steering reduction.
     /// Writes fSteeringLock of the player's handling, shared by every car with that handling.
     /// See references/nfsu2-physics.md, Steering.
     /// </summary>

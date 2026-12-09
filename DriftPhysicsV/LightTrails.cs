@@ -9,8 +9,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// The game's own red light trails behind the taillights: while braking, while the handbrake is held, and faint ones at
-    /// speed while the lights are on.
-    /// They need no textures of the mod, and show with the drift effects off too.
+    /// speed while the lights are on. They need no textures of the mod, and show with the drift effects off too.
     /// </summary>
     sealed class LightTrails
     {
@@ -42,6 +41,8 @@ namespace DriftPhysics
         public float FaintStrength = 0.25f;
         /// <summary>Scale on the opacity of all trails, over several copies above 1; twice that in full daylight.</summary>
         public float Brightness = 1f;
+        /// <summary>Twice as bright in full daylight.</summary>
+        public bool DaylightBoost = true;
         /// <summary>What the trails do, for the test menu.</summary>
         public string Status { get; private set; } = "off";
         public bool Running => Array.Exists(trails, t => t != 0);
@@ -55,6 +56,24 @@ namespace DriftPhysics
             Brightness = Math.Max(0.1f, Math.Min(MaxCopies / 2f, ini.GetValue("LightTrails", "Brightness", 1f)));
         }
 
+        /// <summary>The settings of other trails, as the menu changes them; with their brightness, unless brightness is false.</summary>
+        public void Follow(LightTrails other, bool brightness = true)
+        {
+            Brake = other.Brake;
+            Handbrake = other.Handbrake;
+            Faint = other.Faint;
+            FaintStrength = other.FaintStrength;
+            if (brightness)
+            {
+                Brightness = other.Brightness;
+                DaylightBoost = other.DaylightBoost;
+            }
+        }
+
+        /// <summary>Name in the debug trace.</summary>
+        public string Name = "player";
+        Vector3 tracedPosition;
+
         /// <summary>Call every frame; daylight is 1 by day to 0 at night.</summary>
         public void Update(VehicleState state, bool show, float daylight, float dt)
         {
@@ -64,22 +83,67 @@ namespace DriftPhysics
                 vehicle = show ? state.Vehicle.Handle : 0;
             }
             float target = show ? Target(state, daylight < 0.5f) : 0f;
-            if (target <= 0f && (strength <= FaintStrength * 0.1f || !Faint))
+            float total = 0f;
+            try
             {
-                // The effect fades by itself what it has drawn.
-                Stop();
-                Status = "off";
-                return;
+                if (target <= 0f && (strength <= FaintStrength * 0.1f || !Faint))
+                {
+                    // The effect fades by itself what it has drawn.
+                    Stop();
+                    Status = "off";
+                    return;
+                }
+                strength = target > strength ? Math.Min(target, strength + Rise * dt) : Math.Max(target, strength - Fall * dt);
+                if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, Asset))
+                {
+                    Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, Asset);
+                    Status = "loading";
+                    return;
+                }
+                total = Show(state, daylight);
             }
-            strength = target > strength ? Math.Min(target, strength + Rise * dt) : Math.Max(target, strength - Fall * dt);
-            if (!Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, Asset))
+            finally
             {
-                Function.Call(Hash.REQUEST_NAMED_PTFX_ASSET, Asset);
-                Status = "loading";
-                return;
+                if (TrailTrace.On)
+                {
+                    Trace(state, show, target, total);
+                }
             }
+        }
+
+        void Trace(VehicleState state, bool show, float target, float total)
+        {
+            Vehicle v = state.Vehicle;
+            bool exists = v != null && v.Exists();
+            Vector3 p = exists ? v.Position : Vector3.Zero;
+            float moved = p.DistanceTo(tracedPosition);
+            tracedPosition = p;
+            var sb = new System.Text.StringBuilder();
+            sb.Append(Name).Append(',').Append(exists ? v.Handle : 0).Append(',').Append(show ? 1 : 0)
+                .Append(',').Append(TrailTrace.F(state.Speed)).Append(',').Append(state.Gear)
+                .Append(',').Append(TrailTrace.F(state.BrakeInput)).Append(',').Append(state.HandbrakeInput ? 1 : 0)
+                .Append(',').Append(exists && v.AreLightsOn ? 1 : 0)
+                .Append(',').Append(exists && Function.Call<bool>(Hash.IS_ENTITY_STATIC, v) ? 1 : 0)
+                .Append(',').Append(state.InAir ? 1 : 0)
+                .Append(',').Append(TrailTrace.F(target)).Append(',').Append(TrailTrace.F(strength)).Append(',').Append(TrailTrace.F(total))
+                .Append(',').Append(Function.Call<bool>(Hash.HAS_NAMED_PTFX_ASSET_LOADED, Asset) ? 1 : 0)
+                .Append(',').Append(TrailTrace.F(moved)).Append(',');
+            for (int i = 0; i < trails.Length; i++)
+            {
+                if (trails[i] != 0)
+                {
+                    sb.Append(i).Append(':').Append(trails[i]).Append(':')
+                        .Append(Function.Call<bool>(Hash.DOES_PARTICLE_FX_LOOPED_EXIST, trails[i]) ? 1 : 0).Append(' ');
+                }
+            }
+            TrailTrace.Write("T", sb.ToString());
+        }
+
+        /// <summary>Starts, keeps, and sets the effects for this frame's strength; returns the opacity of all copies.</summary>
+        float Show(VehicleState state, float daylight)
+        {
             // Twice as bright in full daylight: one copy fills up before the next starts.
-            float total = Math.Min(MaxCopies, strength * Brightness * (1f + daylight));
+            float total = Math.Min(MaxCopies, strength * Brightness * (1f + (DaylightBoost ? daylight : 0f)));
             for (int i = 0; i < trails.Length; i++)
             {
                 float opacity = Math.Max(0f, Math.Min(1f, total - i / Lights.Length));
@@ -91,7 +155,12 @@ namespace DriftPhysics
                 // Started again when the removal of the game's tire smoke takes it.
                 if (trails[i] == 0 || !Function.Call<bool>(Hash.DOES_PARTICLE_FX_LOOPED_EXIST, trails[i]))
                 {
+                    int old = trails[i];
                     trails[i] = Start(state.Vehicle, i % Lights.Length);
+                    if (TrailTrace.On)
+                    {
+                        TrailTrace.Event($"{Name} start slot {i}: {trails[i]}" + (old != 0 ? $", replacing {old}, gone" : ""));
+                    }
                 }
                 if (trails[i] != 0)
                 {
@@ -102,11 +171,13 @@ namespace DriftPhysics
                 }
             }
             Status = $"{strength * 100f:F0}%, opacity {total * 100f:F0}%";
+            return total;
         }
 
         float Target(VehicleState state, bool night)
         {
-            if (state.Gear < 1)
+            // Gear 0 is reverse; a car moved at once, by a replay's scrub or skip, can show gear 0 going forward for a while.
+            if (state.Gear < 1 && state.LocalVelocity.Y <= 0f)
             {
                 return 0f;
             }

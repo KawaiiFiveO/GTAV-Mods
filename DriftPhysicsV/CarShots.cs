@@ -29,7 +29,7 @@ namespace DriftPhysics
         public float Heading, Pitch, Roll;
         /// <summary>Model's bounding box, from its origin.</summary>
         public Vector3 Min, Max;
-        /// <summary>Dash cam's place on the car, near the top of the windscreen, and the rear bumper cam's, in the world.</summary>
+        /// <summary>Dash cam's place on the car, near the top of the windshield, and the rear bumper cam's, in the world.</summary>
         public Vector3 Mount, RearMount;
     }
 

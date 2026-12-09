@@ -8,7 +8,7 @@ namespace DriftPhysics
 {
     /// <summary>
     /// The in-game menu: module toggles, choices, actions, and submenus, drawn with LemonUI. Items read their state from the
-    /// script each frame the menu is open, so hotkeys and the menu stay in step.
+    /// script each frame the menu is open.
     /// </summary>
     sealed class DriftMenu
     {
@@ -78,30 +78,70 @@ namespace DriftPhysics
             return sub;
         }
 
+        /// <summary>An item that opens a submenu, which the Back key leaves, with alt() before its arrows.</summary>
+        public DriftMenu AddMenu(string title, string description, Func<string> alt)
+        {
+            DriftMenu sub = AddMenu(title, description);
+            NativeSubmenuItem item = (NativeSubmenuItem)menu.Items[menu.Items.Count - 1];
+            syncs.Add(() =>
+            {
+                string a = alt();
+                string text = a.Length > 0 ? a + " " + Arrows : Arrows;
+                if (item.AltTitle != text)
+                {
+                    item.AltTitle = text;
+                }
+            });
+            return sub;
+        }
+
         /// <summary>
         /// An item that opens a submenu whose items build adds each time it opens, and after Rebuild; build adds toggles,
         /// choices, and actions, not submenus.
         /// </summary>
-        public void AddBuiltMenu(string title, string description, Action<DriftMenu> build)
+        public void AddBuiltMenu(string title, string description, Action<DriftMenu> build, Func<string> alt = null)
         {
             var sub = new DriftMenu(title.ToUpperInvariant(), pool) { builder = build };
             NativeSubmenuItem item = menu.AddSubMenu(sub.menu, Arrows);
             item.Title = title;
             item.Description = description;
-            sub.menu.Shown += (sender, e) => sub.Build();
+            sub.menu.Shown += (sender, e) => sub.Build(false);
             submenus.Add(sub);
+            if (alt != null)
+            {
+                syncs.Add(() =>
+                {
+                    string text = alt() + " " + Arrows;
+                    if (item.AltTitle != text)
+                    {
+                        item.AltTitle = text;
+                    }
+                });
+            }
         }
 
-        /// <summary>Builds this submenu again in the next frame, for items that came or went.</summary>
+        /// <summary>Builds this submenu again in the next frame, for items that came or went, keeping the selected line.</summary>
         public void Rebuild() => rebuild = true;
 
-        void Build()
+        void Build(bool keepSelection)
         {
+            int selected = menu.SelectedIndex;
             rebuild = false;
             menu.Clear();
             syncs.Clear();
             builder(this);
+            if (keepSelection && menu.Items.Count > 0)
+            {
+                menu.SelectedIndex = Math.Max(0, Math.Min(selected, menu.Items.Count - 1));
+            }
             Sync();
+        }
+
+        /// <summary>Text cut to at most max characters, ending in "..." when cut, so it fits beside what an item shows at its right.</summary>
+        public static string Fit(string text, int max)
+        {
+            text = text ?? "";
+            return text.Length <= max ? text : text.Substring(0, Math.Max(1, max - 3)).TrimEnd() + "...";
         }
 
         /// <summary>One item of a list submenu: its title, the text at its right, and its description.</summary>
@@ -162,9 +202,16 @@ namespace DriftPhysics
         }
 
         /// <summary>A choice of names, changed with left and right, or to the next by selecting it; get and set use its index.</summary>
-        public void AddChoice(string title, string description, string[] names, Func<int> get, Action<int> set)
+        public void AddChoice(string title, string description, string[] names, Func<int> get, Action<int> set) =>
+            AddChoice(title, description, names, null, get, set);
+
+        /// <summary>A choice as above whose names are read each frame the menu is open.</summary>
+        public void AddChoice(string title, string description, Func<string[]> names, Func<int> get, Action<int> set) =>
+            AddChoice(title, description, names(), names, get, set);
+
+        void AddChoice(string title, string description, string[] first, Func<string[]> names, Func<int> get, Action<int> set)
         {
-            var item = new NativeListItem<string>(title, description, names);
+            var item = new NativeListItem<string>(title, description, first);
             item.ItemChanged += (sender, e) =>
             {
                 if (!syncing)
@@ -172,33 +219,23 @@ namespace DriftPhysics
                     set(item.SelectedIndex);
                 }
             };
-            item.Activated += (sender, e) => set((get() + 1) % names.Length);
+            item.Activated += (sender, e) => set((get() + 1) % item.Items.Count);
             menu.Add(item);
             syncs.Add(() =>
             {
-                int i = get();
-                if (i >= 0 && item.SelectedIndex != i)
-                {
-                    item.SelectedIndex = i;
-                }
-            });
-        }
-
-        /// <summary>A choice as above whose names are read each frame the menu is open.</summary>
-        public void AddChoice(string title, string description, Func<string[]> names, Func<int> get, Action<int> set)
-        {
-            string[] first = names();
-            AddChoice(title, description, first, get, set);
-            var item = (NativeListItem<string>)menu.Items[menu.Items.Count - 1];
-            syncs.Add(() =>
-            {
-                string[] now = names();
-                if (!now.SequenceEqual(item.Items))
+                // The names first: the index can be one only the new names have.
+                string[] now = names?.Invoke();
+                if (now != null && !now.SequenceEqual(item.Items))
                 {
                     // Replaced whole, so the shown name changes too; runs while syncing, so no change is set.
                     int selected = item.SelectedIndex;
                     item.Items = new List<string>(now);
                     item.SelectedIndex = Math.Min(selected, now.Length - 1);
+                }
+                int i = get();
+                if (i >= 0 && i < item.Items.Count && item.SelectedIndex != i)
+                {
+                    item.SelectedIndex = i;
                 }
             });
         }
@@ -245,7 +282,7 @@ namespace DriftPhysics
         {
             if (menu.Visible && rebuild && builder != null)
             {
-                Build();
+                Build(true);
             }
             if (menu.Visible)
             {

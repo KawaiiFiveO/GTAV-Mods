@@ -9,7 +9,7 @@ namespace DriftPhysics
 {
     /// <summary>
     /// Calls that ScriptHookVDotNet 3.7 nightly (Legacy) and ScriptHookVDotNet Enhanced name differently or have in only
-    /// one of them, made through natives so that one DLL runs on both.
+    /// one of them, made through natives; one DLL runs on both.
     /// </summary>
     static class GameApi
     {

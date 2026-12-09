@@ -7,9 +7,8 @@ using System.Text;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Writes settings that the player changes in the game to the INI: only their own lines, in the file as it is then, so
-    /// comments and edits by hand stay. What the mod changes by itself, and test settings, must not be set here. Uses no game
-    /// calls.
+    /// Writes settings that the player changes in the game to the INI: only their own lines, in the file as it is then.
+    /// What the mod changes by itself, and test settings, must not be set here. Uses no game calls.
     /// </summary>
     sealed class SettingsSaver
     {

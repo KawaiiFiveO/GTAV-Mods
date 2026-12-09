@@ -7,7 +7,7 @@ memory (main block, or a SubHandlingData block such as CCarHandlingData) and how
 or converted, for example degrees to radians. Then lists the nonzero words no field explains, which are
 fields the game derives from others. Then compares ScriptHookVDotNet's values with handling.meta.
 
-From Git Bash, pass Windows paths (cygpath -w): MSYS does not convert arguments with a :: suffix.
+To run from Git Bash, pass Windows paths (cygpath -w).
 """
 import math
 import re

@@ -78,8 +78,8 @@ namespace DriftPhysics
     /// Cartoon effects, after NFS Unbound's: while drifting, puffs of smoke with ink outlines from the tires, with an arm of
     /// it to each side of the car on a near miss; accents during drifts, when a drift or nitro starts, and on near misses;
     /// and wings on jumps. Drawn as textured triangles in the world from driftfx.ytd. Motion is in Wind, DriftSmoke, and
-    /// DriftAccents. Light trails from the taillights are the game's own effect, in
-    /// LightTrails, and have their own switches.
+    /// DriftAccents. Light trails from the taillights are the game's own effect, in LightTrails, with their own
+    /// switches.
     /// </summary>
     sealed class DriftFx
     {
@@ -91,8 +91,8 @@ namespace DriftPhysics
         /// </summary>
         const int MaxTriangles = 600;
         /// <summary>
-        /// Most accents, spikes, and wheel circles, of two triangles; triangles of the two wings; and most puffs drawn, of two for the outline and two
-        /// for the puff.
+        /// Most accents, spikes, and wheel circles, of two triangles; triangles of the two wings; and most puffs drawn,
+        /// of two for the outline and two for the puff.
         /// </summary>
         const int WingTriangles = 4, MaxDrawn = (MaxTriangles - 2 * DriftAccents.MaxAccents - 2 * DriftAccents.MaxSpikes - 2 * DriftSmoke.Wheels - WingTriangles) / 4;
 
@@ -253,6 +253,8 @@ namespace DriftPhysics
         public bool ShowSmoke = true, ShowAccents = true, ShowWings = true, ShowCircles = true;
         float circleChance = 1f;
         public readonly LightTrails Trails = new LightTrails();
+        /// <summary>Off hides the light trails, whatever their settings: a replay car's, by the Replay menu.</summary>
+        public bool ShowTrails = true;
         public string[] PaletteNames => Array.ConvertAll(palettes, p => p.Name);
         /// <summary>A palette's first accent color, as a replay car's sync overlay color.</summary>
         public Color PaletteColor(int index) => palettes[Math.Max(0, Math.Min(palettes.Length - 1, index))].Accents[0];
@@ -393,6 +395,32 @@ namespace DriftPhysics
             Retry();
         }
 
+        /// <summary>
+        /// A replay car's effects: the player's choices from the menu, which change during the game; the palette and lighter
+        /// effects stay the car's own.
+        /// </summary>
+        public void Follow(DriftFx player, bool effects = true)
+        {
+            if (On != (player.On && effects))
+            {
+                SetOn(player.On && effects);
+            }
+            ShowSmoke = player.ShowSmoke;
+            ShowAccents = player.ShowAccents;
+            ShowCircles = player.ShowCircles;
+            ShowWings = player.ShowWings;
+            Outline = player.Outline;
+            if (light)
+            {
+                fullPreset = player.Preset;
+            }
+            else
+            {
+                accents.Preset = player.Preset;
+            }
+            Trails.Follow(player.Trails);
+        }
+
         /// <summary>Ends what only the test menu can start.</summary>
         public void StopTests()
         {
@@ -501,7 +529,7 @@ namespace DriftPhysics
             wasJump = hasCar && (air.Active || (wasJump && state.InAir));
             UpdateAccents(hasCar, hasCar && loaded && (testWings || (On && ShowWings && air.Active)), dt);
             // Also with the effects off.
-            Trails.Update(state, hasCar, Daylight(), dt);
+            Trails.Update(state, hasCar && ShowTrails, Daylight(), dt);
 
             triangles = 0;
             drawn.Clear();
@@ -639,6 +667,10 @@ namespace DriftPhysics
 
         void RemoveStockSmoke(Vehicle v)
         {
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event($"{Trails.Name} removes stock smoke at {v.Handle}, radius {(Trails.Running ? RemoveRadiusFront : RemoveRadius)}");
+            }
             for (int i = 0; i < Bones.Length; i++)
             {
                 bool front = i >= DriftSmoke.RearWheels;
@@ -926,7 +958,7 @@ namespace DriftPhysics
         float Brightness() => nightBrightness + (1f - nightBrightness) * Daylight();
 
         /// <summary>1 by day to 0 at night.</summary>
-        static float Daylight()
+        public static float Daylight()
         {
             float hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             return Math.Min(Clamp((hour - Dawn) / Twilight, 0f, 1f), Clamp((Dusk + Twilight - hour) / Twilight, 0f, 1f));

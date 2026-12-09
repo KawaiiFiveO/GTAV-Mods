@@ -8,10 +8,11 @@
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>1.6.0</Version>
-    <!-- GameDir comes from ..\GameDir.props via ..\Directory.Build.props. It is the Legacy game: the DLL is compiled
+    <Version>1.7.0</Version>
+    <!-- GameDir comes from ../GameDir.props via ../Directory.Build.props. It is the Legacy game: the DLL is compiled
          against ScriptHookVDotNet 3.7 nightly and runs on Enhanced too. -->
-    <!-- Game folder that Deploy copies to; the Enhanced folder to test there. -->
+    <!-- Game folder that Deploy copies to: GameDir, or EnhancedGameDir with -p:Edition=Enhanced. -->
+    <DeployDir Condition="'$(DeployDir)' == '' and '$(Edition)' == 'Enhanced'">$(EnhancedGameDir)</DeployDir>
     <DeployDir Condition="'$(DeployDir)' == ''">$(GameDir)</DeployDir>
   </PropertyGroup>
 
@@ -32,16 +33,27 @@
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" ExcludeAssets="all" />
   </ItemGroup>
 
-  <!-- dotnet build -t:Deploy : copies the DLL into scripts\ and the sounds into scripts\DriftPhysics\sounds\. The INI is
-       only copied if none exists, so your settings are kept. -->
+  <!-- dotnet build -t:Deploy : copies the DLL into scripts/ and the sounds into scripts/DriftPhysics/sounds/. The
+       INI is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
+       [Handling.*]. -->
+  <Import Project="MergeIni.targets" />
   <ItemGroup>
     <Sound Include="sounds\*.wav" />
   </ItemGroup>
   <Target Name="Deploy" DependsOnTargets="Build">
+    <Error Condition="'$(Edition)' == 'Enhanced' and '$(EnhancedGameDir)' == ''" Text="EnhancedGameDir is not set in GameDir.props." />
     <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(DeployDir)\scripts" />
     <Copy SourceFiles="@(Sound)" DestinationFolder="$(DeployDir)\scripts\DriftPhysics\sounds" />
+    <MergeIni Shipped="DriftPhysicsV.ini" Installed="$(DeployDir)\scripts\DriftPhysicsV.ini"
+              SkipPrefixes="Rules.;Handling." />
     <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(DeployDir)\scripts" Condition="!Exists('$(DeployDir)\scripts\DriftPhysicsV.ini')" />
     <Message Importance="high" Text="Deployed to $(DeployDir)\scripts" />
+  </Target>
+
+  <!-- Deploys to GameDir, then to EnhancedGameDir if set. -->
+  <Target Name="DeployAll">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Deploy" Properties="Edition=Legacy" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Deploy" Properties="Edition=Enhanced" Condition="'$(EnhancedGameDir)' != ''" />
   </Target>
 
 </Project>

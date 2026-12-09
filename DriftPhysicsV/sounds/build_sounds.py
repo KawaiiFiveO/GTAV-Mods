@@ -1,9 +1,9 @@
 """Writes DriftPhysicsV's sound files from the sources in references/sfx/.
 
-Usage: python DriftPhysicsV/sounds/build_sounds.py [source_dir]
+usage: build_sounds.py [source_dir]
 
 source_dir defaults to references/sfx/ at the workspace root. Writes 48 kHz, 16-bit stereo WAV files next to this
-script: nitro_start.wav, nitro_loop.wav, nitro_end.wav, and rev_beep.wav. Needs numpy and scipy.
+script: nitro_start.wav, nitro_loop.wav, nitro_end.wav, and rev_beep.wav. Needs NumPy and SciPy.
 """
 
 import sys

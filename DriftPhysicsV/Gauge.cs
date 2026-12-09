@@ -130,8 +130,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Rev beep, a looped buzzer while RPM is at GaugeRevBeepRpm or above in a forward gear with the accelerator
-        /// held, while the gauge shows.
-        /// Call every frame; showing is false when the gauge isn't the overlay.
+        /// held, while the gauge shows. Call every frame; showing is false when the gauge isn't the overlay.
         /// </summary>
         public void RevBeep(VehicleState s, bool showing, Config config)
         {
@@ -157,8 +156,8 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// Requests driftgauge.ytd, and finds out whether it's installed: there's no native to ask, and a missing
-        /// dictionary just never loads. Keeps it loaded when it is. Call every frame.
+        /// Requests driftgauge.ytd, and finds out whether it's installed: a missing dictionary never loads. Keeps it
+        /// loaded when it is. Call every frame.
         /// </summary>
         public void Probe()
         {

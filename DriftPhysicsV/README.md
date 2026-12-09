@@ -27,7 +27,7 @@ To build and install from source, run in this folder:
 dotnet build -c Release -t:Deploy
 ```
 
-An existing `scripts/DriftPhysicsV.ini` is kept. To load a new build while the game runs, enter `Reload()` in the ScriptHookVDotNet console (**F4**).
+An existing `scripts/DriftPhysicsV.ini` is kept, with new keys merged. To load a new build while the game runs, enter `Reload()` in the ScriptHookVDotNet console (**F4**).
 
 ### Surface grip
 
@@ -45,13 +45,13 @@ Legacy: To install, in OpenIV, add `gauge/driftgauge.ytd` to `mods/update/update
 
 Enhanced: To install, in your RPF editor, add `gauge/enhanced/driftgauge.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
 
-Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement and rev beep can be set in the Gauge menu.
+Enable it in the DriftPhysicsV menu, under `Overlay`. Gauge movement and rev beep can be set in the `Gauge` menu.
 
 To rebuild the textures, run `gauge/build_gauge_textures.py`; usage is in its docstring.
 
 ### Nitro
 
-For nitro, enable it in the menu.
+For nitro, enable it in the `Nitro` submenu.
 
 You can also enable charges, toggle the screen effect, or hide the nitro bar.
 
@@ -63,7 +63,7 @@ Legacy: To install, in OpenIV, add `driftfx/driftfx.ytd` to `mods/update/update.
 
 Enhanced: To install, in your RPF editor, add `driftfx/enhanced/driftfx.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
 
-Enable effects in the DriftPhysicsV menu, under Drift effects. Colors and effects are set there.
+Enable effects in the DriftPhysicsV menu, under `Drift effects`. Colors and effects are set there.
 
 To rebuild the textures, run `driftfx/build_driftfx_textures.py`; usage is in its docstring.
 
@@ -71,7 +71,49 @@ To rebuild the textures, run `driftfx/build_driftfx_textures.py`; usage is in it
 
 Red light trails behind the taillights while braking, and faint ones at speed when lights are on.
 
-Enable them in the DriftPhysicsV menu, under Light trails. No extra files are needed.
+Enable them in the DriftPhysicsV menu, under `Light trails`. No extra files are needed.
+
+### Car Camera
+
+Custom camera views for car shots, in place of the game's cinematic camera. Enable it in the DriftPhysicsV menu, under `Car Camera`.
+
+| Key | Gamepad | Action |
+|---|---|---|
+| R | B | Camera on or off |
+| C | Right stick click | Next shot |
+| V, Insert | Select | Previous shot |
+| 1 to 9, 0 | | First ten shots |
+| Mouse | Right stick | Move the camera around the car |
+| Mouse wheel, PageUp, PageDown | D-pad up, down | Closer, farther; d-pad needs `D-pad distance` in the menu |
+| Home | | Reset the shot |
+| End | | Fix the camera in place, turning to follow the car |
+| Delete | LB | Next car, in a replay with replay cars |
+
+Select your desired camera shots in `DriftPhysicsV.ini`, for example:
+
+```ini
+[CarCamera]
+Shots = Locked, Chase, Front, Side, Orbit, Drone, FrontDrone, DashCam
+```
+
+### Replay
+
+Records driving and plays it back under the game's physics, with Car Camera shots. Replay files are saved in `scripts/DriftPhysics/replays/`. Takes and files selected under `Replay cars` in the menu play alongside the car.
+
+| Key | Action |
+|---|---|
+| F9 | Instant replay of the last 15 s; needs `Buffer` on, in the `Replay` submenu |
+| Ctrl+F9 | Record a take, or stop recording |
+| F11 | Play the active take, or stop a replay |
+
+During a replay:
+
+| Key | Gamepad | Action |
+|---|---|---|
+| Space | RB | Pause |
+| W, S | RT, LT | Fast-forward, rewind |
+| Left, Right | D-pad left, right | Skip 5 s |
+| A, D | Left stick | Move the camera |
 
 ## Configuration
 
@@ -107,7 +149,7 @@ SaveChanges = false
 | Drift set | Drift | RWD cars send 15% of drive to the front, FWD cars to the rear |
 | Air control limit | Both | Limits rotating the car in the air |
 
-Grip, steering lock, and drive bias changes apply to every car with the player's handling (including AI traffic).
+Grip, steering lock, and drive bias changes apply to every car with the player's handling (including NPC traffic).
 
 ## Handling layer
 
@@ -116,22 +158,23 @@ Edits handling in memory after the game loads, by policy:
 | Policy | Effect |
 |---|---|
 | Rules | Steering, grip curve, inertia, and brake fields adjusted, per class and drivetrain; default for vanilla road cars, SUVs, and emergency vehicles |
-| Profile | Values from the car's INI section; example provided for Vsoreny's RX-7 FD |
+| Profile | Values from the car's .ini section; example provided for Vsoreny's RX-7 FD |
 | None | Unchanged; default for add-on cars and Rockstar's drift tunes |
 
 The full overlay shows the class used for the current car, and for add-ons, invalid values and values unusual for vanilla cars.
 
 ## Debug tools
 
-With Debug `Enabled = true`, the menu also holds:
+With Debug `Enabled = true`, the `Debug` submenu holds:
 
-- **Start log:** writes the player's car to a CSV file in `scripts/DriftPhysics/logs/`, one row per frame
+- **Start log:** writes the car's telemetry info to a CSV file in `scripts/DriftPhysics/logs/`, one row per frame
 - **Mark maneuver:** adds a tag to the active log, with a label
 - **Dump handling:** writes the current car's handling memory to `scripts/DriftPhysics/dumps/`, for `tools/handling_dump.py`
 - **Survey vanilla handling:** writes every vanilla vehicle's class, size, and handling values to a CSV file in the same folder
 - **Edit handling:** changes the current car's handling until `reset`
 - **Fill nitro:** refills the tank
 - **Drift effects test:** holds debug options for DriftFX, such as viewing effects on demand
+- **Start light trail trace:** writes each car's light trails and the replay's moves to `scripts/DriftPhysics/logs/`, one line per frame
 
 Handling editor input, statements separated by `;`:
 

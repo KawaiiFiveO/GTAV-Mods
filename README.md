@@ -16,20 +16,40 @@ Mods for Grand Theft Auto V.
 - ScriptHookVDotNet Enhanced 1.1.0.6 or later
 - OpenRPF, and an RPF editor for Enhanced such as OpenIV Fix or CodeWalker v30_dev48, for DriftPhysicsV's optional add-ons
 
+## Installation
+
+### From prebuilt package
+
+Install the requirements, then download the latest [Release](https://github.com/KawaiiFiveO/GTAV-Mods/releases/latest) and follow the instructions in `readme.txt`.
+
+### Build from source
+
+Required: .NET SDK, .NET Framework 4.8 Developer Pack, ScriptHookVDotNet 3.7.0 nightly 206
+
+To build, copy `GameDir.props.example` to `GameDir.props`, set `GameDir` to the folder with `ScriptHookVDotNet3.dll`, then run:
+
+```
+dotnet build DriftPhysicsV -c Release
+```
+
+To build and deploy to the game's `scripts/` folder, run `deploy.ps1`.
+
 ## Mods
 
 ### DriftPhysicsV
 
 DriftPhysicsV overhauls the driving physics of GTA V and adds Need for Speed-style drifting.
 
-The improvements apply to both vanilla and add-on vehicles. Per-vehicle profiles are fully customizable. See [DriftPhysicsV/README.md](DriftPhysicsV/README.md) for advanced info.
+The improvements apply to both vanilla and add-on vehicles. Per-vehicle profiles are fully customizable. See [DriftPhysicsV/README.md](DriftPhysicsV/README.md) for detailed info.
 
 Optional features:
 
-- NFS Heat-style gauge
 - Nitro system
+- NFS Heat-style gauge
 - DriftFX: cartoon-style car effects, inspired by NFS Unbound
 - Light trails for taillights
+- Car Camera: a custom camera that replaces the cinematic camera
+- Replay system
 
 **Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling.
 

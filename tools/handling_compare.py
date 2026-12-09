@@ -2,7 +2,7 @@
 
 usage: handling_compare.py <handling.meta>::<handlingName> [<handling.meta>::<handlingName> ...]
 
-From Git Bash, pass Windows paths (cygpath -w): MSYS does not convert arguments with a :: suffix.
+To run from Git Bash, pass Windows paths (cygpath -w).
 """
 import sys
 import xml.etree.ElementTree as ET

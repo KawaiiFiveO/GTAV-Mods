@@ -5,8 +5,8 @@ using GTA.Math;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Replaces the player's car with a new one of the same model, with its mods and colors, so that values the
-    /// game copies from the handling when a car spawns are read again.
+    /// Replaces the player's car with a new one of the same model, with its mods and colors; values the game copies
+    /// from the handling when a car spawns are read again.
     /// </summary>
     static class VehicleRespawn
     {

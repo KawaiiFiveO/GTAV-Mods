@@ -96,6 +96,8 @@ namespace DriftPhysics
 
         /// <summary>Module on in the menu: the cinematic buttons are taken over in a car.</summary>
         public bool On { get; private set; }
+        /// <summary>On for a replay with the module off in the menu: a replay of the replay cars alone.</summary>
+        bool forced;
         public CarCameraHud Hud = CarCameraHud.Hidden;
         /// <summary>The shot's name shows briefly when it changes, and when the camera turns on.</summary>
         public bool ShotNamesShown = true;
@@ -125,15 +127,15 @@ namespace DriftPhysics
         int dimsHandle;
         Vector3 carMin, carMax;
         /// <summary>
-        /// Dash cam's place in the car's frame: up the windscreen from its middle, and back along its slope, or near the top of
+        /// Dash cam's place in the car's frame: up the windshield from its middle, and back along its slope, or near the top of
         /// the box ahead of its middle.
         /// </summary>
         Vector3 dashMount;
-        /// <summary>How far above the windscreen's middle the dash cam is, and behind it, m; DashUp and DashBack.</summary>
+        /// <summary>How far above the windshield's middle the dash cam is, and behind it, m; DashUp and DashBack.</summary>
         float dashUp = 0.15f, dashBack = 0.08f;
         /// <summary>
-        /// Rear bumper cam's place in the car's frame: above the rear bumper, and ahead of its back, so the bumper shows at
-        /// the bottom of the view; RearUp and RearForward, m.
+        /// Rear bumper cam's place in the car's frame: above the rear bumper, and ahead of its back; RearUp and
+        /// RearForward, m.
         /// </summary>
         Vector3 rearMount;
         float rearUp = 0.25f, rearForward = 0.1f;
@@ -278,11 +280,19 @@ namespace DriftPhysics
         public void SetOn(bool on)
         {
             On = on;
-            if (!on)
+            if (on || forced)
             {
-                Stop(true);
-                GiveButtonBack();
+                return;
             }
+            if (held && Active)
+            {
+                // Stays on until the replay ends.
+                forced = true;
+                startedByReplay = true;
+                return;
+            }
+            Stop(true);
+            GiveButtonBack();
         }
 
         /// <summary>Changes the shot, starting it at its own place; a change by the player is passed to ShotChanged.</summary>
@@ -341,6 +351,8 @@ namespace DriftPhysics
 
         // Replay: set by the script each frame while a replay plays, from the car's controls, which the replay frees.
         public bool InReplay { get; private set; }
+        /// <summary>The cinematic button can't turn the camera off: the game's camera would show the player's car, waiting, or not the car watched.</summary>
+        bool held;
         float driveForward, driveSteer, driveVertical;
         bool driveHorn;
 
@@ -348,9 +360,10 @@ namespace DriftPhysics
         /// This frame's replay controls for the camera: forward and back, -1 to 1; steering, positive right; up and down,
         /// positive up; and a horn press.
         /// </summary>
-        public void SetReplayInput(bool inReplay, float forward, float steer, float vertical, bool horn)
+        public void SetReplayInput(bool inReplay, float forward, float steer, float vertical, bool horn, bool hold)
         {
             InReplay = inReplay;
+            held = inReplay && hold;
             driveForward = inReplay ? forward : 0f;
             driveSteer = inReplay ? steer : 0f;
             driveVertical = inReplay ? vertical : 0f;
@@ -461,7 +474,7 @@ namespace DriftPhysics
             {
                 DestroyCam(ref fadingCam);
             }
-            if (!On)
+            if (!On && !forced)
             {
                 return;
             }
@@ -482,7 +495,10 @@ namespace DriftPhysics
             {
                 if (Active)
                 {
-                    Stop(true);
+                    if (!held)
+                    {
+                        Stop(true);
+                    }
                 }
                 else
                 {
@@ -600,11 +616,12 @@ namespace DriftPhysics
 
         bool startedByReplay;
 
-        /// <summary>A replay starting: the camera turns on, with its current shot, while the module is on.</summary>
-        public void StartForReplay(Vehicle car)
+        /// <summary>A replay starting: the camera turns on, with its current shot, while the module is on, or always with force.</summary>
+        public void StartForReplay(Vehicle car, bool force)
         {
-            if (On && !Active && car != null && car.Exists())
+            if ((On || force) && !Active && car != null && car.Exists())
             {
+                forced = !On;
                 Start(car);
                 startedByReplay = Active;
             }
@@ -618,6 +635,11 @@ namespace DriftPhysics
                 Stop(true);
             }
             startedByReplay = false;
+            if (forced)
+            {
+                forced = false;
+                GiveButtonBack();
+            }
         }
 
         public void Dispose()
@@ -1021,8 +1043,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Flies the manual drone by hand, as a real drone in Mode 2, with up on the left stick climbing, or descending with
-        /// ManualDroneInvert;
-        /// distance input flies it up and down too, and the horn locks its aim on the car, turning it to face the car.
+        /// ManualDroneInvert; distance input flies it up and down too, and the horn locks its aim on the car.
         /// </summary>
         void FlyManual(Vehicle car, float dt, float turn, float tilt, float scale)
         {

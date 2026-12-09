@@ -11,10 +11,9 @@ namespace DriftPhysics
 
     /// <summary>
     /// Edits handling in memory after the game loads. Each handling gets a policy: rules (shape fields moved toward
-    /// targets for the car's class and drivetrain, from [Rules]),
-    /// profile (values from its [Handling.NAME] section, in handling.meta units), or none. Changes are computed from
-    /// the values as loaded, which the layer keeps; a reload restores them and applies the policies again.
-    /// Every car with the same handling changes, AI traffic included.
+    /// targets for the car's class and drivetrain, from [Rules]), profile (values from its [Handling.NAME] section, in
+    /// handling.meta units), or none. Changes are computed from the values as loaded, which the layer keeps; a reload
+    /// restores them and applies the policies again. Every car with the same handling changes, AI traffic included.
     /// </summary>
     sealed class HandlingLayer
     {

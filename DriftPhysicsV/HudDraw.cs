@@ -6,9 +6,8 @@ using GTA.UI;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Screen drawing with textures from driftgauge.ytd, in pixels of a screen 720 high and 720 × aspect ratio wide, so
-    /// circles stay round at any aspect ratio. Angles are degrees clockwise from 12 o'clock. Every color's alpha is
-    /// scaled by Alpha.
+    /// Screen drawing with textures from driftgauge.ytd, in pixels of a screen 720 high and 720 × aspect ratio wide.
+    /// Angles are degrees clockwise from 12 o'clock. Every color's alpha is scaled by Alpha.
     /// </summary>
     sealed class HudDraw
     {
@@ -67,8 +66,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Arc of radius r around (cx, cy), width wide, from angle a0 to a1, as end-to-end pieces of the line texture.
-        /// Each piece reaches the next at the arc's outer edge, so there are no gaps; on the inner edge they overlap by
-        /// at most MaxOverlap, so translucent arcs show no seams either.
+        /// Each piece reaches the next at the arc's outer edge; on the inner edge they overlap by at most MaxOverlap.
         /// </summary>
         public void Arc(float cx, float cy, float r, float width, float a0, float a1, Color color)
         {

@@ -33,6 +33,8 @@ namespace DriftPhysics
         public float SteerAngle;
         public bool Handbrake, Nitro;
         public float NitroLevel;
+        /// <summary>Gear, as VehicleState: 0 is reverse; -1 when the file has none.</summary>
+        public int Gear;
     }
 
     /// <summary>
@@ -75,12 +77,14 @@ namespace DriftPhysics
         public float CameraSteer { get; private set; }
         public float CameraVertical { get; private set; }
         public bool CameraHorn { get; private set; }
-        bool paused;
+        bool paused, scrubbing;
+        /// <summary>A scrub moves the cars at once each frame; what is measured of their motion means nothing.</summary>
+        public bool Scrubbing => Playing && scrubbing;
         public float BufferLength = 60f, InstantLength = 15f;
         public ReplayAfter After = ReplayAfter.Left;
         public ReplayTraffic Traffic = ReplayTraffic.Cleared;
         public float SlowMotion = 1f;
-        /// <summary>The player isn't thrown through the windscreen in a crash during a replay.</summary>
+        /// <summary>The player isn't thrown through the windshield in a crash during a replay.</summary>
         public bool KeepDriver = true;
         /// <summary>Every take kept is saved to a file too.</summary>
         public bool AutoSave;
@@ -108,12 +112,14 @@ namespace DriftPhysics
 
         // Playback.
         Vehicle car;
+        /// <summary>The player's car's invulnerability during a replay.</summary>
+        readonly CarProtection protection = new CarProtection();
         float time;
         int index;
         Vector3 backPosition, backVelocity;
         Quaternion backRotation;
         bool pausedClock;
-        /// <summary>The player's own windscreen flag, put back when the replay ends.</summary>
+        /// <summary>The player's own windshield flag, put back when the replay ends.</summary>
         Ped driver;
         bool driverCouldFly;
         int clockMinute = -1, clockChanged;
@@ -141,6 +147,8 @@ namespace DriftPhysics
         public const int MainNone = -1, MainFollowed = -2;
         /// <summary>Replay cars other than the main car have the lighter DriftFX; or none.</summary>
         public bool OthersFx = true;
+        /// <summary>Replay cars other than the main car have light trails, with or without DriftFX.</summary>
+        public bool OthersTrails = true;
         /// <summary>The layer with full DriftFX now; -1 for none.</summary>
         int FullLayer => MainLayer == MainFollowed ? CameraCar - 1 : MainLayer;
         public Func<int, Color> LayerColor = i => Color.White;
@@ -186,6 +194,10 @@ namespace DriftPhysics
         /// <summary>The take's file name once saved or loaded; else what it is.</summary>
         public string TakeName { get; private set; } = "";
         public float TakeLength => HasTake ? take[take.Count - 1].Time : 0f;
+        /// <summary>The take's car, for the menu; empty when unknown.</summary>
+        public string TakeCar => takeLook?.Name ?? "";
+        /// <summary>Name of the replay file the take was loaded from or saved to; null for none.</summary>
+        string takeFile;
         /// <summary>Nitro tank where the replay starts.</summary>
         public float StartNitroLevel => Playing && !layersOnly ? Sample(time).NitroLevel : 0f;
         /// <summary>Started this frame; Car Camera turns on with it.</summary>
@@ -204,6 +216,7 @@ namespace DriftPhysics
             KeepDriver = ini.GetValue("Replay", "KeepDriver", true);
             AutoSave = ini.GetValue("Replay", "AutoSave", false);
             OthersFx = !ini.GetValue("Replay", "OtherCarEffects", "Light").Trim().Equals("None", StringComparison.OrdinalIgnoreCase);
+            OthersTrails = ini.GetValue("Replay", "OtherCarTrails", true);
             MaxLayers = Math.Max(1, Math.Min(5, ini.GetValue("Replay", "MaxReplayCars", 3)));
             StartBehind = !ini.GetValue("Replay", "Start", "Behind").Trim().Equals("Here", StringComparison.OrdinalIgnoreCase);
             CatchUp = ini.GetValue("Replay", "CatchUp", false);
@@ -285,6 +298,7 @@ namespace DriftPhysics
             }
             take = Rebase(buffer);
             takeLook = bufferLook;
+            takeFile = null;
             TakeName = "Instant replay";
             Play(current, Math.Max(0f, TakeLength - InstantLength), false);
         }
@@ -316,6 +330,7 @@ namespace DriftPhysics
             }
             take = Rebase(frames);
             takeLook = recordingLook;
+            takeFile = null;
             TakeName = "Not saved";
             Notify?.Invoke($"take kept: {TakeLength:0.0} s.");
             if (AutoSave)
@@ -388,6 +403,15 @@ namespace DriftPhysics
                 if (frames == take)
                 {
                     TakeName = name;
+                    takeFile = name;
+                }
+                foreach (ReplayLayer layer in Layers)
+                {
+                    if (layer.Take == frames)
+                    {
+                        layer.Name = name;
+                        layer.File = name;
+                    }
                 }
                 Notify?.Invoke($"take saved: {name}.");
                 ReadFiles();
@@ -425,9 +449,13 @@ namespace DriftPhysics
             }
             try
             {
-                take = ReplayFiles.Load(file.Path, out takeLook);
+                // A replay car's take already, when it is one.
+                ReplayLayer layer = Layers.Find(l => SameFile(l.File, file.Name));
+                take = layer?.Take ?? ReplayFiles.Load(file.Path, out takeLook);
+                takeLook = layer != null ? layer.Look : takeLook;
                 index = 0;
                 TakeName = file.Name;
+                takeFile = file.Name;
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
             {
@@ -462,7 +490,7 @@ namespace DriftPhysics
             index = 0;
             Function.Call(Hash.SET_VEHICLE_FIXED, car);
             MoveTo(Sample(time));
-            if (withLayers && !SpawnLayers(startAt, current))
+            if (withLayers && !SpawnLayers(startAt, current, take))
             {
                 car = null;
                 return;
@@ -476,10 +504,15 @@ namespace DriftPhysics
             }
             CameraCar = 0;
             StartWorld(car);
+            protection.Apply(car);
             driver = player;
             driverCouldFly = Function.Call<bool>(Hash.GET_PED_CONFIG_FLAG, player, 32, true);
             HoldDriver();
             Started?.Invoke();
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event($"replay started, layers only {layersOnly}, replay cars {Layers.Count}");
+            }
         }
 
         /// <summary>Clears traffic along the take, per the Traffic choice, and pauses the clock, at a replay's start.</summary>
@@ -503,7 +536,7 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>With KeepDriver, the player can't be thrown through the windscreen; each frame, for a change in the menu.</summary>
+        /// <summary>With KeepDriver, the player can't be thrown through the windshield; each frame, for a change in the menu.</summary>
         void HoldDriver()
         {
             if (driver != null && driver.Exists())
@@ -525,10 +558,21 @@ namespace DriftPhysics
             Function.Call(Hash.SET_TIME_SCALE, 1f);
         }
 
-        /// <summary>Adds the take as a layer, played by a replay car.</summary>
-        public void AddLayer()
+        /// <summary>A replay car plays the take.</summary>
+        public bool IsTake(ReplayLayer layer) => HasTake && layer.Take == take;
+
+        /// <summary>The take is a replay car.</summary>
+        public bool TakeIsLayer => HasTake && Layers.Exists(l => l.Take == take);
+
+        /// <summary>A replay file is a replay car.</summary>
+        public bool FileIsLayer(ReplayFileInfo file) => Layers.Exists(l => SameFile(l.File, file.Name));
+
+        static bool SameFile(string a, string b) => a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Makes the take a replay car, or not.</summary>
+        public void SetTakeLayer(bool on)
         {
-            if (Playing || layered)
+            if (!CanChangeLayers())
             {
                 return;
             }
@@ -542,9 +586,37 @@ namespace DriftPhysics
                 Notify?.Invoke("no take yet.");
                 return;
             }
-            if (Layers.Exists(l => l.Take == take))
+            ReplayLayer layer = Layers.Find(l => l.Take == take);
+            if (!on)
             {
-                Notify?.Invoke("the take is a replay car already.");
+                RemoveLayer(layer);
+            }
+            else if (layer == null)
+            {
+                AddLayer(take, takeLook, TakeName, takeFile);
+            }
+        }
+
+        /// <summary>Makes a replay file a replay car, or not; the take's file plays the take.</summary>
+        public void SetFileLayer(ReplayFileInfo file, bool on)
+        {
+            if (!CanChangeLayers())
+            {
+                return;
+            }
+            ReplayLayer layer = Layers.Find(l => SameFile(l.File, file.Name));
+            if (!on)
+            {
+                RemoveLayer(layer);
+                return;
+            }
+            if (layer != null)
+            {
+                return;
+            }
+            if (HasTake && SameFile(takeFile, file.Name))
+            {
+                AddLayer(take, takeLook, TakeName, takeFile);
                 return;
             }
             if (Layers.Count >= MaxLayers)
@@ -552,14 +624,57 @@ namespace DriftPhysics
                 Notify?.Invoke($"up to {MaxLayers} replay cars.");
                 return;
             }
+            try
+            {
+                List<ReplayFrame> frames = ReplayFiles.Load(file.Path, out VehicleLook look);
+                AddLayer(frames, look, file.Name, file.Name);
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
+            {
+                Notify?.Invoke("~r~replay car not loaded: " + (e is EndOfStreamException ? "the file is cut short." : e.Message));
+            }
+        }
+
+        bool CanChangeLayers()
+        {
+            if (Playing || layered)
+            {
+                Notify?.Invoke("stop the replay to change the replay cars.");
+                return false;
+            }
+            return true;
+        }
+
+        void AddLayer(List<ReplayFrame> frames, VehicleLook look, string name, string file)
+        {
+            if (Layers.Count >= MaxLayers)
+            {
+                Notify?.Invoke($"up to {MaxLayers} replay cars.");
+                return;
+            }
             Layers.Add(new ReplayLayer
             {
-                Take = take,
-                Look = takeLook,
-                Name = TakeName,
-                Palette = (BasePalette + Layers.Count + 1) % Math.Max(1, PaletteCount),
+                Take = frames,
+                Look = look,
+                Name = name,
+                File = file,
+                Palette = NextPalette(),
             });
-            Notify?.Invoke($"replay car {Layers.Count}: {TakeName}.");
+        }
+
+        /// <summary>The first palette after the player's that no replay car has, else the next in turn.</summary>
+        int NextPalette()
+        {
+            int count = Math.Max(1, PaletteCount);
+            for (int i = 1; i < count; i++)
+            {
+                int p = (BasePalette + i) % count;
+                if (!Layers.Exists(l => l.Palette == p))
+                {
+                    return p;
+                }
+            }
+            return (BasePalette + Layers.Count + 1) % count;
         }
 
         /// <summary>Plays the replay cars alone, each as recorded, with the player's car frozen where it is; or stops it.</summary>
@@ -608,10 +723,23 @@ namespace DriftPhysics
             }
             CameraCar = 1;
             StartWorld(car);
+            protection.Apply(car);
             driver = player;
             driverCouldFly = Function.Call<bool>(Hash.GET_PED_CONFIG_FLAG, player, 32, true);
             HoldDriver();
             Started?.Invoke();
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event($"replay started, layers only {layersOnly}, replay cars {Layers.Count}");
+            }
+        }
+
+        void RemoveLayer(ReplayLayer layer)
+        {
+            if (layer != null)
+            {
+                RemoveLayer(Layers.IndexOf(layer));
+            }
         }
 
         public void RemoveLayer(int i)
@@ -646,12 +774,16 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>Spawns every layer's car at time t; on a failure, none stay.</summary>
-        bool SpawnLayers(float t, Vehicle own)
+        /// <summary>Spawns every layer's car at time t, apart from skip's, which the player's car plays; on a failure, none stay.</summary>
+        bool SpawnLayers(float t, Vehicle own, List<ReplayFrame> skip = null)
         {
             VehicleLook fallback = null;
             foreach (ReplayLayer layer in Layers)
             {
+                if (layer.Take == skip)
+                {
+                    continue;
+                }
                 if (layer.Look == null && fallback == null)
                 {
                     fallback = VehicleLook.Of(own);
@@ -859,7 +991,7 @@ namespace DriftPhysics
             return push;
         }
 
-        /// <summary>Moves Car Camera to the next car: the player's, then each replay car.</summary>
+        /// <summary>Moves Car Camera to the next car: the player's, then each replay car; only the replay cars while they play alone.</summary>
         public void NextCameraCar()
         {
             if (!Playing && !layered)
@@ -872,6 +1004,11 @@ namespace DriftPhysics
 
         public void SetCameraCar(int i)
         {
+            if (LayersOnly && i == 0)
+            {
+                // The player's car waits, parked: skipped, to the last replay car going back from the first, else to the first.
+                i = CameraCar == 1 ? Layers.Count : 1;
+            }
             if ((Playing || layered) && i >= 0 && i <= Layers.Count && i != CameraCar)
             {
                 CameraCar = i;
@@ -886,7 +1023,8 @@ namespace DriftPhysics
             names[0] = "This car";
             for (int i = 0; i < Layers.Count; i++)
             {
-                names[i + 1] = $"{i + 1}: {Layers[i].Name}";
+                string car = Layers[i].Look?.Name ?? "";
+                names[i + 1] = DriftMenu.Fit($"{i + 1}: " + (car.Length > 0 ? car + " - " : "") + Layers[i].Name, 20);
             }
             return names;
         }
@@ -934,7 +1072,7 @@ namespace DriftPhysics
             int full = FullLayer;
             if (full >= 0 && full < Layers.Count)
             {
-                Layers[full].UpdateFx(time, true);
+                Layers[full].UpdateFx(time, scrubbing, true);
             }
             for (int i = 0; i < Layers.Count; i++)
             {
@@ -942,9 +1080,9 @@ namespace DriftPhysics
                 {
                     continue;
                 }
-                if (OthersFx)
+                if (OthersFx || OthersTrails)
                 {
-                    Layers[i].UpdateFx(time, false);
+                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails);
                 }
                 else
                 {
@@ -998,6 +1136,7 @@ namespace DriftPhysics
                 car.Velocity = backVelocity;
             }
             EndWorld();
+            protection.Restore();
             if (driver != null && driver.Exists())
             {
                 Function.Call(Hash.SET_PED_CONFIG_FLAG, driver, 32, driverCouldFly);
@@ -1007,7 +1146,12 @@ namespace DriftPhysics
             DeleteLayers();
             CameraCar = 0;
             ClearFocus();
+            scrubbing = false;
             Stopped?.Invoke();
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event("replay stopped");
+            }
         }
 
         /// <summary>
@@ -1053,6 +1197,7 @@ namespace DriftPhysics
             if (Playing)
             {
                 HoldDriver();
+                protection.KeepClean();
                 Drive(state);
                 Focus();
                 return;
@@ -1150,6 +1295,7 @@ namespace DriftPhysics
                 Handbrake = state.HandbrakeInput,
                 Nitro = nitro.Held,
                 NitroLevel = nitro.Level,
+                Gear = state.Gear,
             };
         }
 
@@ -1184,6 +1330,10 @@ namespace DriftPhysics
             }
             if (skip != 0)
             {
+                if (TrailTrace.On)
+                {
+                    TrailTrace.Event($"replay skip {skip} from {TrailTrace.F(time)}");
+                }
                 Seek(time + skip * SkipLength);
                 if (Playing)
                 {
@@ -1192,8 +1342,20 @@ namespace DriftPhysics
             }
             if (scrub)
             {
+                if (!scrubbing && TrailTrace.On)
+                {
+                    TrailTrace.Event($"replay scrub start at {TrailTrace.F(time)}, paused {paused}");
+                }
                 Seek(time + forward * ScrubSpeed * dt);
             }
+            else if (scrubbing)
+            {
+                if (TrailTrace.On)
+                {
+                    TrailTrace.Event($"replay scrub end at {TrailTrace.F(time)}, paused {paused}");
+                }
+            }
+            scrubbing = scrub;
             ShowTime(paused || scrub || skip != 0);
             if (!Playing || paused || scrub)
             {
@@ -1214,6 +1376,7 @@ namespace DriftPhysics
                 return;
             }
             ReplayFrame f = Sample(time);
+            KeepGear(car, f, "player");
             // The game drives the car from its controls; their steering is -1 for full left, and the frame's positive left.
             Function.Call(Hash.SET_CONTROL_VALUE_NEXT_FRAME, 0, (int)Control.VehicleMoveLeftRight, -f.Steer);
             Function.Call(Hash.SET_CONTROL_VALUE_NEXT_FRAME, 0, (int)Control.VehicleAccelerate, f.Throttle);
@@ -1301,6 +1464,10 @@ namespace DriftPhysics
 
         void SetPaused(bool on)
         {
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event($"replay paused {on} at {TrailTrace.F(time)}");
+            }
             paused = on;
             Function.Call(Hash.FREEZE_ENTITY_POSITION, car, on || layersOnly);
             foreach (ReplayLayer layer in Layers)
@@ -1383,6 +1550,25 @@ namespace DriftPhysics
         int timeShownUntil;
 
         void MoveTo(ReplayFrame f) => MoveTo(car, f);
+
+        /// <summary>
+        /// Puts a car going forward back in its recorded gear, or first, when the game's gearbox shows reverse: a car moved at
+        /// once can keep it for a minute.
+        /// </summary>
+        internal static void KeepGear(Vehicle car, ReplayFrame f, string name)
+        {
+            if (f.Gear == 0 || car.CurrentGear != 0 || Vector3.Dot(car.Velocity, car.ForwardVector) < 2f)
+            {
+                return;
+            }
+            int gear = Math.Max(1, f.Gear);
+            car.CurrentGear = gear;
+            car.NextGear = gear;
+            if (TrailTrace.On)
+            {
+                TrailTrace.Event($"{name} gear 0 set to {gear}, reads {car.CurrentGear}");
+            }
+        }
 
         /// <summary>Puts a car at a frame's place, rotation, velocity, and spin at once.</summary>
         internal static void MoveTo(Vehicle car, ReplayFrame f)

@@ -1,0 +1,249 @@
+<Project>
+  <!-- MergeIni adds the keys and sections of the shipped INI that an installed INI lacks, with the comments above them,
+       each after the key that comes before it in the shipped INI. Other lines, values included, stay as they are.
+       Sections whose names start with one of SkipPrefixes are left alone. -->
+  <UsingTask TaskName="MergeIni" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Shipped ParameterType="System.String" Required="true" />
+      <Installed ParameterType="System.String" Required="true" />
+      <SkipPrefixes ParameterType="System.String[]" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs"><![CDATA[
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+
+public class MergeIni : Task
+{
+    [Required] public string Shipped { get; set; }
+    [Required] public string Installed { get; set; }
+    public string[] SkipPrefixes { get; set; }
+
+    class Entry { public string Key; public List<string> Lines; }
+    class Section { public string Name; public int Start, Header, End; public List<Entry> Entries = new List<Entry>(); }
+
+    public override bool Execute()
+    {
+        if (!File.Exists(Installed))
+        {
+            return true;
+        }
+        try
+        {
+            Merge();
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            Log.LogWarning("Missing keys were not added to {0}: {1}", Installed, e.Message);
+        }
+        return true;
+    }
+
+    void Merge()
+    {
+        byte[] oldBytes = File.ReadAllBytes(Installed);
+        string text = Decode(oldBytes, out Encoding encoding, out int bom);
+        string newLine = text.Contains("\r\n") ? "\r\n" : "\n";
+        bool endsWithNewLine = text.EndsWith("\n");
+        List<string> inst = Lines(text);
+        List<string> ship = Lines(File.ReadAllText(Shipped));
+        List<Section> sections = Parse(ship);
+
+        var added = new List<string>();
+        for (int i = 0; i < sections.Count; i++)
+        {
+            Section sec = sections[i];
+            if ((SkipPrefixes ?? new string[0]).Any(p => sec.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            if (FindSection(inst, sec.Name) < 0)
+            {
+                // Before the next shipped section that is installed, and the comments above it; or at the end.
+                int at = inst.Count;
+                for (int j = i + 1; j < sections.Count; j++)
+                {
+                    int h = FindSection(inst, sections[j].Name);
+                    if (h >= 0)
+                    {
+                        for (at = h; at > 0 && IsComment(inst[at - 1]); at--)
+                        {
+                        }
+                        break;
+                    }
+                }
+                var block = ship.GetRange(sec.Start, sec.End - sec.Start + 1);
+                if (at > 0 && inst[at - 1].Trim().Length > 0)
+                {
+                    block.Insert(0, "");
+                }
+                if (at < inst.Count)
+                {
+                    block.Add("");
+                }
+                inst.InsertRange(at, block);
+                added.Add("[" + sec.Name + "]");
+                continue;
+            }
+            string previous = null;
+            foreach (Entry e in sec.Entries)
+            {
+                if (FindKey(inst, sec.Name, e.Key) < 0)
+                {
+                    int at = previous != null ? FindKey(inst, sec.Name, previous) + 1 : FindSection(inst, sec.Name) + 1;
+                    inst.InsertRange(at, e.Lines);
+                    added.Add(sec.Name + "." + e.Key);
+                }
+                previous = e.Key;
+            }
+        }
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        string merged = string.Join(newLine, inst) + (endsWithNewLine ? newLine : "");
+        string temp = Installed + ".tmp";
+        using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write))
+        {
+            byte[] bytes = encoding.GetBytes(merged);
+            f.Write(oldBytes, 0, bom);
+            f.Write(bytes, 0, bytes.Length);
+        }
+        File.Replace(temp, Installed, null);
+        Log.LogMessage(MessageImportance.High, "Added to {0}: {1}", Installed, string.Join(", ", added));
+    }
+
+    static List<Section> Parse(List<string> lines)
+    {
+        var sections = new List<Section>();
+        Section current = null;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            string header = Header(lines[i]), key = Key(lines[i]);
+            if (header != null)
+            {
+                int start = i;
+                while (start > 0 && IsComment(lines[start - 1]) && (current == null || start - 1 > current.End))
+                {
+                    start--;
+                }
+                current = new Section { Name = header, Start = start, Header = i, End = i };
+                sections.Add(current);
+            }
+            else if (current != null && key != null)
+            {
+                int start = i;
+                while (start - 1 > current.Header && IsComment(lines[start - 1]))
+                {
+                    start--;
+                }
+                current.Entries.Add(new Entry { Key = key, Lines = lines.GetRange(start, i - start + 1) });
+                current.End = i;
+            }
+        }
+        return sections;
+    }
+
+    static int FindSection(List<string> lines, string section)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (Same(Header(lines[i]), section))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    static int FindKey(List<string> lines, string section, string key)
+    {
+        string current = null;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            string header = Header(lines[i]);
+            if (header != null)
+            {
+                current = header;
+            }
+            else if (Same(current, section) && Same(Key(lines[i]), key))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    static string Header(string line)
+    {
+        string bare = line.Trim();
+        return bare.StartsWith("[") && bare.Contains("]") ? bare.Substring(1, bare.IndexOf(']') - 1).Trim() : null;
+    }
+
+    /// <summary>The key a line sets, as ScriptSettings reads it, or null.</summary>
+    static string Key(string line)
+    {
+        string bare = line.Trim();
+        if (bare.Length == 0 || IsComment(line) || Header(line) != null || !bare.Contains("="))
+        {
+            return null;
+        }
+        return bare.Substring(0, bare.IndexOf('=')).Trim();
+    }
+
+    static bool IsComment(string line)
+    {
+        string bare = line.TrimStart();
+        return bare.StartsWith(";") || bare.StartsWith("//");
+    }
+
+    static bool Same(string a, string b) => a != null && b != null && a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    static List<string> Lines(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        if (text.EndsWith("\n"))
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+        return lines;
+    }
+
+    /// <summary>The file's text after its byte order mark, which is bom bytes long, and the encoding that gives the same bytes again.</summary>
+    static string Decode(byte[] b, out Encoding encoding, out int bom)
+    {
+        bom = 0;
+        if (b.Length >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF)))
+        {
+            encoding = b[0] == 0xFF ? Encoding.Unicode : Encoding.BigEndianUnicode;
+            bom = 2;
+            return encoding.GetString(b, 2, b.Length - 2);
+        }
+        if (b.Length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF)
+        {
+            bom = 3;
+        }
+        try
+        {
+            encoding = new UTF8Encoding(false, true);
+            return encoding.GetString(b, bom, b.Length - bom);
+        }
+        catch (DecoderFallbackException)
+        {
+            // Saved in a Windows code page: each byte as one character, and back.
+            bom = 0;
+            encoding = Encoding.GetEncoding(28591);
+            return encoding.GetString(b);
+        }
+    }
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+</Project>

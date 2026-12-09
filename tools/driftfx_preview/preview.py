@@ -2,10 +2,10 @@
 
 usage: preview.py <out_dir> [scenario ...] [--palette NAME] [--outline accent] [--light] [--still SECONDS ... | --cover]
 
-Scenarios: steady, donut, switch, brake, slow, burst, fast,
-spikes, circles; default all. Writes motion_<scenario>.mp4 to out_dir: chase camera above,
-side below; still air at the left, wind at the right. With --still, writes motion_<scenario>.png with those moments instead.
-With --cover, prints how much of the chase camera's view, and of the car in it, the smoke hides: mean, and highest.
+Scenarios: steady, donut, switch, brake, slow, burst, fast, spikes, and circles; default all. Writes
+motion_<scenario>.mp4 to out_dir: chase camera above, side below; still air at the left, wind at the right. With
+--still, writes motion_<scenario>.png with those moments instead. With --cover, prints how much of the chase camera's
+view, and of the car in it, the smoke hides: mean, and highest.
 
 Draws with the textures of DriftPhysicsV/driftfx/textures/, from build_driftfx_textures.py. Uses half the
 processor's cores. Needs NumPy, Pillow, ffmpeg, and the .NET SDK.

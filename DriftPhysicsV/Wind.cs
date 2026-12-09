@@ -29,7 +29,7 @@ namespace DriftPhysics
     /// <summary>
     /// Air around the car, which carries the drift effects: air that follows the car, two swirls behind its rear corners,
     /// and slowly changing turbulence that moves neighbors together. When the car brakes, the air behind it keeps its speed
-    /// and overtakes it; when the rear swings, it goes along. Uses no game calls, so tools/driftfx_preview runs it too.
+    /// and overtakes it; when the rear swings, it goes along. Uses no game calls; tools/driftfx_preview runs it too.
     /// </summary>
     sealed class Wind
     {
@@ -167,7 +167,7 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// Turbulence alone, as if the air moved with the car; p is from any point of it. Not less in still air, since
+        /// Turbulence alone, as if the air moved with the car; p is from any point of it. Not less in still air;
         /// bursts need it.
         /// </summary>
         public Vector3 Turbulence(Vector3 p, out Vector3 spin) => AddSwirls(p, TurbulenceSpeed, out spin);

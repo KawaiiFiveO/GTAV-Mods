@@ -40,7 +40,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// Accents, and how they move: they leave the car at its speed and outward, then fall behind it in the wind. DriftFx
-    /// draws them. Uses no game calls, so tools/driftfx_preview runs it too.
+    /// draws them. Uses no game calls; tools/driftfx_preview runs it too.
     /// </summary>
     sealed class DriftAccents
     {

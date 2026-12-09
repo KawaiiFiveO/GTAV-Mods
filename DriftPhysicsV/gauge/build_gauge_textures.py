@@ -3,9 +3,8 @@
 usage: build_gauge_textures.py <out_dir> [<cs_file>]
 
 Writes face, rpm_glow, nitro_glow, health_glow, line, needle, glyphs, glyphs_shadow, bottle, wrench, blob, and dot to
-out_dir as uncompressed DDS files, so the soft glows and shadows aren't block-compressed, with preview.png and
-preview_nitro.png: the gauge put together from them. With cs_file, also writes the C# constants, normally
-DriftPhysicsV/GaugeTextures.cs.
+out_dir as uncompressed DDS files, with preview.png and preview_nitro.png: the gauge put together from them. With
+cs_file, also writes the C# constants, normally DriftPhysicsV/GaugeTextures.cs.
 
 Sizes are in pixels of a 720-high screen at gauge scale 1, from the gauge's center; angles are degrees clockwise from
 12 o'clock. Needs Pillow and NumPy, and OPTIEdgarBold-Extended.otf next to this script.
@@ -255,7 +254,7 @@ def glow_atlas(half, radius, a0, span, sweep_light=False, inner_fade=None):
     """
     FRAMES frames of a white glow on an arc from a0 to a0 + span × i / (FRAMES - 1). inner_fade, (edge, depth, alpha),
     adds a fade inward from radius edge over depth pixels, deepening to NITRO_FADE_DEEP, halves the glow, and
-    keeps everything inside radius, so the ring's outer edge stays hard.
+    keeps everything inside radius.
     """
     atlas = Canvas(ATLAS, ATLAS)
     x, y, r, th = grid(CELL, CELL, half, half)
