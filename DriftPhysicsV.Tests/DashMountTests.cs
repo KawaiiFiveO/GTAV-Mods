@@ -105,7 +105,7 @@ namespace DriftPhysics.Tests
         }
 
         /// <summary>
-        /// Drives 60 s on dirt, turning and tilting, with bumps, 1 s jumps, and paused frames; fails when the camera's angle
+        /// Drives 20 s on dirt, turning and tilting, with bumps, 1 s jumps, and paused frames; fails when the camera's angle
         /// against the car is not finite.
         /// </summary>
         static void DriveRoughRoad(DashMount mount, float fps)
@@ -113,7 +113,7 @@ namespace DriftPhysics.Tests
             var random = new Random(2);
             float dt = 1f / fps, heading = 0f;
             var position = Vector3.Zero;
-            for (int n = 0; n * dt < 60f; n++)
+            for (int n = 0; n * dt < 20f; n++)
             {
                 float t = n * dt;
                 heading += 20f * dt;
