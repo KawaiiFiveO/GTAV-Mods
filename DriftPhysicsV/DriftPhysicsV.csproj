@@ -9,6 +9,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Version>1.7.0</Version>
+    <!-- .NET analyzers; on net48 they run only with AnalysisLevel set. Rules turned off are in ../.editorconfig. -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <!-- GameDir comes from ../GameDir.props via ../Directory.Build.props. It is the Legacy game: the DLL is compiled
          against ScriptHookVDotNet 3.7 nightly and runs on Enhanced too. -->
     <!-- Game folder that Deploy copies to: GameDir, or EnhancedGameDir with -p:Edition=Enhanced. -->

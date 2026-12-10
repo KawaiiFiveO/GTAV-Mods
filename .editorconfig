@@ -14,6 +14,10 @@ indent_size = 4
 # Several members on one line, such as a matrix row, are allowed.
 [*.cs]
 csharp_new_line_before_members_in_object_initializers = false
+# Explicit defaults, such as 0f among tuning values, are allowed.
+dotnet_diagnostic.CA1805.severity = none
+# Inline arrays in calls, such as menu choices, are allowed.
+dotnet_diagnostic.CA1861.severity = none
 
 # Written by build_gauge_textures.py.
 [DriftPhysicsV/GaugeTextures.cs]
