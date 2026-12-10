@@ -78,7 +78,8 @@ namespace DriftPhysics
         /// </summary>
         public float Lens = 1f;
         public bool KeepFraming = true;
-        const float MinFov = 8f, MaxFov = 100f;
+        /// <summary>Field of view limits of every Car Camera view, deg.</summary>
+        public const float MinFov = 8f, MaxFov = 100f;
         public ShotSide Side = ShotSide.Left;
         /// <summary>Orbit's turn rate, deg/s; Damped's rate toward the car's tilt, 1/s; and the drone's spring rate, 1/s.</summary>
         public float OrbitSpeed = 12f, DampRate = 3f, DroneRate = 3.5f;
@@ -98,7 +99,7 @@ namespace DriftPhysics
         /// that the car's body moves in frame as it squats, dives, and rolls. Their field of view and tilt down, deg.
         /// </summary>
         public float DashRate = 8f, DashTurnRate = 14f;
-        const float DashFov = 62f, DashPitch = -4f;
+        const float DashFov = 62f, DashPitch = -4f, HighFov = 32f;
         /// <summary>Dash cam and rear bumper cam: Spring, or fixed to the body on Mount with a preset.</summary>
         public DashMotion DashMotion = DashMotion.Road;
         public readonly DashMount Mount = new DashMount();
@@ -215,7 +216,7 @@ namespace DriftPhysics
                     pose.Heading = highHeading + o.Yaw;
                     pose.Pitch = -25f + o.Pitch;
                     pose.Distance = length * 2f + 16f;
-                    pose.Fov = 32f * o.Zoom;
+                    pose.Fov = HighFov * o.Zoom;
                     break;
                 case CarShot.DashCam:
                 case CarShot.RearCam:
@@ -257,6 +258,21 @@ namespace DriftPhysics
             pose.Heading = Wrap(pose.Heading);
             pose.Pitch = Clamp(pose.Pitch, MinPitch, MaxPitch);
             return pose;
+        }
+
+        /// <summary>
+        /// Zoom held within min and max; on shots that zoom by field of view, also within the zooms the field of view's
+        /// limits show, so every zoom in range changes the view.
+        /// </summary>
+        public float ClampZoom(CarShot shot, float zoom, float min, float max)
+        {
+            float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFov : shot == CarShot.High ? HighFov : 0f;
+            if (fov > 0f)
+            {
+                min = Math.Max(min, MinFov / (fov * Lens));
+                max = Math.Max(min, Math.Min(max, MaxFov / (fov * Lens)));
+            }
+            return Clamp(zoom, min, max);
         }
 
         /// <summary>

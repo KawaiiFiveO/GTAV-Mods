@@ -70,6 +70,30 @@ namespace DriftPhysics.Tests
             Assert.Equal(Width(normal), Width(other), 3);
         }
 
+        [Theory]
+        [MemberData(nameof(Shots))]
+        public void EveryZoomInRangeChangesView(int number)
+        {
+            var shot = (CarShot)number;
+            var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f), Contact = 1f };
+            car.Mount = car.Position + Vector3.WorldUp;
+            // Ends of the INI's NarrowLens and WideLens ranges, and Normal.
+            foreach (float lens in new[] { 0.2f, 0.6f, 1f, 1.5f, 2f })
+            {
+                var shots = new CarShots { Lens = lens };
+                float min = shots.ClampZoom(shot, 0f, 0.25f, 3f), max = shots.ClampZoom(shot, 100f, 0.25f, 3f);
+                Assert.True(min < max, $"lens {lens}: range {min} to {max}");
+                foreach (float zoom in new[] { min, max })
+                {
+                    float near = zoom == min ? zoom * 1.02f : zoom / 1.02f;
+                    ShotPose a = new CarShots { Lens = lens }.Compute(shot, car, new ShotOffsets { Zoom = zoom }, 1f / 60f);
+                    ShotPose b = new CarShots { Lens = lens }.Compute(shot, car, new ShotOffsets { Zoom = near }, 1f / 60f);
+                    bool changed = Math.Abs(a.Fov - b.Fov) > 1e-3f || Math.Abs(a.Distance - b.Distance) > 1e-3f || (a.Position - b.Position).Length() > 1e-3f;
+                    Assert.True(changed, $"lens {lens}: zoom {near} looks the same as {zoom}");
+                }
+            }
+        }
+
         /// <summary>View's width at the pivot, m.</summary>
         static float Width(ShotPose pose) => pose.Distance * (float)Math.Tan(pose.Fov * Math.PI / 360.0);
     }

@@ -58,8 +58,8 @@ namespace DriftPhysics
         /// <summary>Rate the camera moves back out after a collision pulled it in, 1/s.</summary>
         const float CollisionRelease = 4f;
         const float StickDeadZone = 0.1f;
-        /// <summary>Rate a world-fixed camera turns toward the car, 1/s; and its FOV limits, deg.</summary>
-        const float FixedFollow = 5f, MinFov = 8f, MaxFov = 90f;
+        /// <summary>Rate a world-fixed camera turns toward the car, 1/s.</summary>
+        const float FixedFollow = 5f;
         /// <summary>
         /// World-fixed camera glides to a stop from the speed it had, at this rate, 1/s; its roll levels at FixedLevel, 1/s;
         /// and on release it eases back into the shot over ReattachMs.
@@ -470,15 +470,17 @@ namespace DriftPhysics
                 ShotOffsets o = OffsetsOf(Shot);
                 // Free holds a world heading: back to behind the car as it is now.
                 float yaw = Shot == CarShot.Free ? car.Heading : 0f;
+                // A wide lens can put a zoom of 1 out of range; the nearest zoom in range stands in for it.
+                float home = motion.ClampZoom(Shot, 1f, MinZoom, MaxZoom);
                 o.Yaw = CarShots.Wrap(o.Yaw + CarShots.Wrap(yaw - o.Yaw) * k);
                 o.Pitch -= o.Pitch * k;
-                o.Zoom = (float)Math.Exp(Math.Log(o.Zoom) * (1f - k));
+                o.Zoom = home * (float)Math.Exp(Math.Log(o.Zoom / home) * (1f - k));
                 o.Height -= o.Height * k;
                 o.Side -= o.Side * k;
                 o.Up -= o.Up * k;
-                done = Math.Abs(CarShots.Wrap(yaw - o.Yaw)) < 0.1f && Math.Abs(o.Pitch) < 0.1f && Math.Abs(o.Zoom - 1f) < 0.002f
+                done = Math.Abs(CarShots.Wrap(yaw - o.Yaw)) < 0.1f && Math.Abs(o.Pitch) < 0.1f && Math.Abs(o.Zoom - home) < 0.002f
                     && Math.Abs(o.Height) < 0.02f && Math.Abs(o.Side) < 0.02f && Math.Abs(o.Up) < 0.02f;
-                offsets[Shot] = done ? new ShotOffsets { Yaw = yaw, Zoom = 1f } : o;
+                offsets[Shot] = done ? new ShotOffsets { Yaw = yaw, Zoom = home } : o;
             }
             resetting = !done;
         }
@@ -579,7 +581,7 @@ namespace DriftPhysics
             {
                 fixedYawOffset = CarShots.Wrap(fixedYawOffset + turn);
                 fixedPitchOffset = Clamp(fixedPitchOffset + tilt, -60f, 60f);
-                fixedZoom = Clamp(fixedZoom * scale, MinFov / fixedFov, MaxFov / fixedFov);
+                fixedZoom = Clamp(fixedZoom * scale, CarShots.MinFov / fixedFov, CarShots.MaxFov / fixedFov);
                 // Automatic holds its shot while fixed, and cuts a second after.
                 autoEnd = Math.Max(autoEnd, Game.GameTime + 1000);
                 PlaceFixed(car, dt);
@@ -623,7 +625,7 @@ namespace DriftPhysics
                     {
                         o.Pitch = Clamp(o.Pitch + tilt, MinOffsetPitch, MaxOffsetPitch);
                     }
-                    o.Zoom = Clamp(o.Zoom * scale, MinZoom, MaxZoom);
+                    o.Zoom = motion.ClampZoom(Shot, o.Zoom * scale, MinZoom, MaxZoom);
                     offsets[Shot] = o;
                 }
                 Place(car, dt);
@@ -1135,7 +1137,7 @@ namespace DriftPhysics
             if (manualCatching)
             {
                 CatchUp(car, dt);
-                Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, MinFov, MaxFov));
+                Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, CarShots.MinFov, CarShots.MaxFov));
                 return;
             }
             if (driveHorn)
@@ -1213,7 +1215,7 @@ namespace DriftPhysics
                 }
             }
             manualPosition = AboveGround(next, next, car);
-            Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, MinFov, MaxFov));
+            Set(manualPosition, manualHeading, manualPitch, 0f, Clamp(CarShots.Fov * motion.Lens, CarShots.MinFov, CarShots.MaxFov));
         }
 
         /// <summary>The speed to hold: the manual drone's own, forward and sideways as it faces.</summary>
