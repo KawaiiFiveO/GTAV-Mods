@@ -75,8 +75,14 @@ namespace DriftPhysics
         /// <summary>Rate a reset eases the moves and zoom back, 1/s.</summary>
         const float ResetRate = 5f;
 
-        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Drone", "Front drone", "Manual drone", "Automatic" };
+        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Pole cam", "Drone", "Front drone", "Manual drone", "Automatic" };
         static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone };
+        /// <summary>1.7.0's shot list, with every shot; PoleCam is added to it after RearCam.</summary>
+        static readonly CarShot[] ShotsBeforePoleCam =
+        {
+            CarShot.Free, CarShot.Locked, CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High,
+            CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone, CarShot.ManualDrone, CarShot.Automatic,
+        };
 
         static readonly Control[] Disabled =
         {
@@ -278,6 +284,15 @@ namespace DriftPhysics
             motion.RoadPreset = MountPreset.Load(ini, "DashCam.Road", MountPreset.Road);
             motion.TrackPreset = MountPreset.Load(ini, "DashCam.Track", MountPreset.Track);
             mount.Restart();
+            motion.PoleBack = Clamp(ini.GetValue("PoleCam", "Back", 1.9f), 0.5f, 10f);
+            motion.PoleUp = Clamp(ini.GetValue("PoleCam", "Up", 0.25f), -1f, 3f);
+            motion.PoleTilt = Clamp(ini.GetValue("PoleCam", "Tilt", 15f), -30f, 60f);
+            motion.PoleFov = Clamp(ini.GetValue("PoleCam", "Fov", 90f), CarShots.MinFov, CarShots.MaxFov);
+            PoleFlex pole = motion.Pole;
+            pole.Frequency = MountPreset.List(ini, "PoleCam", "FlexFrequency", new[] { 4f, 3f }, 0.5f, 20f);
+            pole.Damping = MountPreset.List(ini, "PoleCam", "FlexDamping", new[] { 0.5f, 0.5f }, 0.02f, 3f);
+            pole.Scale = Clamp(ini.GetValue("PoleCam", "Flex", 1f), 0f, 3f);
+            pole.Restart();
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
 
@@ -293,9 +308,29 @@ namespace DriftPhysics
             {
                 shots.AddRange((CarShot[])Enum.GetValues(typeof(CarShot)));
             }
+            else if (SameShots(shots, ShotsBeforePoleCam))
+            {
+                shots.Insert(shots.IndexOf(CarShot.RearCam) + 1, CarShot.PoleCam);
+            }
             CarShot shot = Parse(ini.GetValue("CarCamera", "Shot", shots[0].ToString()), shots[0]);
             SetShot(shots.Contains(shot) ? shot : shots[0], false);
             SetOn(ini.GetValue("CarCamera", "Enabled", false));
+        }
+
+        static bool SameShots(List<CarShot> list, CarShot[] other)
+        {
+            if (list.Count != other.Length)
+            {
+                return false;
+            }
+            for (int i = 0; i < other.Length; i++)
+            {
+                if (list[i] != other[i])
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         public void SetOn(bool on)
@@ -629,6 +664,13 @@ namespace DriftPhysics
                     offsets[Shot] = o;
                 }
                 Place(car, dt);
+                // Tilt stops where the view does. A drone's tilt moves the drone.
+                if (Shot != CarShot.Automatic && Shot != CarShot.Drone && Shot != CarShot.FrontDrone && motion.PitchExcess != 0f
+                    && offsets.TryGetValue(Shot, out ShotOffsets held))
+                {
+                    held.Pitch -= motion.PitchExcess;
+                    offsets[Shot] = held;
+                }
             }
             if ((ShotNamesShown || noticeShown) && Game.GameTime < labelEnd)
             {
@@ -821,6 +863,7 @@ namespace DriftPhysics
                 car.Model.GetDimensions(out carMin, out carMax);
                 dimsHandle = car.Handle;
                 motion.Mount.Restart();
+                motion.Pole.Restart();
                 EntityBone screen = car.Bones["windscreen"];
                 dashMount = screen.IsValid
                     ? car.GetPositionOffset(screen.Position) + new Vector3(0f, -dashBack, dashUp)
@@ -874,7 +917,7 @@ namespace DriftPhysics
                 return;
             }
             // Collision pulls the camera in toward the pivot, along the view or from where the shot placed it.
-            Vector3 back = shot.Placed ? shot.Position - shot.Pivot : -CarShots.Forward(shot.Heading, shot.Pitch);
+            Vector3 back = shot.Placed || shot.Attached ? shot.Position - shot.Pivot : -CarShots.Forward(shot.Heading, shot.Pitch);
             back = back.Length() < 0.01f ? -CarShots.Forward(shot.Heading, shot.Pitch) : Vector3.Normalize(back);
             if (shot.Placed && distance >= 0f)
             {
@@ -887,7 +930,15 @@ namespace DriftPhysics
             distance = distance < 0f || allowed < distance
                 ? allowed
                 : distance + (allowed - distance) * (1f - (float)Math.Exp(-CollisionRelease * dt));
-            Vector3 position = AboveGround(shot.Pivot + back * distance, shot.Pivot, car);
+            Vector3 placed = shot.Pivot + back * distance;
+            Vector3 position = AboveGround(placed, shot.Pivot, car);
+            if (CameraTrace.On)
+            {
+                PoleFlex pole = motion.Pole;
+                CameraTrace.Write(dt, current, rotation.X, rotation.Y, car.Velocity.Z, pole.Bend.Z, pole.Bend.X, pole.Load.Z, pole.Load.X,
+                    pole.LoadLimited, pole.BendLimited, shot.Distance, allowed, distance, least, shot.Position.Z, placed.Z, position.Z,
+                    position.Z - placed.Z, shot.Pitch, shot.Roll);
+            }
             if (shot.Placed)
             {
                 // A drone's first frame: in the clear toward the car, and from there on it flies.
@@ -1254,7 +1305,9 @@ namespace DriftPhysics
                 fixedHeading = CarShots.Wrap(fixedHeading + CarShots.Wrap(heading - fixedHeading) * k);
                 fixedPitch += (pitchTo - fixedPitch) * k;
             }
-            Set(fixedPosition, fixedHeading + fixedYawOffset, Clamp(fixedPitch + fixedPitchOffset, -89f, 89f), fixedRoll, fixedFov * fixedZoom);
+            // Tilt stops where the view does.
+            fixedPitchOffset = Clamp(fixedPitchOffset, -89f - fixedPitch, 89f - fixedPitch);
+            Set(fixedPosition, fixedHeading + fixedYawOffset, fixedPitch + fixedPitchOffset, fixedRoll, fixedFov * fixedZoom);
         }
 
         void Set(Vector3 position, float heading, float pitch, float roll, float fov)

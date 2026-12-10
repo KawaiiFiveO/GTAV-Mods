@@ -5,7 +5,7 @@ using GTA.Math;
 
 namespace DriftPhysics
 {
-    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, DashCam, RearCam, Drone, FrontDrone, ManualDrone, Automatic }
+    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, DashCam, RearCam, PoleCam, Drone, FrontDrone, ManualDrone, Automatic }
 
     /// <summary>Locked shot: Level keeps the horizon level; Fixed tilts with the car; Damped tilts through a spring.</summary>
     enum LockedTilt { Level, Fixed, Damped }
@@ -50,6 +50,8 @@ namespace DriftPhysics
         public Vector3 Position;
         /// <summary>On the car itself, as the dash cam: at Position, with no collision.</summary>
         public bool Inside;
+        /// <summary>Fixed to the car outside it, as the pole cam: at Position, which collision pulls in toward Pivot.</summary>
+        public bool Attached;
     }
 
     /// <summary>The player's moves and zoom on a shot.</summary>
@@ -104,6 +106,12 @@ namespace DriftPhysics
         public DashMotion DashMotion = DashMotion.Road;
         public readonly DashMount Mount = new DashMount();
         public MountPreset RoadPreset = MountPreset.Road, TrackPreset = MountPreset.Track;
+        /// <summary>
+        /// Pole cam: behind the car's back, m, for a 4.5 m car, scaled by length; above the roof, m; view's tilt down, deg;
+        /// and field of view, deg.
+        /// </summary>
+        public float PoleBack = 1.9f, PoleUp = 0.25f, PoleTilt = 15f, PoleFov = 90f;
+        public readonly PoleFlex Pole = new PoleFlex();
         /// <summary>Gimbal: tilt for each degree the player moves, and the rate the view follows, 1/s.</summary>
         const float GimbalScale = 0.5f, GimbalRate = 3f;
         /// <summary>Drone's angle above the car with no moves, deg; negative looks down.</summary>
@@ -120,6 +128,7 @@ namespace DriftPhysics
         {
             fresh = true;
             Mount.Restart();
+            Pole.Restart();
             side = random == null ? Side : random.Next(2) == 0 ? ShotSide.Left : ShotSide.Right;
             orbitAngle = random == null ? 180f : (float)random.NextDouble() * 360f;
         }
@@ -129,7 +138,11 @@ namespace DriftPhysics
         {
             fresh = true;
             Mount.Restart();
+            Pole.Restart();
         }
+
+        /// <summary>Last Compute's pitch past the limits, deg, which the player's tilt is held back by.</summary>
+        public float PitchExcess { get; private set; }
 
         public ShotPose Compute(CarShot shot, CarPose car, ShotOffsets o, float dt)
         {
@@ -244,19 +257,24 @@ namespace DriftPhysics
                     pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
                     pose.Fov = DashFov * o.Zoom;
                     break;
+                case CarShot.PoleCam:
+                    pose = PoleCam(car, length, o, dt);
+                    break;
                 case CarShot.Drone:
                 case CarShot.FrontDrone:
                     pose = Drone(car, roof, pathHeading, baseDistance, o, dt, shot == CarShot.FrontDrone);
                     break;
             }
             fresh = false;
-            if (!pose.Placed && !pose.Inside)
+            if (!pose.Placed && !pose.Inside && !pose.Attached)
             {
                 pose.Distance *= Framing(pose.Fov);
             }
             pose.Fov = Clamp(pose.Fov * Lens, MinFov, MaxFov);
             pose.Heading = Wrap(pose.Heading);
-            pose.Pitch = Clamp(pose.Pitch, MinPitch, MaxPitch);
+            float pitch = Clamp(pose.Pitch, MinPitch, MaxPitch);
+            PitchExcess = pose.Pitch - pitch;
+            pose.Pitch = pitch;
             return pose;
         }
 
@@ -266,13 +284,36 @@ namespace DriftPhysics
         /// </summary>
         public float ClampZoom(CarShot shot, float zoom, float min, float max)
         {
-            float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFov : shot == CarShot.High ? HighFov : 0f;
+            float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFov : shot == CarShot.High ? HighFov
+                : shot == CarShot.PoleCam ? PoleFov : 0f;
             if (fov > 0f)
             {
                 min = Math.Max(min, MinFov / (fov * Lens));
                 max = Math.Max(min, Math.Min(max, MaxFov / (fov * Lens)));
             }
             return Clamp(zoom, min, max);
+        }
+
+        /// <summary>
+        /// On a pole fixed to the car, behind it and above the roof, looking forward at it; the player's moves turn the view
+        /// in place.
+        /// </summary>
+        ShotPose PoleCam(CarPose car, float length, ShotOffsets o, float dt)
+        {
+            Rot3 body = Rot3.FromEuler(car.Heading, car.Pitch, car.Roll);
+            float back = PoleBack * length / 4.5f;
+            var tip = new Vector3(0f, car.Min.Y - back, car.Max.Z + PoleUp);
+            // Pole's base is on the roof, at the collision pivot.
+            float baseY = car.Min.Y * 0.5f;
+            Pole.Step(car, body, tip, dt);
+            Pole.Slope(baseY - tip.Y, out float bendHeading, out float bendPitch);
+            Rot3 view = body * Rot3.FromEuler(bendHeading, bendPitch, 0f) * Rot3.FromEuler(o.Yaw, o.Pitch - PoleTilt, 0f);
+            var pose = new ShotPose { Attached = true, Fov = PoleFov * o.Zoom };
+            view.ToEuler(out pose.Heading, out pose.Pitch, out pose.Roll);
+            pose.Position = car.Position + body.Times(tip + Pole.Bend);
+            pose.Pivot = car.Position + body.Times(new Vector3(0f, baseY, car.Max.Z));
+            pose.Distance = (pose.Position - pose.Pivot).Length();
+            return pose;
         }
 
         /// <summary>

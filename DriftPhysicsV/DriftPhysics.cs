@@ -109,6 +109,7 @@ namespace DriftPhysics
             audio.Dispose();
             telemetry.Dispose();
             TrailTrace.Stop();
+            CameraTrace.Stop();
             steeringAssist.Restore();
             driftAssist.Restore();
             stabilityAssist.Restore();
@@ -442,6 +443,7 @@ namespace DriftPhysics
             m.AddAction(() => "Fill nitro", "Fills the current vehicle's nitro tank.", nitro.Fill, false);
             m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
             m.AddAction(() => TrailTrace.On ? "Stop light trail trace" : "Start light trail trace", "Records the light trails and replay moves to a file each frame.", ToggleTrailTrace, false);
+            m.AddAction(() => CameraTrace.On ? "Stop camera trace" : "Start camera trace", "Records Car Camera's outside shots to a CSV file each frame.", ToggleCameraTrace, false);
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
 
@@ -873,6 +875,19 @@ namespace DriftPhysics
                 RebuildMenu();
             }
             Notify("settings reloaded.");
+        }
+
+        void ToggleCameraTrace()
+        {
+            if (CameraTrace.On)
+            {
+                Notify("trace saved to ~y~" + Relative(CameraTrace.Stop()));
+            }
+            else
+            {
+                CameraTrace.Start(Path.Combine(dataDir, "logs"));
+                Notify("tracing the camera.");
+            }
         }
 
         void ToggleTrailTrace()

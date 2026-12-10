@@ -94,6 +94,59 @@ namespace DriftPhysics.Tests
             }
         }
 
+        [Theory]
+        [MemberData(nameof(Shots))]
+        public void TiltHeldAtLimitTurnsBackAtOnce(int number)
+        {
+            var shot = (CarShot)number;
+            if (shot == CarShot.Drone || shot == CarShot.FrontDrone)
+            {
+                return;
+            }
+            var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f), Contact = 1f };
+            car.Mount = car.Position + Vector3.WorldUp;
+            // Ends of Car Camera's offset range.
+            foreach (float start in new[] { 60f, -70f })
+            {
+                var shots = new CarShots();
+                var o = new ShotOffsets { Pitch = start, Zoom = 1f };
+                ShotPose pose = shots.Compute(shot, car, o, 1f / 60f);
+                o.Pitch -= shots.PitchExcess;
+                pose = shots.Compute(shot, car, o, 1f / 60f);
+                Assert.InRange(Math.Abs(shots.PitchExcess), 0f, 0.01f);
+                o.Pitch -= Math.Sign(start);
+                ShotPose back = shots.Compute(shot, car, o, 1f / 60f);
+                Assert.True(Math.Abs(back.Pitch - pose.Pitch) > 0.5f, $"from {start}: pitch {pose.Pitch} to {back.Pitch}");
+            }
+        }
+
+        [Fact]
+        public void PoleCamHoldsCarInPlaceInFrame()
+        {
+            var level = new CarPose { Position = new Vector3(10f, -5f, 2f), Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
+            Vector3 seen = CarInView(level);
+            var shots = new CarShots();
+            ShotPose pose = shots.Compute(CarShot.PoleCam, level, ShotOffsets.None, 1f / 60f);
+            Assert.True(pose.Position.Y < level.Position.Y + level.Min.Y && pose.Position.Z > level.Position.Z + level.Max.Z, $"camera at {pose.Position}");
+            Assert.InRange(Math.Abs(pose.Pitch + shots.PoleTilt), 0f, 0.01f);
+            foreach (var turn in new[] { new Vector3(70f, 0f, 0f), new Vector3(-120f, 12f, 0f), new Vector3(15f, -8f, 20f) })
+            {
+                CarPose car = level;
+                car.Heading = turn.X;
+                car.Pitch = turn.Y;
+                car.Roll = turn.Z;
+                Vector3 other = CarInView(car);
+                Assert.True((other - seen).Length() < 1e-3f, $"car at {other} in view at {turn}, against {seen}");
+            }
+        }
+
+        /// <summary>Car's middle in a fresh pole cam's view: X right, Y forward, Z up, m.</summary>
+        static Vector3 CarInView(CarPose car)
+        {
+            ShotPose pose = new CarShots().Compute(CarShot.PoleCam, car, ShotOffsets.None, 1f / 60f);
+            return Rot3.FromEuler(pose.Heading, pose.Pitch, pose.Roll).TransposedTimes(car.Position - pose.Position);
+        }
+
         /// <summary>View's width at the pivot, m.</summary>
         static float Width(ShotPose pose) => pose.Distance * (float)Math.Tan(pose.Fov * Math.PI / 360.0);
     }

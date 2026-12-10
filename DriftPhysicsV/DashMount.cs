@@ -64,7 +64,7 @@ namespace DriftPhysics
         }
 
         /// <summary>Numbers joined with commas, as many as fallback has; fallback when one is missing or can't be read.</summary>
-        static float[] List(IniFile ini, string section, string name, float[] fallback, float min, float max)
+        public static float[] List(IniFile ini, string section, string name, float[] fallback, float min, float max)
         {
             string[] parts = ini.GetValue(section, name, "").Split(',');
             if (parts.Length != fallback.Length)
@@ -334,6 +334,12 @@ namespace DriftPhysics
             M10 = M01, M11 = M11, M12 = M21,
             M20 = M02, M21 = M12, M22 = M22,
         };
+
+        /// <summary>A vector in the rotated frame, in the world.</summary>
+        public Vector3 Times(Vector3 v) => new Vector3(
+            M00 * v.X + M01 * v.Y + M02 * v.Z,
+            M10 * v.X + M11 * v.Y + M12 * v.Z,
+            M20 * v.X + M21 * v.Y + M22 * v.Z);
 
         /// <summary>A world vector in the rotated frame.</summary>
         public Vector3 TransposedTimes(Vector3 v) => new Vector3(
