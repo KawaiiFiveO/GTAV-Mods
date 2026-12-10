@@ -510,7 +510,7 @@ namespace DriftPhysics
                 huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
             m.AddToggle("Shot names", "Shows the shot's name when it changes, and the replay time while paused or scrubbing.",
                 () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
-            DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, and drone shots.");
+            DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, drone, and dash cam shots.");
             shotMenu.AddChoice("Locked tilt", "How the Locked shot follows the car's tilt. Level keeps the horizon level, Fixed tilts with the car, and Damped follows it smoothly.",
                 Enum.GetNames(typeof(LockedTilt)), () => (int)carCamera.Tilt, i => Save("CarCamera", "LockedTilt", (carCamera.Tilt = (LockedTilt)i).ToString()));
             shotMenu.AddChoice("Side", "Which side of the car the Side shot shows.", Enum.GetNames(typeof(ShotSide)), () => (int)carCamera.Side,
@@ -540,6 +540,8 @@ namespace DriftPhysics
                         Save("CarCamera", "DroneCameraStyle", (carCamera.CameraStyle = cameraStyles[i]).ToString());
                     }
                 });
+            shotMenu.AddChoice("Dash cam motion", "How the dash cam and rear bumper cam move. Spring follows the car's tilt smoothly. Road and Track are fixed to the car and vibrate with the road; Track shakes more.",
+                Enum.GetNames(typeof(DashMotion)), () => (int)carCamera.DashMotion, i => Save("DashCam", "Motion", (carCamera.DashMotion = (DashMotion)i).ToString()));
             m.AddToggle("D-pad distance", "On a gamepad, d-pad up and down move the camera closer or farther, instead of opening the phone or character wheel.",
                 () => carCamera.PadDistance, on => Save("CarCamera", "PadDistance", carCamera.PadDistance = on));
             m.AddToggle("Block game recording", "Turns off the Rockstar Editor's recording and action replay, and their prompts, for recording with other software.",

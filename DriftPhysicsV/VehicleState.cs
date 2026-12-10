@@ -25,8 +25,8 @@ namespace DriftPhysics
     {
         public const int LF = 0, RF = 1, LR = 2, RR = 3;
         public static readonly string[] WheelNames = { "LF", "RF", "LR", "RR" };
-        static readonly string[] WheelBones = { "wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr" };
-        static readonly VehicleWheelBoneId[] WheelIds =
+        public static readonly string[] WheelBones = { "wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr" };
+        public static readonly VehicleWheelBoneId[] WheelIds =
         {
             VehicleWheelBoneId.WheelLeftFront, VehicleWheelBoneId.WheelRightFront,
             VehicleWheelBoneId.WheelLeftRear, VehicleWheelBoneId.WheelRightRear,

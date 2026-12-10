@@ -31,6 +31,8 @@ namespace DriftPhysics
         public Vector3 Min, Max;
         /// <summary>Dash cam's place on the car, near the top of the windshield, and the rear bumper cam's, in the world.</summary>
         public Vector3 Mount, RearMount;
+        /// <summary>Share of wheels touching the ground, and on rough ground, 0 to 1; for the dash cam's Mount motion.</summary>
+        public float Contact, Rough;
     }
 
     /// <summary>
@@ -97,6 +99,10 @@ namespace DriftPhysics
         /// </summary>
         public float DashRate = 8f, DashTurnRate = 14f;
         const float DashFov = 62f, DashPitch = -4f;
+        /// <summary>Dash cam and rear bumper cam: Spring, or fixed to the body on Mount with a preset.</summary>
+        public DashMotion DashMotion = DashMotion.Road;
+        public readonly DashMount Mount = new DashMount();
+        public MountPreset RoadPreset = MountPreset.Road, TrackPreset = MountPreset.Track;
         /// <summary>Gimbal: tilt for each degree the player moves, and the rate the view follows, 1/s.</summary>
         const float GimbalScale = 0.5f, GimbalRate = 3f;
         /// <summary>Drone's angle above the car with no moves, deg; negative looks down.</summary>
@@ -112,6 +118,7 @@ namespace DriftPhysics
         public void Restart(Random random = null)
         {
             fresh = true;
+            Mount.Restart();
             side = random == null ? Side : random.Next(2) == 0 ? ShotSide.Left : ShotSide.Right;
             orbitAngle = random == null ? 180f : (float)random.NextDouble() * 360f;
         }
@@ -120,6 +127,7 @@ namespace DriftPhysics
         public void Cut()
         {
             fresh = true;
+            Mount.Restart();
         }
 
         public ShotPose Compute(CarShot shot, CarPose car, ShotOffsets o, float dt)
@@ -211,18 +219,27 @@ namespace DriftPhysics
                     break;
                 case CarShot.DashCam:
                 case CarShot.RearCam:
-                    // Fixed to the car, with its view following the car's turn and tilt through springs. Looking back, the
-                    // car's pitch and roll show reversed.
                     bool rear = shot == CarShot.RearCam;
-                    float facing = rear ? car.Heading + 180f : car.Heading, sign = rear ? -1f : 1f;
-                    dashHeading = fresh ? facing : ApproachAngle(dashHeading, facing, DashTurnRate, dt);
-                    dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
-                    dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
                     pose.Inside = true;
                     pose.Position = rear ? car.RearMount : car.Mount;
-                    pose.Heading = dashHeading + o.Yaw;
-                    pose.Pitch = dashPitch + DashPitch + o.Pitch;
-                    pose.Roll = dashRoll;
+                    if (DashMotion == DashMotion.Spring)
+                    {
+                        // Fixed to the car, with its view following the car's turn and tilt through springs. Looking back,
+                        // the car's pitch and roll show reversed.
+                        float facing = rear ? car.Heading + 180f : car.Heading, sign = rear ? -1f : 1f;
+                        dashHeading = fresh ? facing : ApproachAngle(dashHeading, facing, DashTurnRate, dt);
+                        dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
+                        dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
+                        pose.Heading = dashHeading + o.Yaw;
+                        pose.Pitch = dashPitch + DashPitch + o.Pitch;
+                        pose.Roll = dashRoll;
+                    }
+                    else
+                    {
+                        Mount.Preset = DashMotion == DashMotion.Track ? TrackPreset : RoadPreset;
+                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashPitch + o.Pitch, car.Rough, car.Contact, dt,
+                            out pose.Heading, out pose.Pitch, out pose.Roll);
+                    }
                     pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
                     pose.Fov = DashFov * o.Zoom;
                     break;

@@ -207,6 +207,15 @@ namespace DriftPhysics
                 DroneFly = DroneFly;
             }
         }
+        public DashMotion DashMotion
+        {
+            get => motion.DashMotion;
+            set
+            {
+                motion.DashMotion = value;
+                motion.Mount.Restart();
+            }
+        }
         public ShotSide Side
         {
             get => motion.Side;
@@ -257,6 +266,19 @@ namespace DriftPhysics
             // The mount is found again for the new numbers.
             dimsHandle = 0;
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
+            motion.DashMotion = Parse(ini.GetValue("DashCam", "Motion", "Road"), DashMotion.Road);
+            DashMount mount = motion.Mount;
+            mount.VibrationScale = Clamp(ini.GetValue("DashCam", "Vibration", 1f), 0f, 3f);
+            mount.VibrationFrom = Clamp(ini.GetValue("DashCam", "VibrationFrom", 2f), 0f, 30f);
+            mount.SpeedExponent = Clamp(ini.GetValue("DashCam", "SpeedExponent", 0.5f), 0f, 2f);
+            mount.RoughSurface = Clamp(ini.GetValue("DashCam", "RoughSurface", 2.5f), 0f, 5f);
+            mount.WobbleScale = Clamp(ini.GetValue("DashCam", "Wobble", 1f), 0f, 3f);
+            mount.Lever = Clamp(ini.GetValue("DashCam", "Lever", 1f), 0f, 10f);
+            mount.ImpactThreshold = Clamp(ini.GetValue("DashCam", "ImpactThreshold", 20f), 1f, 200f);
+            mount.ImpactKick = Clamp(ini.GetValue("DashCam", "ImpactKick", 1f), 0f, 5f);
+            motion.RoadPreset = MountPreset.Load(ini, "DashCam.Road", MountPreset.Road);
+            motion.TrackPreset = MountPreset.Load(ini, "DashCam.Track", MountPreset.Track);
+            mount.Restart();
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
 
@@ -798,6 +820,7 @@ namespace DriftPhysics
             {
                 car.Model.GetDimensions(out carMin, out carMax);
                 dimsHandle = car.Handle;
+                motion.Mount.Restart();
                 EntityBone screen = car.Bones["windscreen"];
                 dashMount = screen.IsValid
                     ? car.GetPositionOffset(screen.Position) + new Vector3(0f, -dashBack, dashUp)
@@ -830,8 +853,13 @@ namespace DriftPhysics
                 offsets[CarShot.Free] = new ShotOffsets { Yaw = rotation.Z, Zoom = 1f };
             }
             bool automatic = Shot == CarShot.Automatic;
+            CarShot current = automatic ? autoShot : Shot;
+            if ((current == CarShot.DashCam || current == CarShot.RearCam) && motion.DashMotion != DashMotion.Spring)
+            {
+                WheelContact(car, out pose.Contact, out pose.Rough);
+            }
             ShotOffsets offset = automatic ? ShotOffsets.None : OffsetsOf(Shot);
-            ShotPose shot = motion.Compute(automatic ? autoShot : Shot, pose, offset, dt);
+            ShotPose shot = motion.Compute(current, pose, offset, dt);
             if (offset.Side != 0f || offset.Up != 0f)
             {
                 // Camera and aim point together, so the car moves off center.
@@ -866,6 +894,43 @@ namespace DriftPhysics
                 motion.BlockDrone(position, Vector3.Zero);
             }
             Set(position, shot.Heading, shot.Pitch, shot.Roll, shot.Fov);
+        }
+
+        /// <summary>Share of the car's wheels touching the ground, and on rough ground, such as dirt, gravel, or grass.</summary>
+        static void WheelContact(Vehicle car, out float contact, out float rough)
+        {
+            int wheels = 0, touching = 0, onRough = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (!car.Bones.Contains(VehicleState.WheelBones[i]))
+                {
+                    continue;
+                }
+                wheels++;
+                VehicleWheel wheel = car.Wheels[VehicleState.WheelIds[i]];
+                if (wheel.IsTouchingSurface)
+                {
+                    touching++;
+                    onRough += IsRough(GameApi.GetSurfaceName(wheel)) ? 1 : 0;
+                }
+            }
+            contact = wheels == 0 ? 1f : (float)touching / wheels;
+            rough = wheels == 0 ? 0f : (float)onRough / wheels;
+        }
+
+        static readonly string[] RoughMaterials = { "Gravel", "Dirt", "Mud", "Sand", "Soil", "Clay", "Grass", "Rock", "Stone", "Cobble", "Snow", "Hay", "Bushes", "Twigs", "Leaves", "Woodchips", "Marsh", "Pothole", "Rumble" };
+
+        /// <summary>Surface name is loose or bumpy ground; empty, as on Enhanced, is not.</summary>
+        static bool IsRough(string material)
+        {
+            foreach (string name in RoughMaterials)
+            {
+                if (material.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
