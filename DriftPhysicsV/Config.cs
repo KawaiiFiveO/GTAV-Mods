@@ -13,7 +13,7 @@ namespace DriftPhysics
     {
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
-        public Keys MenuKey, OverlayKey, LogKey, MarkKey, DumpKey, EditKey, ReloadKey, SlidePowerKey, YawAssistKey, SteeringAssistKey, ModeKey, AirControlKey, NitroToggleKey;
+        public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
         public Keys NitroKey;
 
@@ -36,7 +36,7 @@ namespace DriftPhysics
         public bool GaugeRevBeep;
         public float GaugeRevBeepRpm, GaugeRevBeepVolume, GaugeRevBeepSustain;
         public float MinSlipSpeed;
-        /// <summary>Shows the CSV log, handling dump, and handling editor, in the menu and on their keys.</summary>
+        /// <summary>Shows the CSV log, handling dump, and handling editor in the menu, and turns on the Log and Mark keys.</summary>
         public bool Debug;
         /// <summary>What the player changes in the game is written to the INI.</summary>
         public bool SaveChanges;
@@ -53,14 +53,6 @@ namespace DriftPhysics
                 OverlayKey = GetKey(ini, "Overlay", Keys.None),
                 LogKey = GetKey(ini, "Log", Keys.F10),
                 MarkKey = GetKey(ini, "Mark", Keys.Control | Keys.F10),
-                DumpKey = GetKey(ini, "DumpHandling", Keys.None),
-                EditKey = GetKey(ini, "EditHandling", Keys.None),
-                ReloadKey = GetKey(ini, "Reload", Keys.None),
-                SlidePowerKey = GetKey(ini, "SlidePower", Keys.None),
-                YawAssistKey = GetKey(ini, "YawAssist", Keys.None),
-                SteeringAssistKey = GetKey(ini, "SteeringAssist", Keys.None),
-                ModeKey = GetKey(ini, "Mode", Keys.None),
-                AirControlKey = GetKey(ini, "AirControl", Keys.None),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
                 ReplayInstantKey = GetKey(ini, "ReplayInstant", Keys.F9),

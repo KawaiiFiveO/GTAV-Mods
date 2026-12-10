@@ -334,29 +334,9 @@ namespace DriftPhysics
             {
                 ToggleMenu();
             }
-            else if (key == config.ReloadKey)
-            {
-                Reload();
-            }
             else if (key == config.OverlayKey)
             {
                 NextOverlay();
-            }
-            else if (key == config.SlidePowerKey)
-            {
-                SetSlidePower(!slidePower.On);
-            }
-            else if (key == config.YawAssistKey)
-            {
-                SetYawAssist(!yawAssist.On);
-            }
-            else if (key == config.AirControlKey)
-            {
-                SetAirControl(!airControl.On);
-            }
-            else if (key == config.ModeKey)
-            {
-                SetMode(NextMode());
             }
             else if (key == config.NitroToggleKey)
             {
@@ -394,10 +374,6 @@ namespace DriftPhysics
             {
                 replay.TogglePlay(state.Vehicle);
             }
-            else if (key == config.SteeringAssistKey)
-            {
-                SetSteeringAssist(!steeringAssist.On);
-            }
             else if (config.Debug && key == config.LogKey)
             {
                 ToggleLog();
@@ -405,14 +381,6 @@ namespace DriftPhysics
             else if (config.Debug && key == config.MarkKey)
             {
                 Mark();
-            }
-            else if (config.Debug && key == config.DumpKey)
-            {
-                Dump();
-            }
-            else if (config.Debug && key == config.EditKey)
-            {
-                Edit();
             }
         }
 
@@ -658,9 +626,6 @@ namespace DriftPhysics
             menu = BuildMenu();
             menu.Visible = visible;
         }
-
-        DriveMode NextMode() => mode == DriveMode.Grip ? DriveMode.Drift : mode == DriveMode.Drift ? DriveMode.Adaptive
-            : mode == DriveMode.Adaptive ? DriveMode.Vanilla : DriveMode.Grip;
 
         string ModeName() => mode == DriveMode.Drift ? "Drift" : mode == DriveMode.Adaptive ? "Adaptive"
             : mode == DriveMode.Vanilla ? "Vanilla" : "Grip";
