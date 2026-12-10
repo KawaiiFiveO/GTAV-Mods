@@ -27,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tests in ../DriftPhysicsV.Tests/ use the internal types. -->
+    <InternalsVisibleTo Include="DriftPhysicsV.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- LemonUI draws the in-game menu; LemonUI.SHVDN3.dll is deployed next to DriftPhysicsV.dll. -->
     <PackageReference Include="LemonUI.SHVDN3" Version="2.2.0" />
     <!-- LemonUI's ScriptHookVDotNet3 package dependency is left out: the game's own ScriptHookVDotNet3.dll is used. -->
