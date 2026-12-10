@@ -42,6 +42,10 @@ jobs:
       - name: Build DriftPhysicsV
         run: dotnet build DriftPhysicsV -c Release -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
 
+      # Same version as the build; another rebuilds DriftPhysicsV.dll before packaging.
+      - name: Test
+        run: dotnet test DriftPhysicsV.Tests -c Release -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
+
       - name: Package
         run: python release/package.py ${{ env.VERSION }} dist
 
