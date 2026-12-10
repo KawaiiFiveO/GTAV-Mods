@@ -1,0 +1,31 @@
+# Editor settings for the repo; dotnet format reads the C# ones.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{cs,py,ps1}]
+indent_size = 4
+
+# Several members on one line, such as a matrix row, are allowed.
+[*.cs]
+csharp_new_line_before_members_in_object_initializers = false
+
+# Written by build_gauge_textures.py.
+[DriftPhysicsV/GaugeTextures.cs]
+generated_code = true
+
+[*.{csproj,props,targets,slnx,xml,yml,yaml,json}]
+indent_size = 2
+
+# Two spaces at a line's end are a line break.
+[*.md]
+trim_trailing_whitespace = false
+
+# Read by the game with CRLF line endings.
+[DriftPhysicsV/materials/materials.dat]
+end_of_line = crlf
