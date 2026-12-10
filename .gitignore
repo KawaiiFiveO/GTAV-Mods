@@ -12,6 +12,10 @@ CLAUDE.md
 references/
 previews/
 
+# Docs backup script and its zips
+backup-docs.ps1
+backups/
+
 # Gauge textures drawn by build_gauge_textures.py; packed into driftgauge.ytd
 DriftPhysicsV/gauge/textures/
 DriftPhysicsV/gauge/*.otf
