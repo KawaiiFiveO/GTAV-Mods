@@ -25,7 +25,7 @@ namespace DriftPhysics
         // Dial: 0 to 10, clockwise from SweepStart to SweepEnd.
         const float SweepStart = -135f, SweepEnd = 135f;
 
-        // Alphas: RPM glow, nitro glow idle and firing, health glow, and the missing health's red track.
+        // HealthTrack: the missing health's red track.
         const int RpmGlowAlpha = 115, NitroGlowAlpha = 204, NitroFiringGlowAlpha = 255, HealthGlowAlpha = 64, HealthTrackAlpha = 115;
         /// <summary>Nitro bottle's alpha: slightly see-through.</summary>
         const int BottleAlpha = 225;
@@ -390,7 +390,6 @@ namespace DriftPhysics
             PointF n = HudDraw.Polar(cx, cy, (T.NeedleInner + T.NeedleOuter) / 2f * k, dv);
             hud.Sprite("needle", n.X, n.Y, T.NeedleWidth * k, (T.NeedleOuter - T.NeedleInner) * k, White, dv);
 
-            // RPM label, over the needle.
             hud.Text("RPM", cx, cy + T.LabelY * k, T.LabelCap * k, TextColor);
             hud.Text("x1000", cx, cy + T.SubY * k, T.SubCap * k, TextColor);
 
@@ -406,7 +405,6 @@ namespace DriftPhysics
             hud.Text(mph ? "mph" : "km/h", cx, cy + T.UnitY * k, T.WordCap * k, TextColor);
             hud.Text(gear == 0 ? "R" : gear.ToString(CultureInfo.InvariantCulture), cx, cy + T.GearY * k, T.GearCap * k, TextColor);
 
-            // Icons.
             if (hasNitro)
             {
                 // Bottle: dark navy, filled from the bottom to the nitro level; with charges, a smaller bottle for each.

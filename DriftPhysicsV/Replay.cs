@@ -111,7 +111,6 @@ namespace DriftPhysics
         /// <summary>Look of the car each was recorded in, from its start: model, colors, and mods, for replay cars.</summary>
         VehicleLook bufferLook, recordingLook, takeLook;
 
-        // Playback.
         Vehicle car;
         /// <summary>The player's car's invulnerability during a replay.</summary>
         readonly CarProtection protection = new CarProtection();

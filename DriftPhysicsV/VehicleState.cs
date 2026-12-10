@@ -5,7 +5,6 @@ using GTA.Native;
 
 namespace DriftPhysics
 {
-    /// <summary>One wheel's measurements.</summary>
     struct WheelState
     {
         public bool Exists;

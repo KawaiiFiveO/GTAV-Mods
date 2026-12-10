@@ -85,8 +85,6 @@ namespace DriftPhysics
             }
         }
 
-        // Overlay
-
         void DrawOverlay(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro, Config config, bool hasCar)
         {
             text.Clear();
@@ -216,8 +214,6 @@ namespace DriftPhysics
             }
             return sb.ToString();
         }
-
-        // CSV log
 
         public void StartLog()
         {

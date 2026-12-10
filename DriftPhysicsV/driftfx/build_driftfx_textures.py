@@ -715,8 +715,6 @@ def build_nitro_side():
     return out
 
 
-# Wings
-
 # The spread right wing's lines, x from the car to the tip and y down from the top, in widths of the wing.
 WING_LINES = [
     ((0.007, 0.151), (0.055, 0.037)), ((0.050, 0.042), (0.210, 0.000)), ((0.200, 0.000), (0.390, 0.006)), ((0.370, 0.004), (1.000, 0.085)),

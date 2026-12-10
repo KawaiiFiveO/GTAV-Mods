@@ -76,7 +76,6 @@ namespace DriftPhysics
         const float ResetRate = 5f;
 
         public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Drone", "Front drone", "Manual drone", "Automatic" };
-        /// <summary>Shots that Automatic cuts between.</summary>
         static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone };
 
         static readonly Control[] Disabled =
@@ -347,7 +346,6 @@ namespace DriftPhysics
             for (int n = 0; n < shots.Count; n++)
             {
                 i = ((i + step) % shots.Count + shots.Count) % shots.Count;
-                // The manual drone is only for replays.
                 if (shots[i] != CarShot.ManualDrone || InReplay)
                 {
                     SetShot(shots[i], true);

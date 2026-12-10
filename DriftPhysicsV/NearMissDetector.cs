@@ -35,7 +35,6 @@ namespace DriftPhysics
 
         /// <summary>Passes that ended as near misses this frame.</summary>
         public int Count { get; private set; }
-        /// <summary>Last pass that was a near miss.</summary>
         public NearMissPass LastNearMiss { get; private set; }
         /// <summary>Last pass of an NPC car, for the Full overlay.</summary>
         public NearMissPass LastPass { get; private set; }

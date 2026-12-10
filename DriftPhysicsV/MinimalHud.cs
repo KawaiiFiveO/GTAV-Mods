@@ -5,7 +5,7 @@ using GTA.UI;
 
 namespace DriftPhysics
 {
-    /// <summary>Telemetry overlay: off, the gauge, the minimal panel, or every measurement.</summary>
+    /// <summary>Full shows every measurement.</summary>
     enum OverlayMode { Off, Gauge, Minimal, Full }
 
     /// <summary>
@@ -54,7 +54,6 @@ namespace DriftPhysics
             Box(x, y + 20f, Width, 2f, Track);
             Box(x, y + 20f, Width * b, 2f, state);
 
-            // Speed, gear, and RPM.
             float speed = s.Speed * (Mph ? 2.23694f : 3.6f);
             Text(((int)Math.Round(speed)).ToString(CultureInfo.InvariantCulture), x, y + 24f, 0.85f, Color.White);
             Text(Mph ? "MPH" : "KM/H", x + 78f, y + 46f, 0.3f, Dim);
@@ -63,7 +62,6 @@ namespace DriftPhysics
             Box(x, y + 66f, Width, 3f, Track);
             Box(x, y + 66f, Width * rpm, 3f, rpm > 0.9f ? BrakeColor : Color.White);
 
-            // Drift angle.
             float angle = Math.Abs(s.SlipAngle);
             Text("ANGLE", x, y + 76f, 0.3f, Dim);
             Text(angle < 1f || s.Speed < 2f ? "-" : $"{angle:F0}°", x + 50f, y + 73f, 0.42f, Lerp(Color.White, DriftColor, Math.Min(1f, angle / 45f)));
@@ -74,7 +72,6 @@ namespace DriftPhysics
             Box(x + Width / 2f - 1f, y + 97f, 2f, 9f, Dim);
             Box(x + Width / 2f - steer * Width / 2f - 3f, y + 97f, 6f, 9f, Color.White);
 
-            // Throttle, brake, and handbrake.
             const float gap = 6f, hb = 22f;
             float bar = (Width - hb - 2f * gap) / 2f;
             Box(x, y + 112f, bar, 5f, Track);

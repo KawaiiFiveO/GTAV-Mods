@@ -42,7 +42,6 @@ namespace DriftPhysics.Tests
             });
         }
 
-        /// <summary>Runs test on an IniFile loaded from text.</summary>
         internal static void WithIni(string text, System.Action<IniFile> test)
         {
             using (var dir = new TempDir())

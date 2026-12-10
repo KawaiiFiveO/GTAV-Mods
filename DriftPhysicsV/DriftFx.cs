@@ -811,7 +811,7 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>Starts accents; a variant of -1 is random.</summary>
+        /// <summary>A variant of -1 is random.</summary>
         void StartAccents(AccentEvent e, int variant, int side, string cause)
         {
             if (car.Handle == 0)

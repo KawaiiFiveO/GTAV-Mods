@@ -106,7 +106,6 @@ namespace DriftPhysics
             InDrift = ini.GetValue("Nitro", "InDrift", true);
         }
 
-        /// <summary>Settings of the vehicle's handling.</summary>
         public NitroSettings For(string handlingName) => settings.For(handlingName);
 
         /// <summary>The vehicle has nitro: nitro is on and its handling doesn't turn it off.</summary>

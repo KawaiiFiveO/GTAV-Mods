@@ -172,7 +172,7 @@ namespace DriftPhysics
         /// <summary>The car's direction of travel, level with it.</summary>
         Vector3 travel;
 
-        /// <summary>Drifts so far.</summary>
+        /// <summary>Drifts so far; the Alternate outline changes color with each.</summary>
         public int Drifts;
         public float Size = 1f, Density = 1f, BurstSize = 1.4f, BurstSpread = 1f;
         /// <summary>Scale on the puffs' life; less fades them sooner.</summary>

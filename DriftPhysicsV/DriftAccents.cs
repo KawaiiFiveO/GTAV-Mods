@@ -323,7 +323,7 @@ namespace DriftPhysics
                     outward = new Vector3(side * Between(1.5f, 3f), 0f, Between(0f, 0.5f));
                     break;
                 case AccentEvent.DriftEnd:
-                    // Float up from the rear: small rings and stars.
+                    // Float up from the rear.
                     a.Kind = random.Next(2) == 0 ? SmallRing : Star;
                     a.Size = Between(0.28f, 0.45f);
                     a.Hold = 2;

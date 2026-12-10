@@ -44,7 +44,7 @@ namespace DriftPhysics
             Function.Call(Hash.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED, Dict);
         }
 
-        /// <summary>Point at radius r and angle from (cx, cy).</summary>
+        /// <summary>Angle in degrees, clockwise from up.</summary>
         public static PointF Polar(float cx, float cy, float r, float angle)
         {
             double a = angle * Math.PI / 180.0;
