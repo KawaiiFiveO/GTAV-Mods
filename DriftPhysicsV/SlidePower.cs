@@ -55,7 +55,7 @@ namespace DriftPhysics
         SlidePowerSettings global = new SlidePowerSettings(), globalDrift = new SlidePowerSettings();
         IniFile ini;
         int nextNpcScan;
-        Vehicle[] npcs = new Vehicle[0];
+        Vehicle[] npcs = Array.Empty<Vehicle>();
 
         /// <summary>In-game toggle; slide power is off while false, nitro still applies.</summary>
         public bool On = true;
@@ -159,7 +159,7 @@ namespace DriftPhysics
             if (Game.GameTime >= nextNpcScan)
             {
                 nextNpcScan = Game.GameTime + 500;
-                npcs = World.GetNearbyVehicles(Game.Player.Character.Position, NpcRange, new Model[0]);
+                npcs = World.GetNearbyVehicles(Game.Player.Character.Position, NpcRange, Array.Empty<Model>());
             }
             foreach (Vehicle v in npcs)
             {

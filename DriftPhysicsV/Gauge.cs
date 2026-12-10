@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Drawing;
 using GTA;
 using GTA.Math;
@@ -401,9 +402,9 @@ namespace DriftPhysics
                     WithAlpha(SpeedGlow, (int)(SpeedGlow.A * glow * pulse)));
             }
             bool mph = config.SpeedMph;
-            hud.Text(((int)Math.Round(speed * (mph ? 2.23694f : 3.6f))).ToString(), cx, cy + T.SpeedY * k, T.SpeedCap * k, TextColor);
+            hud.Text(((int)Math.Round(speed * (mph ? 2.23694f : 3.6f))).ToString(CultureInfo.InvariantCulture), cx, cy + T.SpeedY * k, T.SpeedCap * k, TextColor);
             hud.Text(mph ? "mph" : "km/h", cx, cy + T.UnitY * k, T.WordCap * k, TextColor);
-            hud.Text(gear == 0 ? "R" : gear.ToString(), cx, cy + T.GearY * k, T.GearCap * k, TextColor);
+            hud.Text(gear == 0 ? "R" : gear.ToString(CultureInfo.InvariantCulture), cx, cy + T.GearY * k, T.GearCap * k, TextColor);
 
             // Icons.
             if (hasNitro)

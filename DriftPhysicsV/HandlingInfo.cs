@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -102,7 +103,7 @@ namespace DriftPhysics
 
         static void Add(string name)
         {
-            if (name.Length > 0 && !name.StartsWith(";"))
+            if (name.Length > 0 && !name.StartsWith(";", StringComparison.Ordinal))
             {
                 names[Joaat(name)] = name.ToUpperInvariant();
             }
@@ -133,7 +134,7 @@ namespace DriftPhysics
         public static string Name(HandlingData handling)
         {
             int hash = NameHash(handling);
-            return names.TryGetValue(hash, out string name) ? name : "0x" + hash.ToString("X8");
+            return names.TryGetValue(hash, out string name) ? name : "0x" + hash.ToString("X8", CultureInfo.InvariantCulture);
         }
 
         /// <summary>The handling's name when known, else its hash in hex.</summary>
@@ -151,7 +152,7 @@ namespace DriftPhysics
                 Add(display);
                 return names[hash];
             }
-            return "0x" + hash.ToString("X8");
+            return "0x" + hash.ToString("X8", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Model name for vanilla cars, else the game name from vehicles.meta.</summary>

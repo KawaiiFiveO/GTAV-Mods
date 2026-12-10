@@ -118,7 +118,7 @@ namespace DriftPhysics
             if (!int.TryParse(field.Substring(2), NumberStyles.HexNumber, Inv, out int offset)
                 || offset < 0x10 || offset > HandlingDump.MainSize - 4 || offset % 4 != 0)
             {
-                return "Offset must be a multiple of 4 from 0x10 to 0x" + (HandlingDump.MainSize - 4).ToString("X");
+                return "Offset must be a multiple of 4 from 0x10 to 0x" + (HandlingDump.MainSize - 4).ToString("X", CultureInfo.InvariantCulture);
             }
 
             int bits;
@@ -145,7 +145,7 @@ namespace DriftPhysics
                 rawOriginals[key] = old;
             }
             Marshal.WriteInt32(address, bits);
-            return "0x" + offset.ToString("X") + ": " + Raw(old, type) + " -> " + Raw(bits, type);
+            return "0x" + offset.ToString("X", CultureInfo.InvariantCulture) + ": " + Raw(old, type) + " -> " + Raw(bits, type);
         }
 
         string ApplyVehicle(Vehicle vehicle, string field, string value)
@@ -153,7 +153,7 @@ namespace DriftPhysics
             if (!int.TryParse(field.Substring(2), NumberStyles.HexNumber, Inv, out int offset)
                 || offset < 0x10 || offset > HandlingDump.VehicleScanSize - 4 || offset % 4 != 0)
             {
-                return "Vehicle offset must be a multiple of 4 from 0x10 to 0x" + (HandlingDump.VehicleScanSize - 4).ToString("X");
+                return "Vehicle offset must be a multiple of 4 from 0x10 to 0x" + (HandlingDump.VehicleScanSize - 4).ToString("X", CultureInfo.InvariantCulture);
             }
             if (!float.TryParse(value, NumberStyles.Float, Inv, out float f))
             {
@@ -168,7 +168,7 @@ namespace DriftPhysics
             }
             int bits = BitConverter.ToInt32(BitConverter.GetBytes(f), 0);
             Marshal.WriteInt32(address, bits);
-            return "v0x" + offset.ToString("X") + ": " + Raw(old, 'f') + " -> " + Raw(bits, 'f');
+            return "v0x" + offset.ToString("X", CultureInfo.InvariantCulture) + ": " + Raw(old, 'f') + " -> " + Raw(bits, 'f');
         }
 
         string ApplyWheels(Vehicle vehicle, string field, string value)
@@ -181,7 +181,7 @@ namespace DriftPhysics
                 if (!int.TryParse(field.Substring(2), NumberStyles.HexNumber, Inv, out offset)
                     || offset < 0 || offset > HandlingDump.WheelScanSize - 4 || offset % 4 != 0)
                 {
-                    return "Wheel offset must be a multiple of 4 up to 0x" + (HandlingDump.WheelScanSize - 4).ToString("X");
+                    return "Wheel offset must be a multiple of 4 up to 0x" + (HandlingDump.WheelScanSize - 4).ToString("X", CultureInfo.InvariantCulture);
                 }
             }
             else
@@ -204,7 +204,7 @@ namespace DriftPhysics
                 {
                     continue;
                 }
-                string name = raw ? "0x" + offset.ToString("X") : p.Name;
+                string name = raw ? "0x" + offset.ToString("X", CultureInfo.InvariantCulture) : p.Name;
                 var key = (wheel.MemoryAddress, name);
                 if (raw)
                 {
@@ -242,7 +242,7 @@ namespace DriftPhysics
                 {
                     continue;
                 }
-                if (entry.Key.Item2.StartsWith("0x"))
+                if (entry.Key.Item2.StartsWith("0x", StringComparison.Ordinal))
                 {
                     int offset = int.Parse(entry.Key.Item2.Substring(2), NumberStyles.HexNumber, Inv);
                     Marshal.WriteInt32(entry.Key.Item1 + offset, BitConverter.ToInt32(BitConverter.GetBytes((float)old), 0));
@@ -291,7 +291,7 @@ namespace DriftPhysics
             switch (type)
             {
                 case 'i': return bits.ToString(Inv);
-                case 'x': return bits.ToString("X");
+                case 'x': return bits.ToString("X", CultureInfo.InvariantCulture);
                 default: return BitConverter.ToSingle(BitConverter.GetBytes(bits), 0).ToString("G6", Inv);
             }
         }

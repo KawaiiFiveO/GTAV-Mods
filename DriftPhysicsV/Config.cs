@@ -18,7 +18,7 @@ namespace DriftPhysics
         public Keys NitroKey;
 
         /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
-        public Control[] MenuPad = new Control[0], NitroPad = new Control[0];
+        public Control[] MenuPad = Array.Empty<Control>(), NitroPad = Array.Empty<Control>();
 
         public IniFile Ini;
 

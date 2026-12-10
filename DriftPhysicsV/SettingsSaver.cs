@@ -74,7 +74,7 @@ namespace DriftPhysics
         {
             try
             {
-                byte[] old = File.Exists(path) ? ReadAll(path) : new byte[0];
+                byte[] old = File.Exists(path) ? ReadAll(path) : Array.Empty<byte>();
                 string text = Decode(old, out Encoding encoding, out int start), changed = text;
                 foreach (Change c in changes)
                 {
@@ -176,7 +176,7 @@ namespace DriftPhysics
             {
                 int end = text.IndexOf('\n', at), next = end < 0 ? text.Length : end + 1;
                 string line = text.Substring(at, next - at), bare = line.Trim();
-                if (bare.StartsWith("[") && bare.Contains("]"))
+                if (bare.StartsWith("[", StringComparison.Ordinal) && bare.Contains("]"))
                 {
                     current = bare.Substring(1, bare.IndexOf(']') - 1).Trim();
                     if (insert < 0 && Same(current, section))
@@ -184,7 +184,7 @@ namespace DriftPhysics
                         insert = next;
                     }
                 }
-                else if (Same(current, section) && bare.Length > 0 && !bare.StartsWith(";") && !bare.StartsWith("//") && line.Contains("="))
+                else if (Same(current, section) && bare.Length > 0 && !bare.StartsWith(";", StringComparison.Ordinal) && !bare.StartsWith("//", StringComparison.Ordinal) && line.Contains("="))
                 {
                     int equals = line.IndexOf('=');
                     if (Same(line.Substring(0, equals).Trim(), name))
@@ -206,9 +206,9 @@ namespace DriftPhysics
             if (insert >= 0)
             {
                 string head = text.Substring(0, insert);
-                return head + (head.EndsWith("\n") ? "" : newLine) + added + text.Substring(insert);
+                return head + (head.EndsWith("\n", StringComparison.Ordinal) ? "" : newLine) + added + text.Substring(insert);
             }
-            string gap = text.Length == 0 ? "" : text.EndsWith("\n") ? newLine : newLine + newLine;
+            string gap = text.Length == 0 ? "" : text.EndsWith("\n", StringComparison.Ordinal) ? newLine : newLine + newLine;
             return text + gap + "[" + section + "]" + newLine + added;
         }
 

@@ -195,7 +195,7 @@ namespace DriftPhysics
             set
             {
                 flyingStyle = value == DroneStyle.Partial || value == DroneStyle.Height ? value : DroneStyle.Locked;
-                DroneFly = DroneFly;
+                motion.Style = motion.DroneFly ? flyingStyle : cameraStyle;
             }
         }
         public DroneStyle CameraStyle
@@ -204,7 +204,7 @@ namespace DriftPhysics
             set
             {
                 cameraStyle = value == DroneStyle.Gimbal || value == DroneStyle.Height ? value : DroneStyle.Orbit;
-                DroneFly = DroneFly;
+                motion.Style = motion.DroneFly ? flyingStyle : cameraStyle;
             }
         }
         public DashMotion DashMotion

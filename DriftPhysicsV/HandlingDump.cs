@@ -37,11 +37,11 @@ namespace DriftPhysics
             sb.AppendLine("# DriftPhysicsV handling dump. Read with tools/handling_dump.py.");
             sb.AppendLine("game_version = " + Game.FileVersion);
             sb.AppendLine("model = " + s.ModelName);
-            sb.AppendLine("model_hash = 0x" + s.Vehicle.Model.Hash.ToString("X8"));
+            sb.AppendLine("model_hash = 0x" + s.Vehicle.Model.Hash.ToString("X8", CultureInfo.InvariantCulture));
             sb.AppendLine("handling = " + s.HandlingName);
-            sb.AppendLine("handling_hash = 0x" + HandlingInfo.NameHash(h).ToString("X8") + " (offset 0x" + HandlingInfo.NameHashOffset.ToString("X") + ")");
-            sb.AppendLine("address = 0x" + address.ToInt64().ToString("X"));
-            sb.AppendLine("module_base = 0x" + Memory.ModuleBase.ToString("X"));
+            sb.AppendLine("handling_hash = 0x" + HandlingInfo.NameHash(h).ToString("X8", CultureInfo.InvariantCulture) + " (offset 0x" + HandlingInfo.NameHashOffset.ToString("X", CultureInfo.InvariantCulture) + ")");
+            sb.AppendLine("address = 0x" + address.ToInt64().ToString("X", CultureInfo.InvariantCulture));
+            sb.AppendLine("module_base = 0x" + Memory.ModuleBase.ToString("X", CultureInfo.InvariantCulture));
             sb.AppendLine();
 
             // What ScriptHookVDotNet reads, for comparing its units with handling.meta.
@@ -66,7 +66,7 @@ namespace DriftPhysics
 
             // Copies of the steering lock in the vehicle, which the game takes when the car spawns.
             float lockRad = h.SteeringLock;
-            sb.AppendLine("[vehicle address=0x" + s.Vehicle.MemoryAddress.ToInt64().ToString("X") + "]");
+            sb.AppendLine("[vehicle address=0x" + s.Vehicle.MemoryAddress.ToInt64().ToString("X", CultureInfo.InvariantCulture) + "]");
             foreach (PropertyInfo p in typeof(Vehicle).GetProperties())
             {
                 if (p.PropertyType != typeof(float) || p.GetIndexParameters().Length > 0)
@@ -91,7 +91,7 @@ namespace DriftPhysics
             // The wheels, which may keep their own steering limit from spawn.
             foreach (VehicleWheel wheel in s.Vehicle.Wheels.GetAllWheels())
             {
-                sb.AppendLine("[wheel index=" + wheel.ScriptIndex + " bone=" + wheel.BoneId + " address=0x" + wheel.MemoryAddress.ToInt64().ToString("X")
+                sb.AppendLine("[wheel index=" + wheel.ScriptIndex + " bone=" + wheel.BoneId + " address=0x" + wheel.MemoryAddress.ToInt64().ToString("X", CultureInfo.InvariantCulture)
                     + " steering=" + wheel.IsSteeringWheel + " driving=" + wheel.IsDrivingWheel + "]");
                 sb.AppendLine("SteeringLimitMultiplier = " + wheel.SteeringLimitMultiplier.ToString("R", Inv));
                 if (wheel.IsSteeringWheel)
@@ -123,7 +123,7 @@ namespace DriftPhysics
             }
             else
             {
-                sb.AppendLine("# SubHandlingData array at main+0x" + arrayOffset.ToString("X") + ", " + count + " slots");
+                sb.AppendLine("# SubHandlingData array at main+0x" + arrayOffset.ToString("X", CultureInfo.InvariantCulture) + ", " + count + " slots");
                 for (int i = 0; i < count; i++)
                 {
                     Memory.TryReadPointer(items + i * 8, out IntPtr sub);
@@ -134,7 +134,7 @@ namespace DriftPhysics
                         continue;
                     }
                     Memory.TryReadPointer(sub, out IntPtr vtable);
-                    string extra = "vtable_rva=0x" + (vtable.ToInt64() - Memory.ModuleBase).ToString("X");
+                    string extra = "vtable_rva=0x" + (vtable.ToInt64() - Memory.ModuleBase).ToString("X", CultureInfo.InvariantCulture);
                     AppendBlock(sb, "sub" + i, sub, SubSize, extra);
                 }
             }
@@ -162,7 +162,7 @@ namespace DriftPhysics
                     float f = BitConverter.ToSingle(lines[i], j);
                     if (Math.Abs(f - value) < 1e-4f)
                     {
-                        found.Add(prefix + "0x" + (i * 16 + j).ToString("X"));
+                        found.Add(prefix + "0x" + (i * 16 + j).ToString("X", CultureInfo.InvariantCulture));
                     }
                 }
             }
@@ -176,8 +176,8 @@ namespace DriftPhysics
         static void AppendBlock(StringBuilder sb, string name, IntPtr address, int size, string extra)
         {
             sb.Append("[block ").Append(name)
-              .Append(" address=0x").Append(address.ToInt64().ToString("X"))
-              .Append(" size=0x").Append(size.ToString("X"));
+              .Append(" address=0x").Append(address.ToInt64().ToString("X", CultureInfo.InvariantCulture))
+              .Append(" size=0x").Append(size.ToString("X", CultureInfo.InvariantCulture));
             if (extra != null)
             {
                 sb.Append(' ').Append(extra);
@@ -187,10 +187,10 @@ namespace DriftPhysics
             byte[][] lines = Memory.ReadLines(address, size);
             for (int i = 0; i < lines.Length; i++)
             {
-                sb.Append((i * 16).ToString("X4")).Append(':');
+                sb.Append((i * 16).ToString("X4", CultureInfo.InvariantCulture)).Append(':');
                 for (int j = 0; j < 16; j++)
                 {
-                    sb.Append(' ').Append(lines[i] == null ? "??" : lines[i][j].ToString("X2"));
+                    sb.Append(' ').Append(lines[i] == null ? "??" : lines[i][j].ToString("X2", CultureInfo.InvariantCulture));
                 }
                 sb.AppendLine();
             }

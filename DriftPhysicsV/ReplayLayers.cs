@@ -2,6 +2,7 @@
 // against them. Milestone 7 of references/car-camera-plan.md.
 
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Drawing;
 using GTA;
@@ -278,7 +279,7 @@ namespace DriftPhysics
             PointF screen = GTA.UI.Screen.WorldToScreen(top + new Vector3(0f, 0f, 0.7f));
             if (screen.X > 0f || screen.Y > 0f)
             {
-                number.Caption = n.ToString();
+                number.Caption = n.ToString(CultureInfo.InvariantCulture);
                 number.Position = screen;
                 number.Color = color;
                 number.Draw();

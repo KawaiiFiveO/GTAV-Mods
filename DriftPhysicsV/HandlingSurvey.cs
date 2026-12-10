@@ -103,7 +103,7 @@ namespace DriftPhysics
                                 row.Add(F(x.Z));
                                 break;
                             case HandlingFields.Kind.Hex:
-                                row.Add(((int)v).ToString("X"));
+                                row.Add(((int)v).ToString("X", CultureInfo.InvariantCulture));
                                 break;
                             case HandlingFields.Kind.Int:
                                 row.Add(((int)v).ToString(Inv));

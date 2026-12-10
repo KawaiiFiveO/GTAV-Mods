@@ -207,7 +207,7 @@ namespace DriftPhysics
             mix = new float[BufferFrames * 2];
             headers = new IntPtr[BufferCount];
             buffers = new IntPtr[BufferCount];
-            int headerSize = Marshal.SizeOf(typeof(WaveHeader));
+            int headerSize = Marshal.SizeOf<WaveHeader>();
             for (int i = 0; i < BufferCount; i++)
             {
                 buffers[i] = Marshal.AllocHGlobal(BufferFrames * 4);
@@ -231,8 +231,8 @@ namespace DriftPhysics
 
         void MixLoop()
         {
-            int headerSize = Marshal.SizeOf(typeof(WaveHeader));
-            int flagsOffset = (int)Marshal.OffsetOf(typeof(WaveHeader), "dwFlags");
+            int headerSize = Marshal.SizeOf<WaveHeader>();
+            int flagsOffset = (int)Marshal.OffsetOf<WaveHeader>("dwFlags");
             var pcm = new short[BufferFrames * 2];
             // Every buffer starts out free; afterwards the device hands each back when it's done.
             var free = new bool[BufferCount];
@@ -334,7 +334,7 @@ namespace DriftPhysics
         /// <summary>Unprepares the first prepared headers, frees the buffers, and closes the device; errors are ignored.</summary>
         void Release(int prepared)
         {
-            int headerSize = Marshal.SizeOf(typeof(WaveHeader));
+            int headerSize = Marshal.SizeOf<WaveHeader>();
             for (int i = 0; i < BufferCount; i++)
             {
                 if (i < prepared)

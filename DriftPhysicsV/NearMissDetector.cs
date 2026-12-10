@@ -30,7 +30,7 @@ namespace DriftPhysics
         float gapLimit = 1f, speedLimit = 10f;
 
         readonly Dictionary<int, PassState> passes = new Dictionary<int, PassState>();
-        Vehicle[] nearby = new Vehicle[0];
+        Vehicle[] nearby = Array.Empty<Vehicle>();
         int nextScan;
 
         /// <summary>Passes that ended as near misses this frame.</summary>
@@ -73,7 +73,7 @@ namespace DriftPhysics
             if (Game.GameTime >= nextScan)
             {
                 nextScan = Game.GameTime + ScanMs;
-                nearby = World.GetNearbyVehicles(player.Position, Range, new Model[0]);
+                nearby = World.GetNearbyVehicles(player.Position, Range, Array.Empty<Model>());
                 // Passes of cars no longer in range end.
                 var inRange = new HashSet<int>();
                 foreach (Vehicle other in nearby)

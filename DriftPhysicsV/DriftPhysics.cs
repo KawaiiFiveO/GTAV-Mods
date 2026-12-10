@@ -2,6 +2,7 @@
 // Design and order of work: driving-physics-plan.md at the workspace root.
 
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,7 +16,10 @@ namespace DriftPhysics
 {
     enum DriveMode { Grip, Drift, Adaptive, Vanilla }
 
+    // Disposes its fields in OnAborted, when ScriptHookVDotNet stops the script.
+#pragma warning disable CA1001
     public class DriftPhysicsScript : Script
+#pragma warning restore CA1001
     {
         const string Title = "~b~DriftPhysicsV~w~";
 
@@ -488,11 +492,11 @@ namespace DriftPhysics
             var charges = new string[Nitro.MaxCharges + 1];
             for (int i = 0; i < charges.Length; i++)
             {
-                charges[i] = i == 0 ? "Off" : i.ToString();
+                charges[i] = i == 0 ? "Off" : i.ToString(CultureInfo.InvariantCulture);
             }
             m.AddChoice("Charges",
                 "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
-                charges, () => nitro.Charges, i => Save("Nitro", "Charges", (nitro.Charges = i).ToString()));
+                charges, () => nitro.Charges, i => Save("Nitro", "Charges", (nitro.Charges = i).ToString(CultureInfo.InvariantCulture)));
             m.AddToggle("Screen effect", "A screen effect while nitro fires.", () => nitroFx.ScreenEffects, SetScreenEffects);
             m.AddToggle("Nitro bar", "A small bar with the nitro level, when the gauge doesn't show.", () => nitroFx.Bar, on => Save("Nitro", "Bar", nitroFx.Bar = on));
         }
@@ -723,12 +727,12 @@ namespace DriftPhysics
 
         void AddReplayItems(DriftMenu m)
         {
-            m.AddToggle("Buffer", "Always records the last " + replay.BufferLength.ToString("0") + " s of driving, for instant replays.", () => replay.BufferOn, on =>
+            m.AddToggle("Buffer", "Always records the last " + replay.BufferLength.ToString("0", CultureInfo.InvariantCulture) + " s of driving, for instant replays.", () => replay.BufferOn, on =>
             {
                 replay.SetBuffer(on);
                 Save("Replay", "Buffer", on);
             });
-            m.AddAction(() => "Instant replay", "Replays the last " + replay.InstantLength.ToString("0") + " s of driving." + KeyHint(config.ReplayInstantKey),
+            m.AddAction(() => "Instant replay", "Replays the last " + replay.InstantLength.ToString("0", CultureInfo.InvariantCulture) + " s of driving." + KeyHint(config.ReplayInstantKey),
                 () => replay.Instant(state.Vehicle), true);
             m.AddAction(() => replay.Recording ? "Stop take" : "Record take", "Records your driving until you stop it. Replay cars drive alongside you." + KeyHint(config.ReplayTakeKey),
                 replay.ToggleTake, true);
@@ -1021,7 +1025,7 @@ namespace DriftPhysics
 
         string Relative(string path)
         {
-            return path.StartsWith(BaseDirectory) ? "scripts" + path.Substring(BaseDirectory.Length) : path;
+            return path.StartsWith(BaseDirectory, StringComparison.Ordinal) ? "scripts" + path.Substring(BaseDirectory.Length) : path;
         }
 
         static void Notify(string message)

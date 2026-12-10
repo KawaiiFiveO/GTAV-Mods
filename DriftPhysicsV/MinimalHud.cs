@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Drawing;
 using GTA.UI;
 
@@ -55,9 +56,9 @@ namespace DriftPhysics
 
             // Speed, gear, and RPM.
             float speed = s.Speed * (Mph ? 2.23694f : 3.6f);
-            Text(((int)Math.Round(speed)).ToString(), x, y + 24f, 0.85f, Color.White);
+            Text(((int)Math.Round(speed)).ToString(CultureInfo.InvariantCulture), x, y + 24f, 0.85f, Color.White);
             Text(Mph ? "MPH" : "KM/H", x + 78f, y + 46f, 0.3f, Dim);
-            Text(s.Gear == 0 ? "R" : s.Gear.ToString(), x + Width, y + 24f, 0.85f, Color.White, Alignment.Right);
+            Text(s.Gear == 0 ? "R" : s.Gear.ToString(CultureInfo.InvariantCulture), x + Width, y + 24f, 0.85f, Color.White, Alignment.Right);
             float rpm = Math.Max(0f, Math.Min(1f, s.Rpm));
             Box(x, y + 66f, Width, 3f, Track);
             Box(x, y + 66f, Width * rpm, 3f, rpm > 0.9f ? BrakeColor : Color.White);

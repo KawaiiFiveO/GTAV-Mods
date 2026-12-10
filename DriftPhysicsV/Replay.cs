@@ -2,6 +2,7 @@
 // Plan: references/car-camera-plan.md.
 
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -888,7 +889,7 @@ namespace DriftPhysics
                 }
                 if (layerWait > 0f)
                 {
-                    DrawOverlay(-1, 0f, Math.Ceiling(layerWait).ToString("0"));
+                    DrawOverlay(-1, 0f, Math.Ceiling(layerWait).ToString("0", CultureInfo.InvariantCulture));
                     return false;
                 }
                 foreach (ReplayLayer layer in Layers)
@@ -1279,7 +1280,7 @@ namespace DriftPhysics
             EndLayered();
         }
 
-        ReplayFrame Measure(VehicleState state, Nitro nitro)
+        static ReplayFrame Measure(VehicleState state, Nitro nitro)
         {
             Vehicle v = state.Vehicle;
             return new ReplayFrame
@@ -1629,7 +1630,7 @@ namespace DriftPhysics
         /// Removes traffic and peds near a take's path, but the player's car, own, and no mission or kept vehicles and peds,
         /// replay cars among them.
         /// </summary>
-        void ClearAlong(List<ReplayFrame> frames, Vehicle own)
+        static void ClearAlong(List<ReplayFrame> frames, Vehicle own)
         {
             Vector3 last = new Vector3(float.MaxValue, 0f, 0f);
             Ped player = Game.Player.Character;
