@@ -43,9 +43,10 @@ jobs:
       - name: Build DriftPhysicsV
         run: dotnet build DriftPhysicsV -c Release -warnaserror -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
 
-      # Same version as the build; another rebuilds DriftPhysicsV.dll before packaging.
+      # Same version as the build; another rebuilds DriftPhysicsV.dll before packaging. A test still running after 60 s fails
+      # the run.
       - name: Test
-        run: dotnet test DriftPhysicsV.Tests -c Release -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
+        run: dotnet test DriftPhysicsV.Tests -c Release --blame-hang-timeout 60s --blame-hang-dump-type none -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
 
       - name: Package
         run: python release/package.py ${{ env.VERSION }} dist
