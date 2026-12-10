@@ -182,7 +182,7 @@ namespace DriftPhysics
             if ((key & Keys.Control) != 0) name = "Ctrl+" + name;
             return name;
         }
-    
+
         static OverlayMode ParseOverlay(string text)
         {
             switch (text.Trim().ToLowerInvariant())
