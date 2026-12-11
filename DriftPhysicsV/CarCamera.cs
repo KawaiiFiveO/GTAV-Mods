@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
 using GTA;
 using GTA.Math;
@@ -283,6 +284,8 @@ namespace DriftPhysics
             manualInvert = ini.GetValue("CarCamera", "ManualDroneInvert", false);
             dashUp = Clamp(ini.GetValue("CarCamera", "DashUp", 0.15f), -1f, 1f);
             dashBack = Clamp(ini.GetValue("CarCamera", "DashBack", 0.08f), -1f, 1.5f);
+            motion.DashFov = Clamp(ini.GetValue("CarCamera", "DashFov", 62f), 30f, 120f);
+            motion.DashTilt = Clamp(ini.GetValue("CarCamera", "DashTilt", -4f), -30f, 30f);
             rearUp = Clamp(ini.GetValue("CarCamera", "RearUp", 0.25f), -1f, 1.5f);
             rearForward = Clamp(ini.GetValue("CarCamera", "RearForward", 0.1f), -1f, 1.5f);
             // The mount is found again for the new numbers.
@@ -887,13 +890,7 @@ namespace DriftPhysics
                 dimsHandle = car.Handle;
                 motion.Mount.Restart();
                 motion.Pole.Restart();
-                EntityBone screen = car.Bones["windscreen"];
-                dashMount = screen.IsValid
-                    ? car.GetPositionOffset(screen.Position) + new Vector3(0f, -dashBack, dashUp)
-                    : new Vector3(0f, carMax.Y * 0.2f - dashBack, carMax.Z - 0.35f + dashUp);
-                dashMount.X = 0f;
-                // Below the roof.
-                dashMount.Z = Math.Min(dashMount.Z, carMax.Z - 0.12f);
+                dashMount = DashMountPoint(car, carMax, out _, out _);
                 WheelSpacing(car, out wheelbase, out trackWidth);
                 EntityBone bumper = car.Bones["bumper_r"];
                 rearMount = bumper.IsValid
@@ -972,6 +969,32 @@ namespace DriftPhysics
                 motion.BlockDrone(position, Vector3.Zero);
             }
             Set(position, shot.Heading, shot.Pitch, shot.Roll, shot.Fov);
+        }
+
+        /// <summary>Dash cam's place in the car's frame, below the roof; its height before the roof's limit, and the limit, m.</summary>
+        Vector3 DashMountPoint(Vehicle car, Vector3 max, out float unclamped, out float roof)
+        {
+            EntityBone screen = car.Bones["windscreen"];
+            Vector3 mount = screen.IsValid
+                ? car.GetPositionOffset(screen.Position) + new Vector3(0f, -dashBack, dashUp)
+                : new Vector3(0f, max.Y * 0.2f - dashBack, max.Z - 0.35f + dashUp);
+            mount.X = 0f;
+            unclamped = mount.Z;
+            roof = max.Z - 0.12f;
+            mount.Z = Math.Min(mount.Z, roof);
+            return mount;
+        }
+
+        /// <summary>Debug: the dash cam's height in the car, m, against the roof's limit, and above the ground.</summary>
+        public string DashMountReport(Vehicle car)
+        {
+            car.Model.GetDimensions(out _, out Vector3 max);
+            Vector3 mount = DashMountPoint(car, max, out float unclamped, out float roof);
+            float origin = Function.Call<float>(Hash.GET_ENTITY_HEIGHT_ABOVE_GROUND, car);
+            string from = car.Bones["windscreen"].IsValid ? "windshield" : "box";
+            return string.Format(CultureInfo.InvariantCulture,
+                "dash cam from the {0}, above the car's origin: {1:0.00} m with DashUp, roof limit {2:0.00}, at {3:0.00}; {4:0.00} m above the ground",
+                from, unclamped, roof, mount.Z, origin + mount.Z);
         }
 
         /// <summary>Camera's near clip, m; the camera's own for 0.</summary>

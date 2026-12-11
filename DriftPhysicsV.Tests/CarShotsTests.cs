@@ -70,6 +70,21 @@ namespace DriftPhysics.Tests
             Assert.Equal(Width(normal), Width(other), 3);
         }
 
+        [Fact]
+        public void DashCamTakesItsFovAndTiltWithTestsOverThem()
+        {
+            var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
+            var shots = new CarShots { DashMotion = DashMotion.Spring, DashFov = 95f, DashTilt = 2f };
+            ShotPose pose = shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f);
+            Assert.Equal(95f, pose.Fov, 3);
+            Assert.Equal(2f, pose.Pitch, 3);
+            shots.TestFov = 70f;
+            shots.TestTilt = -6f;
+            pose = shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f);
+            Assert.Equal(70f, pose.Fov, 3);
+            Assert.Equal(-6f, pose.Pitch, 3);
+        }
+
         [Theory]
         [MemberData(nameof(Shots))]
         public void EveryZoomInRangeChangesView(int number)

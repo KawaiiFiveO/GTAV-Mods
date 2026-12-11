@@ -450,6 +450,7 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestNearClips, carCamera.TestNearClip)), i => carCamera.TestNearClip = TestNearClips[i]);
             m.AddChoice("Test tilt", "Dash cam and rear bumper cam's tilt, deg; up is positive. Not saved.", TestTilts.Select(TiltChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
+            m.AddAction(() => "Dash cam height", "Shows the dash cam's height in the current car.", ShowDashMount, false);
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
 
@@ -891,6 +892,14 @@ namespace DriftPhysics
                 RebuildMenu();
             }
             Notify("settings reloaded.");
+        }
+
+        void ShowDashMount()
+        {
+            if (RequireCar())
+            {
+                Notify(carCamera.DashMountReport(state.Vehicle));
+            }
         }
 
         void ToggleCameraTrace()

@@ -100,16 +100,18 @@ namespace DriftPhysics
         public float DroneAimLock = 0.5f;
         /// <summary>
         /// Dash cam and rear bumper cam: rates their view follows the car's pitch and roll, and its heading, 1/s; slow enough
-        /// that the car's body moves in frame as it squats, dives, and rolls. Their field of view and tilt down, deg.
+        /// that the car's body moves in frame as it squats, dives, and rolls.
         /// </summary>
         public float DashRate = 8f, DashTurnRate = 14f;
-        const float DashFov = 62f, DashPitch = -4f, HighFov = 32f;
+        /// <summary>Dash cam and rear bumper cam's field of view, deg, and tilt, deg, up positive; DashFov and DashTilt.</summary>
+        public float DashFov = 62f, DashTilt = -4f;
+        const float HighFov = 32f;
         /// <summary>Debug test: dash cam and rear bumper cam's field of view in place of DashFov, deg; 0 for off.</summary>
         public float TestFov;
         float DashFovNow => TestFov > 0f ? TestFov : DashFov;
-        /// <summary>Debug test: dash cam and rear bumper cam's tilt in place of DashPitch, deg, up positive; NaN for off.</summary>
+        /// <summary>Debug test: dash cam and rear bumper cam's tilt in place of DashTilt, deg, up positive; NaN for off.</summary>
         public float TestTilt = float.NaN;
-        float DashPitchNow => float.IsNaN(TestTilt) ? DashPitch : TestTilt;
+        float DashTiltNow => float.IsNaN(TestTilt) ? DashTilt : TestTilt;
         /// <summary>Dash cam and rear bumper cam: Spring, or fixed to the body on Mount with a preset.</summary>
         public DashMotion DashMotion = DashMotion.Road;
         public readonly DashMount Mount = new DashMount();
@@ -253,13 +255,13 @@ namespace DriftPhysics
                         dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
                         dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
                         pose.Heading = dashHeading + o.Yaw;
-                        pose.Pitch = dashPitch + DashPitchNow + o.Pitch;
+                        pose.Pitch = dashPitch + DashTiltNow + o.Pitch;
                         pose.Roll = dashRoll;
                     }
                     else
                     {
                         Mount.Preset = DashMotion == DashMotion.Track ? TrackPreset : RoadPreset;
-                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashPitchNow + o.Pitch, car.Rough, car.Contact, dt,
+                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashTiltNow + o.Pitch, car.Rough, car.Contact, dt,
                             out pose.Heading, out pose.Pitch, out pose.Roll);
                         pose.Position += car.Up * Mount.Rise;
                     }
