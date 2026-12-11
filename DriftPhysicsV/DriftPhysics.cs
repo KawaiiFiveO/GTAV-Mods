@@ -444,8 +444,24 @@ namespace DriftPhysics
             m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
             m.AddAction(() => TrailTrace.On ? "Stop light trail trace" : "Start light trail trace", "Records the light trails and replay moves to a file each frame.", ToggleTrailTrace, false);
             m.AddAction(() => CameraTrace.On ? "Stop camera trace" : "Start camera trace", "Records Car Camera's outside shots to a CSV file each frame.", ToggleCameraTrace, false);
+            m.AddChoice("Test FOV", "Dash cam and rear bumper cam's field of view, deg. Not saved.", TestFovs.Select(Choice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestFovs, carCamera.TestFov)), i => carCamera.TestFov = TestFovs[i]);
+            m.AddChoice("Test near clip", "Dash cam and rear bumper cam's near clip, m. Not saved.", TestNearClips.Select(Choice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestNearClips, carCamera.TestNearClip)), i => carCamera.TestNearClip = TestNearClips[i]);
+            m.AddChoice("Test tilt", "Dash cam and rear bumper cam's tilt, deg; up is positive. Not saved.", TestTilts.Select(TiltChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
+
+        /// <summary>Debug tests' values; 0 is off.</summary>
+        static readonly float[] TestFovs = { 0f, 60f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f };
+        static readonly float[] TestNearClips = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.8f, 1f, 1.25f, 1.5f, 2f };
+        /// <summary>Test tilt's values; NaN is off.</summary>
+        static readonly float[] TestTilts = { float.NaN, -6f, -4f, -2f, 0f, 2f, 4f, 6f, 8f };
+
+        static string Choice(float value) => value > 0f ? value.ToString("0.##", CultureInfo.InvariantCulture) : "Off";
+
+        static string TiltChoice(float value) => float.IsNaN(value) ? "Off" : value.ToString("+0;-0;0", CultureInfo.InvariantCulture);
 
         void AddPhysicsItems(DriftMenu m)
         {

@@ -132,6 +132,9 @@ namespace DriftPhysics
         int dimsHandle;
         Vector3 carMin, carMax;
         float wheelbase, trackWidth;
+        /// <summary>Camera's near clip when made, m, and whether TestNearClip has changed it.</summary>
+        float defaultNearClip;
+        bool nearClipSet;
         /// <summary>
         /// Dash cam's place in the car's frame: up the windshield from its middle, and back along its slope, or near the top of
         /// the box ahead of its middle.
@@ -212,6 +215,19 @@ namespace DriftPhysics
                 cameraStyle = value == DroneStyle.Gimbal || value == DroneStyle.Height ? value : DroneStyle.Orbit;
                 motion.Style = motion.DroneFly ? flyingStyle : cameraStyle;
             }
+        }
+        /// <summary>Debug tests on the dash cam and rear bumper cam: field of view, deg, and near clip, m; 0 for off.</summary>
+        public float TestFov
+        {
+            get => motion.TestFov;
+            set => motion.TestFov = value;
+        }
+        public float TestNearClip;
+        /// <summary>Debug test on the dash cam and rear bumper cam: tilt, deg, up positive; NaN for off.</summary>
+        public float TestTilt
+        {
+            get => motion.TestTilt;
+            set => motion.TestTilt = value;
         }
         public DashMotion DashMotion
         {
@@ -731,6 +747,8 @@ namespace DriftPhysics
                 cam = 0;
                 return;
             }
+            defaultNearClip = Function.Call<float>(Hash.GET_CAM_NEAR_CLIP, cam);
+            nearClipSet = false;
             SetShot(Shot, false);
             Place(car, 0f);
             Function.Call(Hash.SET_CAM_ACTIVE, cam, true);
@@ -918,6 +936,7 @@ namespace DriftPhysics
                 shot.Pivot += slide;
                 shot.Position += slide;
             }
+            NearClip(shot.Inside ? TestNearClip : 0f);
             if (shot.Inside)
             {
                 distance = -1f;
@@ -953,6 +972,21 @@ namespace DriftPhysics
                 motion.BlockDrone(position, Vector3.Zero);
             }
             Set(position, shot.Heading, shot.Pitch, shot.Roll, shot.Fov);
+        }
+
+        /// <summary>Camera's near clip, m; the camera's own for 0.</summary>
+        void NearClip(float clip)
+        {
+            if (clip > 0f)
+            {
+                Function.Call(Hash.SET_CAM_NEAR_CLIP, cam, clip);
+                nearClipSet = true;
+            }
+            else if (nearClipSet)
+            {
+                Function.Call(Hash.SET_CAM_NEAR_CLIP, cam, defaultNearClip);
+                nearClipSet = false;
+            }
         }
 
         /// <summary>Between the front and rear wheels' middles, and the front wheels, m; 0 for a car without the four wheels.</summary>
