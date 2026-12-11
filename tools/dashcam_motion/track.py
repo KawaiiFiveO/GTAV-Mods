@@ -441,7 +441,7 @@ def measure(config, names):
                        header="t,far_yaw,far_pitch,far_roll,far_points,hood_yaw,hood_pitch,hood_roll,hood_match",
                        comments="")
             summary = analyze(fps, rows)
-            summary.update(clip=clip["name"], preset=clip["preset"], segment=seg, foe=[float(v) for v in foe])
+            summary.update(clip=clip["name"], preset=clip.get("preset"), segment=seg, foe=[float(v) for v in foe])
             with open(os.path.join(out, stem + ".json"), "w") as fh:
                 json.dump(summary, fh, indent=1)
             print_summary(stem, summary)
