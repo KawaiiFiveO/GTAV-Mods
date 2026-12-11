@@ -22,11 +22,11 @@ namespace DriftPhysics
             HopDamping = 0.3f,
         };
 
-        /// <summary>Stiffer, with less damping.</summary>
+        /// <summary>Stiffer in roll, with less damping; pitch and roll fit to a track car's onboard video at 104 to 121 km/h.</summary>
         public static readonly BodyPreset Track = new BodyPreset
         {
-            Frequency = new[] { 1.8f, 2.5f, 1.9f },
-            Damping = new[] { 0.2f, 0.2f, 0.2f },
+            Frequency = new[] { 1.8f, 1.8f, 1.9f },
+            Damping = new[] { 0.2f, 0.25f, 0.3f },
             HopFrequency = 13f,
             HopDamping = 0.25f,
         };

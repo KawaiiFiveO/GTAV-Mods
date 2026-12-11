@@ -2,6 +2,7 @@
 
 usage: check.py [preset] [fps ...]
        check.py calibrate <comma.json> [preset] [Name=value ...]
+       check.py compare <segment.json ...> [preset] [Name=value ...]
 
 The first form takes preset Road or Track, default Road; fps defaults to 30, 60, and 144. Prints, for each frame rate:
 - cruise: camera rotation rate against the car in each band at 50 km/h, deg/s
@@ -16,6 +17,9 @@ Brake, turn, bump, and teleport run without the road's motion.
 calibrate compares cruise with comma2k19's gyro, from comma.py vibration's out.json, at each speed band's mean speed:
 rms in each band, deg/s, pitch, roll, and yaw. It fits Roughness, CrossShare, and YawShare to FIT_BAND on the bands
 in FIT_SPEEDS; yaw's band leaves out the driver's own steering, starting from the code's numbers or Name=value, and prints the fit. Name=value as in mount_check.
+
+compare prints, for each segment summary from track.py measure, the clip's vibration and cruise's at the segment's
+speed, in each band, deg/s, pitch, roll, and yaw.
 
 Needs NumPy and the .NET SDK.
 """
@@ -121,14 +125,18 @@ def fit_total(rms, bands, axis):
     return math.sqrt(sum(rms[i] ** 2 for i in sel))
 
 
+def parse_params(overrides, params):
+    for arg in overrides:
+        name, value = arg.split("=")
+        params[name] = [float(v) for v in value.split(",")] if "," in value else float(value)
+    return params
+
+
 def calibrate(path, preset, overrides):
     data = json.load(open(path))
     bands = [tuple(b) for b in data["bands"]]
     speeds = data["speeds"]
-    params = dict(START)
-    for arg in overrides:
-        name, value = arg.split("=")
-        params[name] = [float(v) for v in value.split(",")] if "," in value else float(value)
+    params = parse_params(overrides, dict(START))
     target = {axis: np.mean([fit_total(speeds[s][axis], bands, axis) for s in FIT_SPEEDS]) for axis in AXES}
     with tempfile.TemporaryDirectory() as out:
         for _ in range(4):
@@ -150,12 +158,31 @@ def calibrate(path, preset, overrides):
                 print(f"  {axis:5s} model: " + ", ".join(f"{v:.3f}" for v in model[axis]))
 
 
+def compare(paths, preset, overrides):
+    params = parse_params(overrides, {})
+    with tempfile.TemporaryDirectory() as out:
+        for path in paths:
+            clip = json.load(open(path))
+            speed = clip["segment"]["speed"]
+            model = model_bands(preset, speed, params, out, BANDS)
+            print(f"{os.path.basename(path)}, {speed:g} km/h; bands, Hz: " +
+                  ", ".join(f"{lo:g}-{hi:g}" for lo, hi in BANDS))
+            for axis in AXES:
+                print(f"  {axis:5s} clip : " + ", ".join(f"{v:.2f}" for v in clip["vibration"][axis]))
+                print(f"  {axis:5s} model: " + ", ".join(f"{v:.2f}" for v in model[axis]))
+
+
 def main():
     args = sys.argv[1:]
     build()
     if args and args[0] == "calibrate":
         preset = args[2] if len(args) > 2 and "=" not in args[2] else "Road"
         calibrate(args[1], preset, [a for a in args[2:] if "=" in a])
+        return
+    if args and args[0] == "compare":
+        paths = [a for a in args[1:] if a.endswith(".json")]
+        presets = [a for a in args[1:] if not a.endswith(".json") and "=" not in a]
+        compare(paths, presets[0] if presets else "Road", [a for a in args[1:] if "=" in a])
         return
     preset = args.pop(0) if args and not args[0].isdigit() else "Road"
     scenarios(preset, [int(a) for a in args] or [30, 60, 144])

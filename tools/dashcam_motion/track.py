@@ -33,9 +33,11 @@ clips.json, with paths from its folder:
     }]}
 
 crop is an ffmpeg crop, optional. hfov is the horizontal field of view, deg, and lens is "fisheye" for an equidistant
-fisheye, or rectilinear when left out. far is the box tracked against the world as x0, x1, y0, y1, and hood a polygon,
-both in fractions of the frame after the crop; far defaults to the frame's width from near its top to just above the
-hood. speed is the segment's speed, km/h, estimated by eye.
+fisheye, or rectilinear when left out. decimate, optional, drops one frame in each run of that many, for a clip with
+repeated frames, such as 24 fps padded to 30 with decimate 5. far is the box tracked against the world as x0, x1, y0,
+y1, and hood a polygon, both in fractions of the frame after the crop; far defaults to the frame's width from near its
+top to just above the hood. With no hood, far is needed, and mount, hood, and coherence are left out. speed is the
+segment's speed, km/h, estimated by eye.
 """
 import json
 import math
@@ -80,9 +82,11 @@ def frame_size(crop, w, h):
     return w, h
 
 
-def frames(video, crop, start, duration, w, h, fps=None, rate=None):
-    """Frames as grey images; rate is the frame rate of a raw stream with no timestamps."""
-    vf = ([f"crop={crop}"] if crop else []) + ([f"fps={fps}"] if fps else []) + [f"scale={w}:{h}:flags=area"]
+def frames(video, crop, start, duration, w, h, fps=None, rate=None, decimate=None):
+    """Frames as grey images; rate is the frame rate of a raw stream with no timestamps, and decimate drops the most
+    alike frame in each run of that many."""
+    vf = (([f"decimate=cycle={decimate}"] if decimate else []) + ([f"crop={crop}"] if crop else []) +
+          ([f"fps={fps}"] if fps else []) + [f"scale={w}:{h}:flags=area"])
     cmd = (["ffmpeg", "-v", "error"] + (["-r", str(rate)] if rate else []) +
            (["-ss", str(start)] if start else []) + ["-i", video, "-t", str(duration), "-vf", ",".join(vf),
             "-f", "rawvideo", "-pix_fmt", "gray", "-"])
@@ -351,29 +355,36 @@ def track_segment(base, clip, seg):
     video = os.path.join(base, clip["file"])
     fps, w0, h0 = probe(video)
     crop = clip.get("crop")
+    decimate = clip.get("decimate")
+    if decimate:
+        fps *= (decimate - 1) / decimate
     w, h = frame_size(crop, w0, h0)
     fisheye = clip.get("lens") == "fisheye"
     half = math.radians(clip["hfov"]) / 2
     f = (w / 2) / (half if fisheye else math.tan(half))
     center = np.array([w / 2, h / 2])
-    poly = np.array([[px * w, py * h] for px, py in clip["hood"]], np.int32)
-    mask = far_mask(w, h, clip.get("far", [FAR_X[0], FAR_X[1], FAR_TOP, min(p[1] for p in clip["hood"]) - HOOD_GAP]))
-    hood_mask = np.zeros((h, w), np.uint8)
-    cv2.fillPoly(hood_mask, [poly], 255)
-    hood_yc = poly[:, 1].mean() - h / 2
     start, duration = seg["start"], seg["duration"]
+    hood, far = None, clip.get("far")
+    if "hood" in clip:
+        poly = np.array([[px * w, py * h] for px, py in clip["hood"]], np.int32)
+        far = far or [FAR_X[0], FAR_X[1], FAR_TOP, min(p[1] for p in clip["hood"]) - HOOD_GAP]
+        hood_mask = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(hood_mask, [poly], 255)
+        hood_yc = poly[:, 1].mean() - h / 2
+        sample = list(frames(video, crop, start, duration, w, h, fps=MEDIAN_FRAMES / duration))
+        hood = Hood(hood_mask, np.median(np.stack(sample), axis=0).astype(np.float32))
+    mask = far_mask(w, h, far)
 
-    sample = list(frames(video, crop, start, duration, w, h, fps=MEDIAN_FRAMES / duration))
-    ref = np.median(np.stack(sample), axis=0).astype(np.float32)
-
-    hood = Hood(hood_mask, ref)
     flows, rel_rows, prev = [], [], None
-    for i, cur in enumerate(frames(video, crop, start, duration, w, h)):
+    for i, cur in enumerate(frames(video, crop, start, duration, w, h, decimate=decimate)):
         if prev is not None:
             p, d = far_flow(prev, cur, mask, center)
             flows.append(undistort(p, d, f) if fisheye else (p, d))
-        rel, cc = hood_rotation(hood, cur, f, hood_yc)
-        rel_rows.append((*(rel or (math.nan,) * 3), cc))
+        if hood:
+            rel, cc = hood_rotation(hood, cur, f, hood_yc)
+            rel_rows.append((*rel, cc))
+        else:
+            rel_rows.append((math.nan,) * 4)
         prev = cur
         if i % 300 == 0:
             print(f"  {clip['name']} {start + i / fps:.0f} s", file=sys.stderr)
@@ -395,14 +406,18 @@ def analyze(fps, rows):
     for name, col in (("yaw", 5), ("pitch", 6), ("roll", 7)):
         filled, coverage["hood " + name] = fill(rows[1:, col])
         rel[name] = filled - moving_mean(filled, int(REL_WINDOW * fps))
+    has_hood = coverage["hood pitch"] > 0
     summary = {"fps": fps, "frames": len(rows), "coverage": coverage,
                "far points, median": float(np.median(rows[1:, 4])),
-               "hood match, median": float(np.nanmedian(rows[:, 8])), "mount": {}, "vibration": {}, "hood": {}}
+               "hood match, median": float(np.nanmedian(rows[:, 8])) if has_hood else None,
+               "mount": {}, "vibration": {}, "hood": {}}
     for name in AXES:
+        summary["vibration"][name] = [math.degrees(v) for v in band_rms(world[name], fps)]
+        if not has_hood:
+            continue
         rel_rate = np.gradient(rel[name]) * fps
         body_rate = world[name] - rel_rate
         alpha = np.gradient(body_rate) * fps
-        summary["vibration"][name] = [math.degrees(v) for v in band_rms(world[name], fps)]
         summary["hood"][name] = {"rms": math.degrees(rel[name].std()),
                                  "p99": math.degrees(np.percentile(np.abs(rel[name]), 99))}
         if name != "yaw":
@@ -433,8 +448,9 @@ def measure(config, names):
 
 
 def print_summary(stem, s):
-    print(f"{stem}: {s['frames']} frames at {s['fps']:.0f} fps; far points {s['far points, median']:.0f}, "
-          f"hood match {s['hood match, median']:.2f}; coverage " +
+    match = s["hood match, median"]
+    print(f"{stem}: {s['frames']} frames at {s['fps']:.0f} fps; far points {s['far points, median']:.0f}"
+          + (f", hood match {match:.2f}" if match is not None else "") + "; coverage " +
           ", ".join(f"{k} {v:.0%}" for k, v in s["coverage"].items() if k.endswith("pitch")))
     for axis, m in s["mount"].items():
         if m:
@@ -444,7 +460,7 @@ def print_summary(stem, s):
             print(f"  mount {axis}: no stable fit")
     for axis in AXES:
         hood = (f"; hood rms {s['hood'][axis]['rms']:.3f} deg, p99 {s['hood'][axis]['p99']:.3f}, "
-                f"coherence {s['hood'][axis]['coherence']:.2f}") if axis != "yaw" else ""
+                f"coherence {s['hood'][axis]['coherence']:.2f}") if axis != "yaw" and s["hood"] else ""
         print(f"  vibration {axis}, deg/s: " + ", ".join(f"{v:.2f}" for v in s["vibration"][axis]) + hood)
 
 
