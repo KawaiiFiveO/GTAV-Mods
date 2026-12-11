@@ -2,14 +2,14 @@
 
 usage: track.py frame <video> <time_s> <out.png> [crop]
        track.py measure <clips.json> [clip ...]
-       track.py preset <clips.json>
 
 frame writes one frame with a grid in tenths, for drawing a clip's hood polygon.
 
 measure tracks each segment of the clips, all by default. Camera rotation against the world is from feature flow
-in the far scene. Its pitch and roll against the car are from the hood's height in frame at its left and right halves,
-each from the vertical shift of its row profile against the segment's median frame; the hood's edges are mostly
-horizontal, and a sideways shift isn't measured.
+above the hood: only motion across the lines from the focus of expansion, fit to the segment, comes from rotation,
+at any depth; checked against comma2k19's gyro by comma.py. Its pitch and roll against the car are from the hood's
+height in frame at its left and right halves, each from the vertical shift of its row profile against the segment's
+median frame; the hood's edges are mostly horizontal, and a sideways shift isn't measured.
 Writes, in motion/ next to clips.json, a CSV of each frame and a JSON summary for each segment:
 - mount: natural frequency, damping ratio, and gain to body angular acceleration, pitch and roll, from an ARX fit
   of the camera's angle against the car; fit is the share of that angle the fit explains when run from the body alone
@@ -17,9 +17,7 @@ Writes, in motion/ next to clips.json, a CSV of each frame and a JSON summary fo
 - coherence: of the hood's motion with the camera's against the world, 2 to 15 Hz; near 0, the hood's motion is
   measurement noise, and the mount is stiffer than the footage shows
 - hood: rms and 99th percentile of the hood's motion in frame, deg, pitch and roll
-
-preset prints, for each preset named in clips.json, the INI section [DashCam.<preset>]: duration-weighted means of
-its segments, the mount from segments with fit 0.2 or more; with none, the mount keys are left out.
+- foe: focus of expansion, px from the frame's center
 
 clips.json, with paths from its folder:
 
@@ -28,15 +26,16 @@ clips.json, with paths from its folder:
         "file": "city.mp4",
         "crop": "640:360:0:60",
         "hfov": 110,
+        "lens": "fisheye",
         "preset": "Road",
-        "far": [0.15, 0.85, 0.1, 0.5],
         "hood": [[0.05, 0.73], [0.95, 0.73], [0.95, 0.97], [0.05, 0.97]],
         "segments": [{"start": 560, "duration": 90, "speed": 50, "surface": "asphalt"}]
     }]}
 
-crop is an ffmpeg crop, optional. hfov is the horizontal field of view, deg. far is the far-scene box as x0, x1, y0,
-y1, and hood a polygon, both in fractions of the frame after the crop; far defaults to the box above. speed is
-the segment's speed, km/h, estimated by eye.
+crop is an ffmpeg crop, optional. hfov is the horizontal field of view, deg, and lens is "fisheye" for an equidistant
+fisheye, or rectilinear when left out. far is the box tracked against the world as x0, x1, y0, y1, and hood a polygon,
+both in fractions of the frame after the crop; far defaults to the frame's width from near its top to just above the
+hood. speed is the segment's speed, km/h, estimated by eye.
 """
 import json
 import math
@@ -49,13 +48,16 @@ import numpy as np
 
 WIDTH = 960
 BANDS = [(0.5, 1), (1, 2), (2, 4), (4, 8), (8, 16), (16, 30)]
-FAR = [0.15, 0.85, 0.1, 0.5]
+# Far scene's sides and top, in fractions of the frame; its bottom is HOOD_GAP above the hood.
+FAR_X, FAR_TOP, HOOD_GAP = (0.02, 0.98), 0.05, 0.03
 MIN_POINTS = 12
+# Points nearer the focus of expansion than this are left out, px; RANSAC's tries and inlier limit, px; and the
+# rounds of fitting the focus.
+FOE_MARGIN, RANSAC_TRIES, INLIER_PX, FOE_ROUNDS = 40, 100, 0.3, 4
 # Frames in the median the hood is aligned to.
 MEDIAN_FRAMES = 41
 # Camera angle against the car is taken about its mean over this long, s.
 REL_WINDOW = 5.0
-MIN_FIT = 0.2
 # Largest hood shift searched, px.
 HOOD_SEARCH = 15
 AXES = ["pitch", "roll", "yaw"]
@@ -78,10 +80,12 @@ def frame_size(crop, w, h):
     return w, h
 
 
-def frames(video, crop, start, duration, w, h, fps=None):
+def frames(video, crop, start, duration, w, h, fps=None, rate=None):
+    """Frames as grey images; rate is the frame rate of a raw stream with no timestamps."""
     vf = ([f"crop={crop}"] if crop else []) + ([f"fps={fps}"] if fps else []) + [f"scale={w}:{h}:flags=area"]
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-i", video, "-t", str(duration), "-vf", ",".join(vf),
-           "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    cmd = (["ffmpeg", "-v", "error"] + (["-r", str(rate)] if rate else []) +
+           (["-ss", str(start)] if start else []) + ["-i", video, "-t", str(duration), "-vf", ",".join(vf),
+            "-f", "rawvideo", "-pix_fmt", "gray", "-"])
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     n = w * h
     try:
@@ -109,30 +113,102 @@ def write_frame(video, time_s, out, crop=None):
     cv2.imwrite(out, img)
 
 
-def rotation(m, f, yc):
-    """Camera yaw, pitch, and roll, rad, from an image transform about the frame's center, for a region at height yc, px
-    below the center. Yaw right, pitch up, and roll right side down are positive."""
-    dx, dy = m[0, 2], m[1, 2]
-    angle = math.atan2(m[1, 0], m[0, 0])
-    return -dx / f, dy / (f * (1 + (yc / f) ** 2)), -angle
-
-
-def far_rotation(prev, cur, mask, center, f, yc):
-    pts = cv2.goodFeaturesToTrack(prev, 400, 0.01, 7, mask=mask, blockSize=7)
+def far_flow(prev, cur, mask, center):
+    """Feature points in prev, px from center, and their motion to cur, px; checked forward and back."""
+    pts = cv2.goodFeaturesToTrack(prev, 600, 0.01, 7, mask=mask, blockSize=7)
     if pts is None or len(pts) < MIN_POINTS:
-        return None, 0
+        return np.zeros((0, 2)), np.zeros((0, 2))
     lk = dict(winSize=(21, 21), maxLevel=3)
     nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, cur, pts, None, **lk)
     back, st2, _ = cv2.calcOpticalFlowPyrLK(cur, prev, nxt, None, **lk)
     good = (st.ravel() == 1) & (st2.ravel() == 1) & (np.linalg.norm((back - pts).reshape(-1, 2), axis=1) < 0.5)
-    if good.sum() < MIN_POINTS:
-        return None, int(good.sum())
-    a = pts.reshape(-1, 2)[good] - center
-    b = nxt.reshape(-1, 2)[good] - center
-    m, inliers = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=1.0)
-    if m is None or inliers.sum() < MIN_POINTS:
-        return None, 0 if inliers is None else int(inliers.sum())
-    return rotation(m, f, yc), int(inliers.sum())
+    a = pts.reshape(-1, 2)[good].astype(float)
+    return a - center, nxt.reshape(-1, 2)[good] - a
+
+
+def undistort(p, d, f):
+    """Points and their motion from an equidistant fisheye with focal length f, px, as a rectilinear lens of the same f
+    would show them."""
+    def lens(q):
+        r = np.linalg.norm(q, axis=1, keepdims=True)
+        theta = np.minimum(r / f, math.radians(85))
+        return q * np.where(r > 0, f * np.tan(theta) / np.maximum(r, 1e-9), 1.0)
+    a = lens(p)
+    return a, lens(p + d) - a
+
+
+def rotation_flow(p, f):
+    """Image motion of points p, px from center, for a unit camera rotation about its x, y, and z axes: right, down,
+    and forward. Rows of the u and v matrices are points."""
+    x, y = p[:, 0], p[:, 1]
+    bu = np.stack([x * y / f, -(f + x * x / f), y], 1)
+    bv = np.stack([f + y * y / f, -x * y / f, -x], 1)
+    return bu, bv
+
+
+def radial_fit(p, d, f, foe, rng):
+    """Camera rotation between frames, rad, about its x, y, and z axes, and its inlier count; None for too few points.
+
+    Driving forward, motion from translation points away from the focus of expansion foe, px from center, at any depth;
+    only motion across that direction comes from rotation, and it's fit by RANSAC."""
+    r = p - foe
+    dist = np.linalg.norm(r, axis=1)
+    keep = dist > FOE_MARGIN
+    if keep.sum() < MIN_POINTS:
+        return None, 0
+    across = np.stack([-r[keep, 1], r[keep, 0]], 1) / dist[keep, None]
+    bu, bv = rotation_flow(p[keep], f)
+    a = across[:, :1] * bu + across[:, 1:] * bv
+    b = (across * d[keep]).sum(axis=1)
+    best = None
+    for _ in range(RANSAC_TRIES):
+        pick = rng.choice(len(b), 3, replace=False)
+        try:
+            omega = np.linalg.solve(a[pick], b[pick])
+        except np.linalg.LinAlgError:
+            continue
+        inliers = np.abs(a @ omega - b) < INLIER_PX
+        if best is None or inliers.sum() > best.sum():
+            best = inliers
+    if best is None or best.sum() < MIN_POINTS:
+        return None, 0
+    omega, *_ = np.linalg.lstsq(a[best], b[best], rcond=None)
+    return omega, int(best.sum())
+
+
+def fit_foe(flows, omegas, f):
+    """Focus of expansion, px from center: the point the motion left after rotation points away from, over every frame."""
+    rows, rhs = [], []
+    for (p, d), omega in zip(flows, omegas):
+        if omega is None:
+            continue
+        bu, bv = rotation_flow(p, f)
+        t = d - np.stack([bu @ omega, bv @ omega], 1)
+        size = np.linalg.norm(t, axis=1)
+        k = size > 1.0
+        # (p - foe) parallel to t: (px - fx) ty - (py - fy) tx = 0.
+        rows.append(np.stack([-t[k, 1], t[k, 0]], 1) / size[k, None])
+        rhs.append(-(p[k, 0] * t[k, 1] - p[k, 1] * t[k, 0]) / size[k])
+    if not rows:
+        return np.zeros(2)
+    foe, *_ = np.linalg.lstsq(np.concatenate(rows), np.concatenate(rhs), rcond=None)
+    return foe
+
+
+def far_rotations(flows, f):
+    """Camera yaw, pitch, and roll between frames, rad, with the inliers of each, from far_flow's output; NaN where too
+    few points fit. Yaw right, pitch up, and roll right side down are positive. Focus of expansion is fit to the
+    segment."""
+    rng = np.random.default_rng(1)
+    foe = np.zeros(2)
+    for _ in range(FOE_ROUNDS):
+        omegas = [radial_fit(p, d, f, foe, rng)[0] for p, d in flows]
+        foe = fit_foe(flows, omegas, f)
+    rows = []
+    for p, d in flows:
+        omega, count = radial_fit(p, d, f, foe, rng)
+        rows.append((math.nan,) * 3 + (count,) if omega is None else (omega[1], omega[0], omega[2], count))
+    return np.array(rows, float).reshape(-1, 4), foe
 
 
 class Hood:
@@ -251,18 +327,37 @@ def fit_mount(theta, alpha, dt):
     return {"frequency": w / (2 * math.pi), "damping": zeta, "gain": float(gain), "fit": float(explained)}
 
 
+def far_mask(w, h, far):
+    x0, x1, y0, y1 = far
+    mask = np.zeros((h, w), np.uint8)
+    mask[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = 255
+    return mask
+
+
+def track_far(video, crop, start, duration, w, h, f, far, rate=None):
+    """far_rotations for each frame against the one before; the first frame's row is NaN."""
+    mask = far_mask(w, h, far)
+    center = np.array([w / 2, h / 2])
+    flows, prev = [], None
+    for cur in frames(video, crop, start, duration, w, h, rate=rate):
+        if prev is not None:
+            flows.append(far_flow(prev, cur, mask, center))
+        prev = cur
+    rows, foe = far_rotations(flows, f)
+    return np.vstack([[math.nan] * 3 + [0], rows]), foe
+
+
 def track_segment(base, clip, seg):
     video = os.path.join(base, clip["file"])
     fps, w0, h0 = probe(video)
     crop = clip.get("crop")
     w, h = frame_size(crop, w0, h0)
-    f = (w / 2) / math.tan(math.radians(clip["hfov"]) / 2)
-    center = np.array([w / 2, h / 2], np.float32)
-    x0, x1, y0, y1 = clip.get("far", FAR)
-    far_mask = np.zeros((h, w), np.uint8)
-    far_mask[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = 255
-    far_yc = ((y0 + y1) / 2 - 0.5) * h
+    fisheye = clip.get("lens") == "fisheye"
+    half = math.radians(clip["hfov"]) / 2
+    f = (w / 2) / (half if fisheye else math.tan(half))
+    center = np.array([w / 2, h / 2])
     poly = np.array([[px * w, py * h] for px, py in clip["hood"]], np.int32)
+    mask = far_mask(w, h, clip.get("far", [FAR_X[0], FAR_X[1], FAR_TOP, min(p[1] for p in clip["hood"]) - HOOD_GAP]))
     hood_mask = np.zeros((h, w), np.uint8)
     cv2.fillPoly(hood_mask, [poly], 255)
     hood_yc = poly[:, 1].mean() - h / 2
@@ -272,17 +367,20 @@ def track_segment(base, clip, seg):
     ref = np.median(np.stack(sample), axis=0).astype(np.float32)
 
     hood = Hood(hood_mask, ref)
-    rows = []
-    prev = None
+    flows, rel_rows, prev = [], [], None
     for i, cur in enumerate(frames(video, crop, start, duration, w, h)):
-        world, points = (None, 0) if prev is None else far_rotation(prev, cur, far_mask, center, f, far_yc)
+        if prev is not None:
+            p, d = far_flow(prev, cur, mask, center)
+            flows.append(undistort(p, d, f) if fisheye else (p, d))
         rel, cc = hood_rotation(hood, cur, f, hood_yc)
-        nan = (math.nan,) * 3
-        rows.append((i / fps, *(world or nan), points, *(rel or nan), cc))
+        rel_rows.append((*(rel or (math.nan,) * 3), cc))
         prev = cur
         if i % 300 == 0:
             print(f"  {clip['name']} {start + i / fps:.0f} s", file=sys.stderr)
-    return fps, np.array(rows, float)
+    world, foe = far_rotations(flows, f)
+    world = np.vstack([[math.nan] * 3 + [0], world])
+    t = np.arange(len(rel_rows))[:, None] / fps
+    return fps, np.hstack([t, world, np.array(rel_rows, float)]), foe
 
 
 def analyze(fps, rows):
@@ -323,12 +421,12 @@ def measure(config, names):
             continue
         for seg in clip["segments"]:
             stem = f"{clip['name']}-{seg['start']:g}"
-            fps, rows = track_segment(base, clip, seg)
+            fps, rows, foe = track_segment(base, clip, seg)
             np.savetxt(os.path.join(out, stem + ".csv"), rows, delimiter=",", fmt="%.6g",
                        header="t,far_yaw,far_pitch,far_roll,far_points,hood_yaw,hood_pitch,hood_roll,hood_match",
                        comments="")
             summary = analyze(fps, rows)
-            summary.update(clip=clip["name"], preset=clip["preset"], segment=seg)
+            summary.update(clip=clip["name"], preset=clip["preset"], segment=seg, foe=[float(v) for v in foe])
             with open(os.path.join(out, stem + ".json"), "w") as fh:
                 json.dump(summary, fh, indent=1)
             print_summary(stem, summary)
@@ -350,39 +448,6 @@ def print_summary(stem, s):
         print(f"  vibration {axis}, deg/s: " + ", ".join(f"{v:.2f}" for v in s["vibration"][axis]) + hood)
 
 
-def preset(config):
-    base = os.path.dirname(os.path.abspath(config))
-    out = os.path.join(base, "motion")
-    groups = {}
-    for clip in json.load(open(config))["clips"]:
-        for seg in clip["segments"]:
-            path = os.path.join(out, f"{clip['name']}-{seg['start']:g}.json")
-            if os.path.exists(path):
-                groups.setdefault(clip["preset"], []).append(json.load(open(path)))
-    for name, items in groups.items():
-        weights = np.array([s["segment"]["duration"] for s in items], float)
-        print(f"[DashCam.{name}]")
-        print("; From " + ", ".join(f"{s['clip']} {s['segment']['start']:g}-"
-                                    f"{s['segment']['start'] + s['segment']['duration']:g} s" for s in items))
-        for key, field in (("MountFrequency", "frequency"), ("MountDamping", "damping"), ("MountGain", "gain")):
-            values = []
-            for axis in ("pitch", "roll"):
-                fits = [(s["mount"][axis], wt) for s, wt in zip(items, weights)
-                        if s["mount"][axis] and s["mount"][axis]["fit"] >= MIN_FIT]
-                values.append(sum(m[field] * wt for m, wt in fits) / sum(wt for _, wt in fits) if fits else None)
-            if None in values:
-                rms = [np.average([s["hood"][axis]["rms"] for s in items], weights=weights) for axis in ("pitch", "roll")]
-                print(f"; {key}: no fit; hood rms {rms[0]:.2f} and {rms[1]:.2f} deg, pitch and roll")
-            else:
-                print(f"{key} = " + ", ".join(f"{v:.3g}" for v in values))
-        for axis in AXES:
-            rms = np.average([s["vibration"][axis] for s in items], axis=0, weights=weights)
-            print(f"Vibration{axis.capitalize()} = " + ", ".join(f"{v:.3g}" for v in rms))
-        speed = np.average([s["segment"]["speed"] for s in items], weights=weights)
-        print(f"VibrationSpeed = {speed:.0f}")
-        print()
-
-
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -391,7 +456,5 @@ if __name__ == "__main__":
         write_frame(sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else None)
     elif command == "measure":
         measure(sys.argv[2], sys.argv[3:])
-    elif command == "preset":
-        preset(sys.argv[2])
     else:
         sys.exit(__doc__)
