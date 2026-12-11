@@ -33,6 +33,8 @@ namespace DriftPhysics
         public Vector3 Mount, RearMount;
         /// <summary>Share of wheels touching the ground, and on rough ground, 0 to 1; for the dash cam's Mount motion.</summary>
         public float Contact, Rough;
+        /// <summary>Between front and rear wheels, and left and right, m; 0 when unknown.</summary>
+        public float Wheelbase, TrackWidth;
     }
 
     /// <summary>
@@ -253,6 +255,7 @@ namespace DriftPhysics
                         Mount.Preset = DashMotion == DashMotion.Track ? TrackPreset : RoadPreset;
                         Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashPitch + o.Pitch, car.Rough, car.Contact, dt,
                             out pose.Heading, out pose.Pitch, out pose.Roll);
+                        pose.Position += car.Up * Mount.Rise;
                     }
                     pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
                     pose.Fov = DashFov * o.Zoom;

@@ -31,7 +31,7 @@ namespace DriftPhysics.Tests
         [Fact]
         public void ParkedOnLevelGroundLooksAhead()
         {
-            var mount = new DashMount { VibrationScale = 0f };
+            var mount = Still();
             var car = new CarPose { Heading = 30f };
             float heading = 0f, pitch = 0f, roll = 0f;
             for (int n = 0; n < 60; n++)
@@ -50,7 +50,7 @@ namespace DriftPhysics.Tests
         public void BrakingLeansAsSpring(float fps)
         {
             // 8 m/s² from 20 m/s at 2 s; steady lean is Lever times the deceleration over the mount's frequency squared.
-            var mount = new DashMount { VibrationScale = 0f };
+            var mount = Still();
             float dt = 1f / fps, sum = 0f, expected = Lean(mount.Lever, MountPreset.Road.Frequency[0]);
             int samples = 0;
             var position = Vector3.Zero;
@@ -72,7 +72,7 @@ namespace DriftPhysics.Tests
         [Fact]
         public void TeleportStartsOver()
         {
-            var mount = new DashMount { VibrationScale = 0f };
+            var mount = Still();
             float dt = 1f / 60f, heading = 0f, worst = 0f;
             var position = Vector3.Zero;
             for (int n = 0; n < 240; n++)
@@ -99,8 +99,9 @@ namespace DriftPhysics.Tests
         [InlineData(240f)]
         public void StaysFiniteAtIniMaximums(float fps)
         {
-            // Mount's random vibration varies between runs; here it swings the camera about 45° against the car.
-            var mount = new DashMount { Preset = MountPreset.Track, VibrationScale = 3f, WobbleScale = 3f, ImpactKick = 5f, RoughSurface = 5f };
+            var mount = new DashMount(new Random(1)) { Preset = MountPreset.Track, WobbleScale = 3f, ImpactKick = 5f };
+            mount.Road.Scale = 3f;
+            mount.Road.RoughGround = 100f;
             DriveRoughRoad(mount, fps);
         }
 
@@ -136,28 +137,32 @@ namespace DriftPhysics.Tests
         [Fact]
         public void PresetLoadsWithFallbacks()
         {
-            const string text = "[DashCam.Road]\nMountFrequency = 10.5, 11\nMountDamping = 0.5\nVibrationPitch = 1, 2, 3, 4, 5, x\nVibrationSpeed = 1000\n";
+            const string text = "[DashCam.Road]\nMountFrequency = 10.5, 11\nMountDamping = 0.5\nBodyFrequency = 1.1, 1.6, x\nWheelHop = 12.5, 0.4\n";
             Culture.Run("pt-BR", () => IniFileTests.WithIni(text, ini =>
             {
                 MountPreset preset = MountPreset.Load(ini, "DashCam.Road", MountPreset.Road);
                 Assert.Equal(new[] { 10.5f, 11f }, preset.Frequency);
                 Assert.Equal(MountPreset.Road.Damping, preset.Damping);
                 Assert.Equal(MountPreset.Road.Gain, preset.Gain);
-                Assert.Equal(MountPreset.Road.Vibration[0], preset.Vibration[0]);
-                Assert.Equal(MountPreset.Road.Vibration[1], preset.Vibration[1]);
-                Assert.Equal(300f, preset.Speed);
+                Assert.Equal(BodyPreset.Road.Frequency, preset.Body.Frequency);
+                Assert.Equal(BodyPreset.Road.Damping, preset.Body.Damping);
+                Assert.Equal(12.5f, preset.Body.HopFrequency);
+                Assert.Equal(0.4f, preset.Body.HopDamping);
             }));
         }
 
         [Fact]
         public void PresetClampsValues()
         {
-            const string text = "[DashCam.Track]\nMountFrequency = 0, 99\nVibrationYaw = -1, 0, 0, 0, 0, 99\n";
+            const string text = "[DashCam.Track]\nMountFrequency = 0, 99\nBodyFrequency = 0, 9, 1\nBodyDamping = 0, 0, 9\nWheelHop = 1, 0\n";
             IniFileTests.WithIni(text, ini =>
             {
                 MountPreset preset = MountPreset.Load(ini, "DashCam.Track", MountPreset.Track);
                 Assert.Equal(new[] { 0.5f, 30f }, preset.Frequency);
-                Assert.Equal(new[] { 0f, 0f, 0f, 0f, 0f, 50f }, preset.Vibration[2]);
+                Assert.Equal(new[] { 0.3f, 5f, 1f }, preset.Body.Frequency);
+                Assert.Equal(new[] { 0.05f, 0.05f, 2f }, preset.Body.Damping);
+                Assert.Equal(3f, preset.Body.HopFrequency);
+                Assert.Equal(0.05f, preset.Body.HopDamping);
             });
         }
 
@@ -168,6 +173,15 @@ namespace DriftPhysics.Tests
             Rot3 relative = Rot3.FromEuler(car.Heading, car.Pitch, car.Roll).Transposed() * Rot3.FromEuler(h, p, r);
             relative.ToEuler(out float yaw, out float pitch, out float roll);
             return new Vector3(yaw, pitch, roll);
+        }
+
+        /// <summary>A mount without the road's motion.</summary>
+        static DashMount Still()
+        {
+            var mount = new DashMount(new Random(1));
+            mount.Road.Scale = 0f;
+            mount.Restart();
+            return mount;
         }
 
         /// <summary>Mount's steady lean at 8 m/s², deg.</summary>

@@ -131,6 +131,7 @@ namespace DriftPhysics
         bool buttonTaken;
         int dimsHandle;
         Vector3 carMin, carMax;
+        float wheelbase, trackWidth;
         /// <summary>
         /// Dash cam's place in the car's frame: up the windshield from its middle, and back along its slope, or near the top of
         /// the box ahead of its middle.
@@ -273,10 +274,14 @@ namespace DriftPhysics
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
             motion.DashMotion = Parse(ini.GetValue("DashCam", "Motion", "Road"), DashMotion.Road);
             DashMount mount = motion.Mount;
-            mount.VibrationScale = Clamp(ini.GetValue("DashCam", "Vibration", 1f), 0f, 3f);
-            mount.VibrationFrom = Clamp(ini.GetValue("DashCam", "VibrationFrom", 2f), 0f, 30f);
-            mount.SpeedExponent = Clamp(ini.GetValue("DashCam", "SpeedExponent", 0.5f), 0f, 2f);
-            mount.RoughSurface = Clamp(ini.GetValue("DashCam", "RoughSurface", 2.5f), 0f, 5f);
+            RoadModel road = mount.Road;
+            road.Scale = Clamp(ini.GetValue("DashCam", "Vibration", 1f), 0f, 3f);
+            road.Roughness = Clamp(ini.GetValue("DashCam", "Roughness", 21f), 0f, 1000f);
+            road.RoughGround = Clamp(ini.GetValue("DashCam", "RoughGround", 8f), 1f, 100f);
+            road.CrossShare = Clamp(ini.GetValue("DashCam", "CrossShare", 3.2f), 0f, 10f);
+            road.YawShare = Clamp(ini.GetValue("DashCam", "YawShare", 0.23f), 0f, 2f);
+            road.SpeedExponent = Clamp(ini.GetValue("DashCam", "SpeedExponent", 0.4f), 0f, 2f);
+            road.FrequencyLimit = Clamp(ini.GetValue("DashCam", "FrequencyLimit", 8f), 2f, 30f);
             mount.WobbleScale = Clamp(ini.GetValue("DashCam", "Wobble", 1f), 0f, 3f);
             mount.Lever = Clamp(ini.GetValue("DashCam", "Lever", 1f), 0f, 10f);
             mount.ImpactThreshold = Clamp(ini.GetValue("DashCam", "ImpactThreshold", 20f), 1f, 200f);
@@ -871,6 +876,7 @@ namespace DriftPhysics
                 dashMount.X = 0f;
                 // Below the roof.
                 dashMount.Z = Math.Min(dashMount.Z, carMax.Z - 0.12f);
+                WheelSpacing(car, out wheelbase, out trackWidth);
                 EntityBone bumper = car.Bones["bumper_r"];
                 rearMount = bumper.IsValid
                     ? new Vector3(0f, carMin.Y, car.GetPositionOffset(bumper.Position).Z) + new Vector3(0f, rearForward, rearUp)
@@ -889,6 +895,8 @@ namespace DriftPhysics
                 Max = carMax,
                 Mount = car.GetOffsetPosition(dashMount),
                 RearMount = car.GetOffsetPosition(rearMount),
+                Wheelbase = wheelbase,
+                TrackWidth = trackWidth,
             };
             if (Shot == CarShot.Free && !offsets.ContainsKey(CarShot.Free))
             {
@@ -945,6 +953,23 @@ namespace DriftPhysics
                 motion.BlockDrone(position, Vector3.Zero);
             }
             Set(position, shot.Heading, shot.Pitch, shot.Roll, shot.Fov);
+        }
+
+        /// <summary>Between the front and rear wheels' middles, and the front wheels, m; 0 for a car without the four wheels.</summary>
+        static void WheelSpacing(Vehicle car, out float wheelbase, out float trackWidth)
+        {
+            var at = new Vector3[4];
+            for (int i = 0; i < 4; i++)
+            {
+                if (!car.Bones.Contains(VehicleState.WheelBones[i]))
+                {
+                    wheelbase = trackWidth = 0f;
+                    return;
+                }
+                at[i] = car.GetPositionOffset(car.Bones[VehicleState.WheelBones[i]].Position);
+            }
+            wheelbase = (at[0].Y + at[1].Y - at[2].Y - at[3].Y) / 2f;
+            trackWidth = Math.Abs(at[1].X - at[0].X);
         }
 
         /// <summary>Share of the car's wheels touching the ground, and on rough ground, such as dirt, gravel, or grass.</summary>
