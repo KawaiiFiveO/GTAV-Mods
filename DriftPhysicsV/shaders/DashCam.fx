@@ -72,6 +72,9 @@ namespace DashCam
     static const float TailTime = 0.04;
     static const float TailMost = 0.008;
     static const float RunSpeed = 0.15;
+    // Rate the glass's wetter and drier stretches, which make a running drop surge and stall, drift past a drop,
+    // rad/s; so a drop held by the airflow doesn't stay in a stall.
+    static const float SurgeDrift = 2.0;
     // Running drop's side-to-side meander, at most, as a share of RunSpeed; each drop's share of it is its own, most
     // drops nearly straight.
     static const float Meander = 0.45;
@@ -84,6 +87,12 @@ namespace DashCam
     static const float AirSpeed = 0.6;
     static const float AirHold = 0.003;
     static const float AirRadius = 0.006;
+    // Gusts: speed they start at and are full at, km/h; the airflow's strength varied by up to this share, and pushed
+    // sideways by up to this share of its speed.
+    static const float GustFrom = 50.0;
+    static const float GustFull = 100.0;
+    static const float GustStrength = 0.25;
+    static const float GustSide = 0.15;
     // Drops' joined field: how far a drop reaches, in its radii, and the field's value at a lone drop's edge. Drops
     // join into one within JoinReach times their radii's sum, on the glass, where two equal drops' fields first meet
     // past the edge value, at 1.17.
@@ -165,6 +174,11 @@ namespace DashCam
     sampler Specks { Texture = SpecksTex; MagFilter = POINT; MinFilter = POINT; };
     texture SpecksLastTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
     sampler SpecksLast { Texture = SpecksLastTex; MagFilter = POINT; MinFilter = POINT; };
+    // Game time, s, for the gusts.
+    texture ClockTex { Width = 1; Height = 1; Format = R32F; };
+    sampler Clock { Texture = ClockTex; MagFilter = POINT; MinFilter = POINT; };
+    texture ClockLastTex { Width = 1; Height = 1; Format = R32F; };
+    sampler ClockLast { Texture = ClockLastTex; MagFilter = POINT; MinFilter = POINT; };
     texture FilmTex { Width = FilmX; Height = FilmY; Format = R16F; };
     sampler Film { Texture = FilmTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
     texture FilmLastTex { Width = FilmX; Height = FilmY; Format = R16F; };
@@ -483,10 +497,47 @@ namespace DashCam
         return 0.15 + 1.85 * smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(place.x * 53.0 + place.y * 71.0 + seed * 40.0));
     }
 
+    // Random number from -1 to 1 for a whole number.
+    float Hash1(float n)
+    {
+        uint x = uint(int(n) + 100000) * 2654435761u;
+        x ^= x >> 15;
+        x *= 2246822519u;
+        x ^= x >> 13;
+        return float(x) / 4294967295.0 * 2.0 - 1.0;
+    }
+
+    // Smooth noise from -1 to 1, changing about once per unit of t.
+    float Noise1(float t)
+    {
+        float i = floor(t);
+        float f = t - i;
+        return lerp(Hash1(i), Hash1(i + 1.0), f * f * (3.0 - 2.0 * f));
+    }
+
+    // Gust at a place on the glass: the airflow's strength change, as a share, and its sideways push, as a share of its
+    // speed. Mostly the same over the glass, with fronts sweeping across it.
+    float2 Gust(float2 place)
+    {
+        float t = tex2Dfetch(Clock, int2(0, 0)).x;
+        float share = smoothstep(GustFrom, GustFull, Hundredths(FieldSpeed));
+        float whole = (Noise1(t * 0.6) + 0.5 * Noise1(t * 1.7 + 31.0)) / 1.5;
+        float front = Noise1(t * 0.9 + place.x * 3.0 + place.y * 2.0 + 77.0);
+        float across = (Noise1(t * 0.45 + 13.0) + 0.5 * Noise1(t * 1.3 + 59.0)) / 1.5;
+        return share * float2(GustStrength * (0.7 * whole + 0.3 * front), GustSide * across);
+    }
+
+    // Airflow's velocity at a place on the glass, at full share, with its gust: up the glass and out from the middle.
+    float2 AirAt(float2 place)
+    {
+        float2 gust = Gust(place);
+        return AirSpeed * ((1.0 + gust.x) * float2(place.x - 0.5, -1.0) + float2(gust.y, 0.0));
+    }
+
     // A speck's velocity in airflow.
     float2 SpeckVelocity(float4 speck, float air, float side)
     {
-        float2 v = air * AirSpeed * float2(speck.x - 0.5, -1.0) + float2(side, 0.0);
+        float2 v = air * AirAt(speck.xy) + float2(side, 0.0);
         return v * SpeckAir * (0.7 + 0.6 * speck.w) * Jerk(speck.xy, speck.w) * smoothstep(SpeckMin, SpeckMax, speck.z);
     }
 
@@ -517,6 +568,18 @@ namespace DashCam
     bool InGrid(int2 cell)
     {
         return all(cell >= int2(0, 0)) && all(cell < int2(CellsX, CellsY));
+    }
+
+    float4 PS_KeepClock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(Clock, int2(0, 0));
+    }
+
+    // Wraps every 10000 s, where the gusts jump once.
+    float4 PS_Clock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        float t = tex2Dfetch(ClockLast, int2(0, 0)).x + GameDt();
+        return float4(t >= 10000.0 ? t - 10000.0 : t, 0.0, 0.0, 0.0);
     }
 
     // Copies this frame's rain state to last frame's.
@@ -646,12 +709,13 @@ namespace DashCam
         // A running drop is faster the bigger it is, surges and stalls as the glass ahead is wetter or drier, and
         // meanders side to side, by an amount from its stickiness.
         float phase = drop.w * 57.3;
-        float surge = 0.3 + 1.7 * smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(drop.y * 90.0 + phase));
+        float drift = tex2Dfetch(Clock, int2(0, 0)).x * SurgeDrift;
+        float surge = 0.3 + 1.7 * smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(drop.y * 90.0 + phase + drift));
         float2 target = float2(0.0, RunSpeed * run * surge * pow(r / RunRadius, 2.0));
         float wander = frac(drop.w * 13.7);
         target.x += RunSpeed * run * Meander * wander * wander * sin(drop.y * 35.0 + phase * 1.7);
         float blown = smoothstep(AirHold, AirRadius, r) * Jerk(drop.xy, drop.w);
-        target += air * AirSpeed * blown * float2(drop.x - 0.5, -1.0);
+        target += air * blown * AirAt(drop.xy);
         target.x += side * blown;
         float hold = InertiaRadius * clamp(drop.w, 0.6, 1.4);
         target += inertia * smoothstep(hold, hold * 2.0, r);
@@ -1001,7 +1065,7 @@ namespace DashCam
         // pixel most is drawn.
         float air = Airflow();
         float side = SideAir();
-        float2 search = -Tail(air * AirSpeed * float2(uv.x - 0.5, -1.0) + float2(side, 0.0)) / float2(Aspect, 1.0);
+        float2 search = -Tail(air * AirAt(uv) + float2(side, 0.0)) / float2(Aspect, 1.0);
         float speck = 0.0;
         float2 speckAt = float2(0.0, 0.0);
         float speckE = 1.0;
@@ -1191,6 +1255,18 @@ namespace DashCam
             VertexShader = PostProcessVS;
             PixelShader = PS_Lens;
             RenderTarget = LensTex;
+        }
+        pass KeepClock
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepClock;
+            RenderTarget = ClockLastTex;
+        }
+        pass Clock
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Clock;
+            RenderTarget = ClockTex;
         }
         pass KeepDrops
         {
