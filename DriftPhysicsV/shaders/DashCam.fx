@@ -193,6 +193,10 @@ namespace DashCam
     sampler Wet { Texture = WetTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
 
     uniform int FrameCount < source = "framecount"; >;
+    // In ReShade's settings for the effect: specks tinted red, large drops green, places where a drop past the search
+    // around a pixel would reach magenta, and the drops' grid cyan; each drop's middle from yellow when small to red at
+    // MaxRadius, with a blue line to where it moves in a quarter second.
+    uniform bool DebugWater < ui_label = "Water debug"; > = false;
 
     float3 BlockColor(int i)
     {
@@ -1109,6 +1113,7 @@ namespace DashCam
         float2 center = float2(0.0, 0.0);
         float radius = 0.0;
         float flatness = 0.0;
+        float cover = 0.0;
         // Drops shown larger than at the middle reach past the next cell.
         int reach = g.size.x > 1.05 ? 2 : 1;
         [loop]
@@ -1151,7 +1156,7 @@ namespace DashCam
             // Edge from 1.5 px when sharp to a third of the radius when soft; the field changes about 0.95 per radius there.
             float shown = radius * scale;
             float edge = lerp(1.5, shown * BUFFER_HEIGHT * 0.35, soft);
-            float cover = saturate((field - BlobEdge) * shown * BUFFER_HEIGHT / (0.95 * edge));
+            cover = saturate((field - BlobEdge) * shown * BUFFER_HEIGHT / (0.95 * edge));
             float2 offset = (uv - center) * aspect;
             float3 seen = DropSeen(center, offset / shown, h, flatness, soft);
             seen += (1.0 - h) * (1.0 - flatness) * saturate(offset.y / shown) * 0.15;
@@ -1162,6 +1167,49 @@ namespace DashCam
         if (trail > 0.01)
         {
             color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05, saturate(trail) * 0.35);
+        }
+        if (DebugWater)
+        {
+            bool cut = false;
+            [loop]
+            for (int ry = -reach - 1; ry <= reach + 1; ry++)
+            {
+                [loop]
+                for (int rx = -reach - 1; rx <= reach + 1; rx++)
+                {
+                    int2 n = cell + int2(rx, ry);
+                    if (max(abs(rx), abs(ry)) <= reach || !InGrid(n))
+                    {
+                        continue;
+                    }
+                    float4 d = tex2Dfetch(Drops, n);
+                    if (d.z > 0.0)
+                    {
+                        float spread = min(d.z * (1.0 + SplashSpread * tex2Dfetch(Splash, n).x), max(d.z, MaxRadius));
+                        cut = cut || Shape(OnGlass(g, (uv - d.xy) * aspect), spread, d.w, OnGlass(g, Tail(tex2Dfetch(Motion, n).xy))) < BlobReach;
+                    }
+                }
+            }
+            color = lerp(color, float3(1.0, 0.1, 0.1), speck * 0.7);
+            color = lerp(color, float3(0.1, 0.9, 0.2), cover * 0.5);
+            color = cut ? float3(1.0, 0.0, 1.0) : color;
+            float2 inCell = frac(uv * float2(CellsX, CellsY)) * BUFFER_SCREEN_SIZE / float2(CellsX, CellsY);
+            color = any(inCell < 1.0) ? lerp(color, float3(0.0, 0.9, 0.9), 0.6) : color;
+            float4 own = tex2Dfetch(Drops, cell);
+            if (own.z > 0.0)
+            {
+                float2 at = (uv - own.xy) * BUFFER_SCREEN_SIZE;
+                float2 path = tex2Dfetch(Motion, cell).xy * 0.25 * BUFFER_SCREEN_SIZE;
+                float along = saturate(dot(at, path) / max(dot(path, path), 0.0001));
+                if (length(at - path * along) < 1.0)
+                {
+                    color = float3(0.2, 0.4, 1.0);
+                }
+                if (length(at) < 3.0)
+                {
+                    color = lerp(float3(1.0, 1.0, 0.0), float3(1.0, 0.0, 0.0), saturate(own.z / MaxRadius * 2.0 - 1.0));
+                }
+            }
         }
         return float4(saturate(color), 1.0);
     }
