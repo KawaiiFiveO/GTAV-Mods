@@ -805,6 +805,7 @@ namespace DriftPhysics
                 () => replay.TogglePlayLayers(state.Vehicle), true);
             m.AddBuiltMenu("Replay cars", "Choose takes and files to play alongside your car.", BuildLayerItems,
                 () => $"{replay.Layers.Count}/{replay.MaxLayers}");
+            m.AddBuiltMenu("Replay car settings", "Effects and colors of the replay cars, and how you record with them.", BuildLayerSettings);
             m.AddChoice("After", "Where your car ends up after a replay. Left: where the replay ended. Back: where it was before the replay.",
                 Enum.GetNames(typeof(ReplayAfter)), () => (int)replay.After, i => Save("Replay", "After", (replay.After = (ReplayAfter)i).ToString()));
             m.AddChoice("Traffic", "Traffic and pedestrians during a replay. Cleared removes them, Thinned reduces them, and Normal leaves them as they are.",
@@ -826,7 +827,7 @@ namespace DriftPhysics
             return car.Length == 0 ? DriftMenu.Fit(name, width) : DriftMenu.Fit(name, Math.Max(8, width - car.Length - 2)) + "  " + car;
         }
 
-        /// <summary>Replay cars: a checklist of the active take, earlier takes, and replay files, then their settings and colors.</summary>
+        /// <summary>Replay cars: a checklist of the active take, earlier takes, and replay files.</summary>
         void BuildLayerItems(DriftMenu m)
         {
             int rows = 0;
@@ -873,7 +874,19 @@ namespace DriftPhysics
             {
                 m.AddAction(() => "No takes yet", "Record a take to add one.", () => { }, false);
             }
+            if (replay.Layers.Count > 0)
+            {
+                m.AddAction(() => "Clear all", "Removes every replay car.", () =>
+                {
+                    replay.ClearLayers();
+                    m.Rebuild();
+                }, false);
+            }
+        }
 
+        /// <summary>Replay car settings: the main car and each car's colors, the other cars' effects, and recording with them.</summary>
+        void BuildLayerSettings(DriftMenu m)
+        {
             string[] palettes = driftFx.PaletteNames;
             if (replay.Layers.Count > 0)
             {
@@ -901,14 +914,6 @@ namespace DriftPhysics
                 () => replay.CatchUp, on => Save("Replay", "CatchUp", replay.CatchUp = on));
             m.AddToggle("Sync overlay", "When recording with replay cars, shows their paths and the distance to the car ahead.",
                 () => replay.SyncOverlayOn, on => Save("Replay", "SyncOverlay", replay.SyncOverlayOn = on));
-            if (replay.Layers.Count > 0)
-            {
-                m.AddAction(() => "Clear all", "Removes every replay car.", () =>
-                {
-                    replay.ClearLayers();
-                    m.Rebuild();
-                }, false);
-            }
         }
 
         static string KeyHint(Keys key) => key == Keys.None ? "" : " Key: " + Config.KeyName(key) + ".";
