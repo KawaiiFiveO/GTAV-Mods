@@ -71,6 +71,8 @@ namespace DriftPhysics
         public bool BufferOn;
         /// <summary>The manual drone flies on the car's controls, set by the script each frame.</summary>
         public bool CameraFlies;
+        /// <summary>A menu is open, whose navigation shares the replay's buttons; set by the script each frame.</summary>
+        public bool MenuOpen;
         /// <summary>The replay's time shows while paused, scrubbing, or after a skip.</summary>
         public bool TimeShown = true;
         /// <summary>The player's controls for Car Camera this frame, during a replay: as SetReplayInput takes them.</summary>
@@ -1314,6 +1316,13 @@ namespace DriftPhysics
             }
             float dt = Game.LastFrameTime;
             ReadControls(out float forward, out float steer, out float vertical, out bool pause, out int skip, out bool horn, out bool nextCar);
+            if (MenuOpen)
+            {
+                // Read anyway, so a key held as the menu closes isn't taken as a press.
+                forward = steer = vertical = 0f;
+                pause = horn = nextCar = false;
+                skip = 0;
+            }
             if (nextCar)
             {
                 NextCameraCar();

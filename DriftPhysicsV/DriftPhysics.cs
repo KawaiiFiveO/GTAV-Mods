@@ -234,6 +234,7 @@ namespace DriftPhysics
             driftSet.Update(state, physics, driftBlend);
             state.ApplySpin();
             replay.CameraFlies = carCamera.Active && carCamera.Shot == CarShot.ManualDrone;
+            replay.MenuOpen = MenuOpen;
             replay.TimeShown = carCamera.ShotNamesShown;
             replay.CameraShows = carCamera.Active;
             replay.Update(state, hasCar, nitro);
