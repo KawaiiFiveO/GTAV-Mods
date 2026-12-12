@@ -58,6 +58,8 @@ namespace DriftPhysics
         const IntersectFlags Solid = IntersectFlags.Map | IntersectFlags.Objects | IntersectFlags.Vehicles;
         /// <summary>Rate the camera moves back out after a collision pulled it in, 1/s.</summary>
         const float CollisionRelease = 4f;
+        /// <summary>Rate the camera follows a change of the shot's distance, 1/s.</summary>
+        const float DistanceRate = 4f;
         const float StickDeadZone = 0.1f;
         /// <summary>Rate a world-fixed camera turns toward the car, 1/s.</summary>
         const float FixedFollow = 5f;
@@ -155,6 +157,8 @@ namespace DriftPhysics
 
         /// <summary>Distance the collision rays allow, eased back out; negative to take it at once.</summary>
         float distance = -1f;
+        /// <summary>The shot's distance, eased both ways.</summary>
+        float wanted;
         /// <summary>Where the camera was last placed, and the way it looked.</summary>
         Vector3 lastPosition;
         float lastHeading, lastPitch, lastRoll, lastFov = CarShots.Fov;
@@ -969,8 +973,11 @@ namespace DriftPhysics
             }
             // Never closer than the car's own body, when the pivot is inside it.
             float least = Math.Max(Math.Min(MinDistance, shot.Distance), OutOfCar(car, shot.Pivot, back));
-            float allowed = Math.Max(least, Clearance(shot.Pivot, back, shot.Distance, car, shot.Low));
-            distance = distance < 0f || allowed < distance
+            // Only a pull-in by collision eases back out; zoom eases in and out by wanted.
+            bool pulledIn = distance >= 0f && distance < wanted - 0.01f;
+            wanted = distance < 0f ? shot.Distance : wanted + (shot.Distance - wanted) * (1f - (float)Math.Exp(-DistanceRate * dt));
+            float allowed = Math.Max(least, Clearance(shot.Pivot, back, wanted, car, shot.Low));
+            distance = distance < 0f || allowed < distance || !pulledIn
                 ? allowed
                 : distance + (allowed - distance) * (1f - (float)Math.Exp(-CollisionRelease * dt));
             Vector3 placed = shot.Pivot + back * distance;
