@@ -1,9 +1,9 @@
-"""Writes a test visualsettings.dat from the game's vanilla file, with taillights and brake lights brighter.
+"""Writes a test visualsettings.dat from the game's vanilla file, with brake lights brighter.
 
 usage: build_visualsettings.py <vanilla visualsettings.dat> <output visualsettings.dat> [taillight scale] [brake light scale]
 
 Scales the emissive of lit taillights, and of lit brake and middle brake lights, by day and at night; every other line
-keeps its vanilla value and layout. Default scales are 2 and 6. A lamp that is both taillight and brake light goes from
+keeps its vanilla value and layout. Default scales are 1 and 6. A lamp that is both taillight and brake light goes from
 the taillight's emissive to the brake light's when braking.
 
 The vanilla file is common/data/visualsettings.dat in mods/update/update.rpf:
@@ -18,7 +18,7 @@ KEY = re.compile(rb"^(car\.(taillight|brakelight|middlebrakelight)\.(?:day|night
 
 def main():
     src, dst = sys.argv[1], sys.argv[2]
-    tail = float(sys.argv[3]) if len(sys.argv) > 3 else 2.0
+    tail = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
     brake = float(sys.argv[4]) if len(sys.argv) > 4 else 6.0
     scales = {b"taillight": tail, b"brakelight": brake, b"middlebrakelight": brake}
     data = open(src, "rb").read()
