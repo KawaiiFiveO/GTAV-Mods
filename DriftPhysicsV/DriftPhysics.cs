@@ -243,6 +243,7 @@ namespace DriftPhysics
             carCamera.Update(state.Vehicle, MenuOpen);
             bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
             nightLook.Update(dashCam, carCamera.Active);
+            carCamera.Darkness = nightLook.Darkness;
             renderTest.Update(carCamera.Subject ?? state.Vehicle, dashCam);
             telemetry.Hidden = carCamera.HidesOverlay;
             nitroFx.Hidden = carCamera.HidesOverlay;

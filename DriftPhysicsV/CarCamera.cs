@@ -129,7 +129,7 @@ namespace DriftPhysics
         int autoEnd;
 
         int cam, fadingCam, fadingEnd, labelEnd;
-        /// <summary>TestMotionBlur was put on the camera, and goes back to 0 when turned off.</summary>
+        /// <summary>Motion blur was put on the camera, and goes back to 0 when it ends.</summary>
         bool blurSet;
         bool buttonTaken;
         int dimsHandle;
@@ -234,6 +234,10 @@ namespace DriftPhysics
         }
         /// <summary>Debug test on every shot: the camera's motion blur, 0 to 1; NaN for off.</summary>
         public float TestMotionBlur = float.NaN;
+        /// <summary>Camera's motion blur by day and at night, 0 to 1, as a longer exposure at night.</summary>
+        public float MotionBlur, MotionBlurNight;
+        /// <summary>Night's share at the game hour, 0 to 1, for the motion blur.</summary>
+        public float Darkness;
         public DashMotion DashMotion
         {
             get => motion.DashMotion;
@@ -276,6 +280,8 @@ namespace DriftPhysics
             narrowLens = Clamp(ini.GetValue("CarCamera", "NarrowLens", 0.6f), 0.2f, 1f);
             motion.KeepFraming = ini.GetValue("CarCamera", "LensKeepsFraming", true);
             Lens = Parse(ini.GetValue("CarCamera", "Lens", "Normal"), CameraLens.Normal);
+            MotionBlur = Clamp(ini.GetValue("CarCamera", "MotionBlur", 0f), 0f, 1f);
+            MotionBlurNight = Clamp(ini.GetValue("CarCamera", "MotionBlurNight", 0f), 0f, 1f);
             motion.Tilt = Parse(ini.GetValue("CarCamera", "LockedTilt", "Damped"), LockedTilt.Damped);
             motion.DampRate = Clamp(ini.GetValue("CarCamera", "LockedDamping", 1f), 0.1f, 10f) * 3f;
             motion.Side = Parse(ini.GetValue("CarCamera", "Side", "Left"), ShotSide.Left);
@@ -1439,10 +1445,11 @@ namespace DriftPhysics
             Function.Call(Hash.SET_CAM_COORD, cam, position.X, position.Y, position.Z);
             Function.Call(Hash.SET_CAM_ROT, cam, pitch, roll, lastHeading, 2);
             Function.Call(Hash.SET_CAM_FOV, cam, fov);
-            if (!float.IsNaN(TestMotionBlur) || blurSet)
+            float blur = float.IsNaN(TestMotionBlur) ? MotionBlur + (MotionBlurNight - MotionBlur) * Darkness : TestMotionBlur;
+            if (blur > 0f || blurSet)
             {
-                Function.Call(Hash.SET_CAM_MOTION_BLUR_STRENGTH, cam, float.IsNaN(TestMotionBlur) ? 0f : TestMotionBlur);
-                blurSet = !float.IsNaN(TestMotionBlur);
+                Function.Call(Hash.SET_CAM_MOTION_BLUR_STRENGTH, cam, blur);
+                blurSet = blur > 0f;
             }
         }
 
