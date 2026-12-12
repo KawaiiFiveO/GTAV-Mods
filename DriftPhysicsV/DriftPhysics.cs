@@ -53,6 +53,7 @@ namespace DriftPhysics
         readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
+        readonly NightLookFx nightLook = new NightLookFx();
         readonly Replay replay = new Replay();
         int audioMessages;
         bool realisticNitroWarned;
@@ -74,6 +75,7 @@ namespace DriftPhysics
             telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio) { NearMiss = nearMissDetector };
             carCamera.ShotChanged = shot => Save("CarCamera", "Shot", shot.ToString());
             replay.Notify = Notify;
+            nightLook.Notify = Notify;
             replay.Started += () =>
             {
                 if (!replay.LayersOnly)
@@ -108,6 +110,7 @@ namespace DriftPhysics
             replay.Dispose();
             carCamera.Dispose();
             renderTest.Clear();
+            nightLook.Clear();
             audio.Dispose();
             telemetry.Dispose();
             TrailTrace.Stop();
@@ -151,6 +154,7 @@ namespace DriftPhysics
             npcTrails.Load(config.Ini);
             carCamera.Load(config.Ini);
             renderTest.Load(config.Ini);
+            nightLook.Load(config.Ini);
             replay.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
@@ -237,7 +241,9 @@ namespace DriftPhysics
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
             carCamera.Update(state.Vehicle, MenuOpen);
-            renderTest.Update(carCamera.Subject ?? state.Vehicle, carCamera.Active && carCamera.ShownShot == CarShot.DashCam);
+            bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
+            nightLook.Update(dashCam, carCamera.Active);
+            renderTest.Update(carCamera.Subject ?? state.Vehicle, dashCam);
             telemetry.Hidden = carCamera.HidesOverlay;
             nitroFx.Hidden = carCamera.HidesOverlay;
             telemetry.ModeName = ModeName();
@@ -562,6 +568,18 @@ namespace DriftPhysics
                 });
             shotMenu.AddChoice("Dash cam motion", "How the dash cam and rear bumper cam move. Spring follows the car's tilt smoothly. Road and Track are fixed to the car and vibrate with the road; Track shakes more.",
                 Enum.GetNames(typeof(DashMotion)), () => (int)carCamera.DashMotion, i => Save("DashCam", "Motion", (carCamera.DashMotion = (DashMotion)i).ToString()));
+            shotMenu.AddChoice("Night look", "The dash cam's night: darker surroundings, with lights kept bright. Needs DriftPhysicsV's dlcpack.",
+                Enum.GetNames(typeof(NightLookChoice)), () => (int)nightLook.Look.Look, i =>
+                {
+                    nightLook.Retry();
+                    Save("DashCam", "NightLook", (nightLook.Look.Look = (NightLookChoice)i).ToString());
+                });
+            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
+                new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
+                {
+                    nightLook.Retry();
+                    Save("DashCam", "Coronas", (nightLook.Look.CoronasOff = i == 1) ? "Off" : "Normal");
+                });
             m.AddToggle("D-pad distance", "On a gamepad, d-pad up and down move the camera closer or farther, instead of opening the phone or character wheel.",
                 () => carCamera.PadDistance, on => Save("CarCamera", "PadDistance", carCamera.PadDistance = on));
             m.AddToggle("Block game recording", "Turns off the Rockstar Editor's recording and action replay, and their prompts, for recording with other software.",
