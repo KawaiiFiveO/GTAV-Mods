@@ -17,7 +17,7 @@ namespace DriftPhysics
 {
     enum ReplayAfter { Left, Back }
 
-    enum ReplayTraffic { Cleared, Thinned, Normal }
+    enum ReplayTraffic { Cleared, Parked, Thinned, Normal }
 
     /// <summary>One frame of a take: the car's state, measured, and the player's inputs.</summary>
     struct ReplayFrame
@@ -52,6 +52,8 @@ namespace DriftPhysics
         const float SnapDistance = 5f, SnapAngle = 60f;
         /// <summary>Spacing, m, and radius, m, of the areas cleared of traffic along a take at its start.</summary>
         const float ClearSpacing = 40f, ClearRadius = 60f;
+        /// <summary>Speed below which an empty car counts as parked, m/s.</summary>
+        const float ParkedSpeed = 0.5f;
         /// <summary>Real time without the clock's minute changing, ms, after which it is taken as paused.</summary>
         const int ClockPausedAfter = 4000;
         /// <summary>Skip length, s; scrub speed, as a multiple of playback; and the dead zone of the controls.</summary>
@@ -520,15 +522,16 @@ namespace DriftPhysics
         /// <summary>Clears traffic along the take, per the Traffic choice, and pauses the clock, at a replay's start.</summary>
         void StartWorld(Vehicle own)
         {
-            if (Traffic == ReplayTraffic.Cleared)
+            if (Traffic == ReplayTraffic.Cleared || Traffic == ReplayTraffic.Parked)
             {
+                bool keepParked = Traffic == ReplayTraffic.Parked;
                 if (!layered && !layersOnly)
                 {
-                    ClearAlong(take, own);
+                    ClearAlong(take, own, keepParked);
                 }
                 foreach (ReplayLayer layer in Layers)
                 {
-                    ClearAlong(layer.Take, own);
+                    ClearAlong(layer.Take, own, keepParked);
                 }
             }
             pausedClock = !ClockPaused();
@@ -1626,19 +1629,19 @@ namespace DriftPhysics
             {
                 return;
             }
-            float density = Traffic == ReplayTraffic.Cleared ? 0f : 0.3f;
+            float density = Traffic == ReplayTraffic.Thinned ? 0.3f : 0f;
             Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
             Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
-            Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
+            Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, Traffic == ReplayTraffic.Parked ? 1f : density);
             Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, density);
             Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, density, density);
         }
 
         /// <summary>
         /// Removes traffic and peds near a take's path, but the player's car, own, and no mission or kept vehicles and peds,
-        /// replay cars among them.
+        /// replay cars among them; with keepParked, empty cars standing still stay.
         /// </summary>
-        static void ClearAlong(List<ReplayFrame> frames, Vehicle own)
+        static void ClearAlong(List<ReplayFrame> frames, Vehicle own, bool keepParked)
         {
             Vector3 last = new Vector3(float.MaxValue, 0f, 0f);
             Ped player = Game.Player.Character;
@@ -1651,7 +1654,7 @@ namespace DriftPhysics
                 last = f.Position;
                 foreach (Vehicle v in World.GetNearbyVehicles(f.Position, ClearRadius))
                 {
-                    if (v.Handle == own.Handle || v.IsPersistent)
+                    if (v.Handle == own.Handle || v.IsPersistent || (keepParked && v.Occupants.Length == 0 && v.Speed < ParkedSpeed))
                     {
                         continue;
                     }

@@ -825,7 +825,7 @@ namespace DriftPhysics
             m.AddBuiltMenu("Replay car settings", "Effects and colors of the replay cars, and how you record with them.", BuildLayerSettings);
             m.AddChoice("After", "Where your car ends up after a replay. Left: where the replay ended. Back: where it was before the replay.",
                 Enum.GetNames(typeof(ReplayAfter)), () => (int)replay.After, i => Save("Replay", "After", (replay.After = (ReplayAfter)i).ToString()));
-            m.AddChoice("Traffic", "Traffic and pedestrians during a replay. Cleared removes them, Thinned reduces them, and Normal leaves them as they are.",
+            m.AddChoice("Traffic", "Traffic and pedestrians during a replay. Cleared removes them, Parked keeps only parked cars, Thinned reduces them, and Normal leaves them as they are.",
                 Enum.GetNames(typeof(ReplayTraffic)), () => (int)replay.Traffic, i => Save("Replay", "Traffic", (replay.Traffic = (ReplayTraffic)i).ToString()));
             var speeds = new[] { 1f, 0.5f, 0.25f };
             m.AddChoice("Slow motion", "Playback speed. The whole game slows down with it.", new[] { "1x", "0.5x", "0.25x" },
