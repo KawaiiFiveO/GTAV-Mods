@@ -107,6 +107,9 @@ namespace DashCam
     static const float DropShine = 0.9;
     static const float ShineSharp = 40.0;
     static const float ShineSoft = 10.0;
+    // Drop just landed: spread flat to this many times its radius, easing to round with this time constant, s.
+    static const float SplashSpread = 0.6;
+    static const float SplashTime = 0.05;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -124,8 +127,8 @@ namespace DashCam
     texture StarTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
     sampler Star { Texture = StarTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
     // Rain's state, kept from frame to frame, each with last frame's copy: drops, as position, radius, and stickiness;
-    // their motion, as velocity and position before the last move; specks, as position, radius, and seed; and the
-    // thickness of the water left in trails.
+    // their motion, as velocity and position before the last move; their flatness from landing, 1 to 0; specks, as
+    // position, radius, and seed; and the thickness of the water left in trails.
     texture DropsTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
     sampler Drops { Texture = DropsTex; MagFilter = POINT; MinFilter = POINT; };
     texture MotionTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
@@ -134,6 +137,10 @@ namespace DashCam
     sampler DropsLast { Texture = DropsLastTex; MagFilter = POINT; MinFilter = POINT; };
     texture MotionLastTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
     sampler MotionLast { Texture = MotionLastTex; MagFilter = POINT; MinFilter = POINT; };
+    texture SplashTex { Width = CellsX; Height = CellsY; Format = R16F; };
+    sampler Splash { Texture = SplashTex; MagFilter = POINT; MinFilter = POINT; };
+    texture SplashLastTex { Width = CellsX; Height = CellsY; Format = R16F; };
+    sampler SplashLast { Texture = SplashLastTex; MagFilter = POINT; MinFilter = POINT; };
     texture SpecksTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
     sampler Specks { Texture = SpecksTex; MagFilter = POINT; MinFilter = POINT; };
     texture SpecksLastTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
@@ -493,10 +500,12 @@ namespace DashCam
     }
 
     // Copies this frame's rain state to last frame's.
-    void PS_KeepDrops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1)
+    void PS_KeepDrops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1,
+        out float4 splash : SV_Target2)
     {
         drops = tex2Dfetch(Drops, int2(pos.xy));
         motion = tex2Dfetch(Motion, int2(pos.xy));
+        splash = tex2Dfetch(Splash, int2(pos.xy));
     }
 
     float4 PS_KeepFilm(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
@@ -557,13 +566,15 @@ namespace DashCam
 
     // Each cell's drop: the drops of it and its neighbors that land in it, joined; then rain landing, drying, and drops
     // leaving the screen.
-    void PS_Drops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1)
+    void PS_Drops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1,
+        out float4 splash : SV_Target2)
     {
         int2 cell = int2(pos.xy);
         if ((Flags() & FlagRain) == 0)
         {
             drops = tex2Dfetch(DropsLast, cell);
             motion = tex2Dfetch(MotionLast, cell);
+            splash = tex2Dfetch(SplashLast, cell);
             return;
         }
         float dt = GameDt();
@@ -577,6 +588,7 @@ namespace DashCam
         float2 velocity = float2(0.0, 0.0);
         float2 before = float2(0.0, 0.0);
         float sticky = 0.0;
+        float flatness = 0.0;
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
@@ -601,6 +613,7 @@ namespace DashCam
                     velocity += v * w;
                     before += drop.xy * w;
                     sticky += drop.w * w;
+                    flatness += tex2Dfetch(SplashLast, n).x * w;
                 }
             }
         }
@@ -612,7 +625,9 @@ namespace DashCam
             velocity /= volume;
             before /= volume;
             sticky /= volume;
+            flatness /= volume;
         }
+        flatness *= exp(-dt / SplashTime);
         // Breaks up past the largest size; sheds water as it runs; dries without rain.
         r = min(r, MaxRadius);
         r = max(0.0, r - ShedRate * length(velocity) * dt);
@@ -629,6 +644,7 @@ namespace DashCam
                 before = at;
                 velocity = float2(0.0, 0.0);
                 sticky = lerp(0.6, 1.4, Random(cell, 9));
+                flatness = 1.0;
             }
             else if (length((at - place) * float2(Aspect, 1.0)) < r + size)
             {
@@ -641,6 +657,7 @@ namespace DashCam
         }
         drops = r > 0.0 ? float4(place, r, sticky) : float4(0.0, 0.0, 0.0, 0.0);
         motion = r > 0.0 ? float4(velocity, before) : float4(0.0, 0.0, 0.0, 0.0);
+        splash = float4(r > 0.0 ? flatness : 0.0, 0.0, 0.0, 0.0);
     }
 
     float4 PS_KeepSpecks(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
@@ -825,10 +842,11 @@ namespace DashCam
     }
 
     // What a drop shows at a point: dir is the point's offset from its middle in radii, h the water's height there, 0 at
-    // the edge to 1 in the middle.
-    float3 DropSeen(float2 center, float2 dir, float h, float soft)
+    // the edge to 1 in the middle, and flatness 1 just after landing to 0 once round.
+    float3 DropSeen(float2 center, float2 dir, float h, float flatness, float soft)
     {
-        float slope = sqrt(saturate(1.0 - h * h));
+        float slope = sqrt(saturate(1.0 - h * h)) * (1.0 - flatness);
+        h = sqrt(1.0 - slope * slope);
         float2 away = dir / max(length(dir), 0.0001);
         float bend = min(slope / max(h, 0.05) * DropSpan, DropSpanMost);
         float2 look = center - float2(away.x / Aspect, away.y) * bend - float2(0.0, DropLift);
@@ -889,7 +907,7 @@ namespace DashCam
         }
         if (speck > 0.0)
         {
-            float3 seen = DropSeen(speckAt, (uv - speckAt) * aspect, sqrt(saturate(1.0 - speckE * speckE)), soft);
+            float3 seen = DropSeen(speckAt, (uv - speckAt) * aspect, sqrt(saturate(1.0 - speckE * speckE)), 0.0, soft);
             color = lerp(color, saturate(seen), speck * lerp(1.0, 0.8, soft));
         }
         // Large drops, joined where they're close: each adds to a field, and water is where the field passes a lone
@@ -898,6 +916,7 @@ namespace DashCam
         float field = 0.0;
         float2 center = float2(0.0, 0.0);
         float radius = 0.0;
+        float flatness = 0.0;
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
@@ -912,14 +931,18 @@ namespace DashCam
                 {
                     continue;
                 }
-                float e = Shape((uv - d.xy) * aspect, d.z, d.w, Tail(tex2Dfetch(Motion, n).xy));
+                // Spread wider just after landing, up to the largest drop's size.
+                float f = tex2Dfetch(Splash, n).x;
+                float spread = min(d.z * (1.0 + SplashSpread * f), max(d.z, MaxRadius));
+                float e = Shape((uv - d.xy) * aspect, spread, d.w, Tail(tex2Dfetch(Motion, n).xy));
                 if (e < BlobReach)
                 {
                     float falloff = 1.0 - e * e / (BlobReach * BlobReach);
                     float w = falloff * falloff;
                     field += w;
                     center += d.xy * w;
-                    radius += d.z * w;
+                    radius += spread * w;
+                    flatness += f * w;
                 }
             }
         }
@@ -927,13 +950,14 @@ namespace DashCam
         {
             center /= field;
             radius /= field;
+            flatness /= field;
             float h = sqrt(saturate((field - BlobEdge) / (1.0 - BlobEdge)));
             // Edge from 1.5 px when sharp to a third of the radius when soft; the field changes about 0.95 per radius there.
             float edge = lerp(1.5, radius * BUFFER_HEIGHT * 0.35, soft);
             float cover = saturate((field - BlobEdge) * radius * BUFFER_HEIGHT / (0.95 * edge));
             float2 offset = (uv - center) * aspect;
-            float3 seen = DropSeen(center, offset / radius, h, soft);
-            seen += (1.0 - h) * saturate(offset.y / radius) * 0.15;
+            float3 seen = DropSeen(center, offset / radius, h, flatness, soft);
+            seen += (1.0 - h) * (1.0 - flatness) * saturate(offset.y / radius) * 0.15;
             color = lerp(color, saturate(seen), cover * lerp(1.0, 0.8, soft));
         }
         // Trails: a faint smear of the blurred scene.
@@ -956,7 +980,7 @@ namespace DashCam
         {
             return color;
         }
-        float3 seen = DropSeen(float2(0.5, 0.5), d, sqrt(1.0 - r * r), Byte(ByteDropFocus) / 255.0);
+        float3 seen = DropSeen(float2(0.5, 0.5), d, sqrt(1.0 - r * r), 0.0, Byte(ByteDropFocus) / 255.0);
         // Edge blended over 1.5 px.
         return lerp(color, saturate(seen), saturate((1.0 - r) * radius / 1.5));
     }
@@ -1041,6 +1065,7 @@ namespace DashCam
             PixelShader = PS_KeepDrops;
             RenderTarget0 = DropsLastTex;
             RenderTarget1 = MotionLastTex;
+            RenderTarget2 = SplashLastTex;
         }
         pass Drops
         {
@@ -1048,6 +1073,7 @@ namespace DashCam
             PixelShader = PS_Drops;
             RenderTarget0 = DropsTex;
             RenderTarget1 = MotionTex;
+            RenderTarget2 = SplashTex;
         }
         pass KeepSpecks
         {
