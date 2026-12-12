@@ -107,6 +107,7 @@ namespace DriftPhysics
             npcTrails.Stop();
             replay.Dispose();
             carCamera.Dispose();
+            renderTest.Clear();
             audio.Dispose();
             telemetry.Dispose();
             TrailTrace.Stop();
@@ -149,6 +150,7 @@ namespace DriftPhysics
             driftFx.Load(config.Ini);
             npcTrails.Load(config.Ini);
             carCamera.Load(config.Ini);
+            renderTest.Load(config.Ini);
             replay.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
@@ -235,7 +237,7 @@ namespace DriftPhysics
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
             carCamera.Update(state.Vehicle, MenuOpen);
-            renderTest.Update(carCamera.Active && carCamera.ShownShot == CarShot.DashCam);
+            renderTest.Update(carCamera.Subject ?? state.Vehicle, carCamera.Active && carCamera.ShownShot == CarShot.DashCam);
             telemetry.Hidden = carCamera.HidesOverlay;
             nitroFx.Hidden = carCamera.HidesOverlay;
             telemetry.ModeName = ModeName();
@@ -463,9 +465,23 @@ namespace DriftPhysics
             m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
+            m.AddChoice("Test modifier", "Timecycle modifier from the INI's TestModifiers.", () => new[] { "Off" }.Concat(renderTest.Modifiers).ToArray(),
+                () => renderTest.Modifier + 1, i => renderTest.Modifier = i - 1);
+            m.AddChoice("Modifier strength", "Test modifier's strength.", TestStrengths.Select(Choice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestStrengths, renderTest.ModifierStrength)), i => renderTest.ModifierStrength = TestStrengths[i]);
+            m.AddToggle("Test flares", "Light coronas and flares off, by the INI's TestFlaresModifier.", () => renderTest.Flares, on => renderTest.Flares = on);
+            m.AddAction(() => "Show modifiers", "Shows the game's timecycle modifier and extra modifier, by index.", () => Notify(renderTest.Report()), false);
+            m.AddChoice("Test motion blur", "Car Camera's motion blur.", TestBlurs.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestBlurs, carCamera.TestMotionBlur)), i => carCamera.TestMotionBlur = TestBlurs[i]);
+            m.AddToggle("Test taillight glow", "A red light behind the car, from the INI's TestGlow keys.", () => renderTest.Glow, on => renderTest.Glow = on);
         }
 
         static readonly float[] TestFisheyes = { 0f, 100f, 105f, 110f, 115f, 120f };
+        static readonly float[] TestStrengths = { 0.1f, 0.25f, 0.5f, 0.75f, 1f };
+        /// <summary>Test motion blur's values; NaN is off.</summary>
+        static readonly float[] TestBlurs = { float.NaN, 0f, 0.25f, 0.5f, 0.75f, 1f };
+
+        static string BlurChoice(float value) => float.IsNaN(value) ? "Off" : value.ToString("0.##", CultureInfo.InvariantCulture);
 
         /// <summary>Debug tests' values; 0 is off.</summary>
         static readonly float[] TestFovs = { 0f, 60f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f };

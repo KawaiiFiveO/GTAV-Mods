@@ -129,6 +129,8 @@ namespace DriftPhysics
         int autoEnd;
 
         int cam, fadingCam, fadingEnd, labelEnd;
+        /// <summary>TestMotionBlur was put on the camera, and goes back to 0 when turned off.</summary>
+        bool blurSet;
         bool buttonTaken;
         int dimsHandle;
         Vector3 carMin, carMax;
@@ -230,6 +232,8 @@ namespace DriftPhysics
             get => motion.TestTilt;
             set => motion.TestTilt = value;
         }
+        /// <summary>Debug test on every shot: the camera's motion blur, 0 to 1; NaN for off.</summary>
+        public float TestMotionBlur = float.NaN;
         public DashMotion DashMotion
         {
             get => motion.DashMotion;
@@ -1435,6 +1439,11 @@ namespace DriftPhysics
             Function.Call(Hash.SET_CAM_COORD, cam, position.X, position.Y, position.Z);
             Function.Call(Hash.SET_CAM_ROT, cam, pitch, roll, lastHeading, 2);
             Function.Call(Hash.SET_CAM_FOV, cam, fov);
+            if (!float.IsNaN(TestMotionBlur) || blurSet)
+            {
+                Function.Call(Hash.SET_CAM_MOTION_BLUR_STRENGTH, cam, float.IsNaN(TestMotionBlur) ? 0f : TestMotionBlur);
+                blurSet = !float.IsNaN(TestMotionBlur);
+            }
         }
 
         static T Parse<T>(string text, T fallback) where T : struct
