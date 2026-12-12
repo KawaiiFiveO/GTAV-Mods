@@ -53,6 +53,7 @@ namespace DriftPhysics
         readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
+        readonly Weight weight = new Weight();
         readonly NightLookFx nightLook = new NightLookFx();
         readonly ShaderBridge shaderBridge = new ShaderBridge();
         readonly StampFx stamp;
@@ -162,6 +163,7 @@ namespace DriftPhysics
             shaderBridge.Load(config.Ini);
             stamp.Load(config.Ini);
             replay.Load(config.Ini);
+            weight.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
             replay.BasePalette = driftFx.PaletteIndex;
@@ -199,6 +201,7 @@ namespace DriftPhysics
             // measures.
             // During a replay, the modules drive on the recorded inputs.
             replay.SetInputs(state, nitro);
+            weight.Update(state, layer, hasCar && state.Vehicle.Driver == Game.Player.Character);
             if (replay.Naming)
             {
                 // Shift while typing a take's name.
@@ -451,7 +454,7 @@ namespace DriftPhysics
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
-            AddPhysicsItems(m.AddMenu("Physics", "Switches for each part of the driving physics. Not saved: all are on when the game starts."));
+            AddPhysicsItems(m.AddMenu("Physics", "Preset, and switches for each part of the driving physics. The switches aren't saved: all are on when the game starts."));
             if (config.Debug)
             {
                 AddDebugItems(m.AddMenu("Debug", "Logs, handling dumps and edits, and tests."));
@@ -478,6 +481,7 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
             m.AddAction(() => "Dash cam height", "Shows the dash cam's height in the current car.", ShowDashMount, false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
+            AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
 
@@ -500,6 +504,21 @@ namespace DriftPhysics
             m.AddToggle("Test taillight glow", "A red light behind the car, from the INI's TestGlow keys.", () => renderTest.Glow, on => renderTest.Glow = on);
         }
 
+        void AddWeightTestItems(DriftMenu m)
+        {
+            m.AddChoice("Test brake force", "Limit on the car's brake force, for every car with its handling, in place of the preset's.", TestBrakes.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestBrakes, weight.TestBrake)), i => weight.TestBrake = TestBrakes[i]);
+            m.AddChoice("Test clutch", "Factor on the car's clutch change rates, for every car with its handling, in place of the preset's.", TestClutches.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestClutches, weight.TestClutch)), i => weight.TestClutch = TestClutches[i]);
+            m.AddChoice("Test turbo", "The game's turbo boost, held at this value.", TestTurbos.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestTurbos, weight.TestTurbo)), i => weight.TestTurbo = TestTurbos[i]);
+        }
+
+        /// <summary>Weight tests' values; NaN is off.</summary>
+        static readonly float[] TestBrakes = { float.NaN, 0.1f, 0.12f, 0.15f, 0.18f, 0.2f, 0.25f };
+        static readonly float[] TestClutches = { float.NaN, 0.25f, 0.5f, 0.75f };
+        static readonly float[] TestTurbos = { float.NaN, -1f, 0f, 0.5f, 1f };
+
         static readonly float[] TestFisheyes = { 0f, 100f, 105f, 110f, 115f, 120f };
         static readonly float[] TestRains = { -1f, 0f, 0.25f, 0.5f, 1f };
         static readonly float[] TestStrengths = { 0.1f, 0.25f, 0.5f, 0.75f, 1f };
@@ -520,6 +539,8 @@ namespace DriftPhysics
 
         void AddPhysicsItems(DriftMenu m)
         {
+            m.AddChoice("Preset", "Heavy: gentler brakes and slower shifts, for every car with your car's handling.", Enum.GetNames(typeof(WeightPreset)),
+                () => (int)weight.Preset, i => Save("Weight", "Preset", (weight.Preset = (WeightPreset)i).ToString()));
             m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
             m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
             m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);

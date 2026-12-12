@@ -60,6 +60,23 @@ namespace DriftPhysics
         }
 
         public bool Enabled = true;
+
+        /// <summary>
+        /// Heavy over the policy's values: brake force at most BrakeMost, as deceleration follows brake force alone, not
+        /// the car's; clutch change rates times Clutch, 1 leaving them as they are.
+        /// </summary>
+        public struct Weighting
+        {
+            public float BrakeMost, Clutch;
+            public static readonly Weighting None = new Weighting { BrakeMost = float.MaxValue, Clutch = 1f };
+        }
+
+        /// <summary>Handling Heavy is on, its factors, and the policy's values under them.</summary>
+        IntPtr weighted;
+        Weighting weighting = Weighting.None;
+        HandlingFields.Values weightBase;
+        static readonly string[] WeightFields = { "fBrakeForce", "fClutchChangeRateScaleUpShift", "fClutchChangeRateScaleDownShift" };
+
         /// <summary>Messages for the player from the last Apply, such as unknown fields.</summary>
         public readonly List<string> Messages = new List<string>();
 
@@ -103,6 +120,7 @@ namespace DriftPhysics
             {
                 before[e.Address] = Read(e.Address);
             }
+            IntPtr reweigh = weighted;
             RestoreAll();
             FindDriftTunes();
 
@@ -152,6 +170,12 @@ namespace DriftPhysics
                 {
                     ApplyRules(address, policies.ContainsKey(address));
                 }
+            }
+
+            // Heavy again, over the new policy values, so a reload with it on doesn't count as a change.
+            if (reweigh != IntPtr.Zero)
+            {
+                WeighNow(reweigh);
             }
 
             var changed = new HashSet<IntPtr>();
@@ -390,9 +414,78 @@ namespace DriftPhysics
             }
         }
 
+        /// <summary>
+        /// Heavy: brake force and clutch change rates of the handling at address changed by w, over its policy's values, for every car with that handling; the handling it was on before goes back. IntPtr.Zero or
+        /// Weighting.None for off. Each frame; changes only when address or w does.
+        /// </summary>
+        public void Weigh(IntPtr address, Weighting w)
+        {
+            if (address == weighted && w.Equals(weighting))
+            {
+                return;
+            }
+            Unweigh();
+            weighting = w;
+            if (address != IntPtr.Zero && !w.Equals(Weighting.None))
+            {
+                WeighNow(address);
+            }
+        }
+
+        void WeighNow(IntPtr address)
+        {
+            var block = new HandlingFields.Block(Read(address));
+            weightBase = HandlingFields.Read(block);
+            HandlingFields.Values values = HandlingFields.Read(block);
+            values["fBrakeForce"] = Math.Min((float)values["fBrakeForce"], weighting.BrakeMost);
+            values["fClutchChangeRateScaleUpShift"] = (float)values["fClutchChangeRateScaleUpShift"] * weighting.Clutch;
+            values["fClutchChangeRateScaleDownShift"] = (float)values["fClutchChangeRateScaleDownShift"] * weighting.Clutch;
+            WriteWeightFields(address, block, values);
+            weighted = address;
+        }
+
+        void Unweigh()
+        {
+            if (weighted == IntPtr.Zero)
+            {
+                return;
+            }
+            var block = new HandlingFields.Block(Read(weighted));
+            WriteWeightFields(weighted, block, weightBase);
+            weighted = IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// Writes Heavy's fields from values, each word that differs from memory as it is; WriteBlock compares with the
+        /// values as loaded, which misses a field going back to them.
+        /// </summary>
+        void WriteWeightFields(IntPtr address, HandlingFields.Block block, HandlingFields.Values values)
+        {
+            foreach (string name in WeightFields)
+            {
+                HandlingFields.All[name].Write(block, values);
+            }
+            Entry e = EntryFor(address);
+            byte[] now = Read(address);
+            for (int offset = 0; offset < HandlingFields.BlockSize; offset += 4)
+            {
+                int bits = BitConverter.ToInt32(block.Bytes, offset);
+                if (bits == BitConverter.ToInt32(now, offset))
+                {
+                    continue;
+                }
+                Marshal.WriteInt32(address + offset, bits);
+                if (bits != BitConverter.ToInt32(e.Loaded, offset) && !e.Written.Contains(offset))
+                {
+                    e.Written.Add(offset);
+                }
+            }
+        }
+
         /// <summary>Writes back the values as loaded of every field the layer changed.</summary>
         public void RestoreAll()
         {
+            weighted = IntPtr.Zero;
             foreach (Entry e in entries.Values)
             {
                 foreach (int offset in e.Written)
