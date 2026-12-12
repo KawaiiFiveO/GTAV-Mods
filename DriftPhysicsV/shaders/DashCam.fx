@@ -9,7 +9,7 @@ namespace DashCam
 {
     // Width and height of a bridge block, px; and the bridge's version.
     static const int Block = 4;
-    static const int Version = 2;
+    static const int Version = 3;
     static const int FlagTestBridge = 2;
     static const int FlagTestDrop = 4;
     static const int FlagFisheye = 8;
@@ -31,7 +31,8 @@ namespace DashCam
     static const int FieldRain = 9;
     static const int FieldFrameTime = 12;
     static const int FieldStampX = 13;
-    static const int Fields = 17;
+    static const int FieldCameraPitch = 17;
+    static const int Fields = 18;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
 
@@ -110,6 +111,16 @@ namespace DashCam
     // Drop just landed: spread flat to this many times its radius, easing to round with this time constant, s.
     static const float SplashSpread = 0.6;
     static const float SplashTime = 0.05;
+    // Glass in front of the dash cam, with the camera level: rake from vertical, deg; distance ahead of the camera, m;
+    // and curve across, as depth per m squared to the side, as it wraps toward the pillars. A drop's size and softness
+    // follow its distance, and its shape the angle the glass is seen at through the lens, relative to the screen's
+    // middle: size and softness from GlassMin to GlassMax times, and at most GlassSquash times as long as wide.
+    static const float GlassRake = 60.0;
+    static const float GlassDistance = 0.1;
+    static const float GlassWrap = 0.3;
+    static const float GlassMin = 0.3;
+    static const float GlassMax = 1.5;
+    static const float GlassSquash = 3.0;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -513,6 +524,109 @@ namespace DashCam
         return tex2Dfetch(Film, int2(pos.xy));
     }
 
+    // Ray through the lens for a place on the screen, in screen heights from the middle, right and down; x right, y up,
+    // and z ahead.
+    float3 LensRay(float2 p, bool fisheye, float renderFov, float fisheyeFov)
+    {
+        if (fisheye)
+        {
+            float r = length(p);
+            float theta = r * BUFFER_HEIGHT * radians(fisheyeFov) / BUFFER_WIDTH;
+            float2 across = r > 0.0 ? p / r : float2(0.0, 0.0);
+            return float3(across.x * sin(theta), -across.y * sin(theta), cos(theta));
+        }
+        return float3(p.x, -p.y, 0.5 / tan(radians(renderFov) * 0.5));
+    }
+
+    // Place on the screen for a ray through the lens; LensRay's inverse.
+    float2 LensPlace(float3 ray, bool fisheye, float renderFov, float fisheyeFov)
+    {
+        float2 across = float2(ray.x, -ray.y);
+        if (fisheye)
+        {
+            float theta = acos(clamp(ray.z / length(ray), -1.0, 1.0));
+            float l = length(across);
+            return l > 0.0 ? across / l * theta * BUFFER_WIDTH / (BUFFER_HEIGHT * radians(fisheyeFov)) : float2(0.0, 0.0);
+        }
+        return across / max(ray.z, 0.001) * (0.5 / tan(radians(renderFov) * 0.5));
+    }
+
+    // Camera's view to the car's, with the camera tilted up by tilt, rad; and back.
+    float3 ToCar(float3 v, float tilt)
+    {
+        return float3(v.x, v.y * cos(tilt) + v.z * sin(tilt), v.z * cos(tilt) - v.y * sin(tilt));
+    }
+
+    float3 ToCamera(float3 v, float tilt)
+    {
+        return float3(v.x, v.y * cos(tilt) - v.z * sin(tilt), v.z * cos(tilt) + v.y * sin(tilt));
+    }
+
+    // Glass seen at a place on the screen: its distance, m; and the screen's change, in screen heights, along the glass
+    // across and up it, per m.
+    void GlassSpan(float2 p, bool fisheye, float renderFov, float fisheyeFov, float tilt, out float dist, out float2 across,
+        out float2 up)
+    {
+        // Glass is z = GlassDistance - y tan(rake) - GlassWrap x^2; rays looking down past it reach it far away.
+        float rake = tan(radians(GlassRake));
+        float3 ray = ToCar(normalize(LensRay(p, fisheye, renderFov, fisheyeFov)), tilt);
+        float a = GlassWrap * ray.x * ray.x;
+        float b = ray.z + ray.y * rake;
+        float t = 2.0 * GlassDistance / max(b + sqrt(max(b * b + 4.0 * a * GlassDistance, 0.0)), 0.002);
+        float3 hit = ray * t;
+        float step = 0.002;
+        float2 here = LensPlace(ToCamera(hit, tilt), fisheye, renderFov, fisheyeFov);
+        float3 side = normalize(float3(1.0, 0.0, -2.0 * GlassWrap * hit.x));
+        float3 rise = normalize(float3(0.0, 1.0, -rake));
+        across = (LensPlace(ToCamera(hit + side * step, tilt), fisheye, renderFov, fisheyeFov) - here) / step;
+        up = (LensPlace(ToCamera(hit + rise * step, tilt), fisheye, renderFov, fisheyeFov) - here) / step;
+        dist = t;
+    }
+
+    // How a round drop on the glass shows at a place on the screen: an ellipse along axis, its half-lengths size times a
+    // drop's at the screen's middle; and its softness, soft times the middle's.
+    struct Glass
+    {
+        float2 axis;
+        float2 size;
+        float soft;
+    };
+
+    Glass GlassAt(float2 uv)
+    {
+        float renderFov = Hundredths(FieldRenderFov);
+        float fisheyeFov = Hundredths(FieldFisheyeFov);
+        bool fisheye = (Flags() & FlagFisheye) != 0 && fisheyeFov > 1.0;
+        float tilt = radians(Signed(FieldCameraPitch, 100.0));
+        float dist, middleDist;
+        float2 across, up, middleAcross, middleUp;
+        GlassSpan((uv - 0.5) * float2(Aspect, 1.0), fisheye, renderFov, fisheyeFov, tilt, dist, across, up);
+        GlassSpan(float2(0.0, 0.0), fisheye, renderFov, fisheyeFov, tilt, middleDist, middleAcross, middleUp);
+        across /= max(length(middleAcross), 0.0001);
+        up /= max(length(middleUp), 0.0001);
+        // Ellipse from the two spans: its axes are the square roots of the eigenvalues of the spans' sum of outer products.
+        float xx = across.x * across.x + up.x * up.x;
+        float xy = across.x * across.y + up.x * up.y;
+        float yy = across.y * across.y + up.y * up.y;
+        float mid = (xx + yy) * 0.5;
+        float dev = sqrt((xx - yy) * (xx - yy) * 0.25 + xy * xy);
+        float angle = 0.5 * atan2(2.0 * xy, xx - yy);
+        Glass g;
+        g.axis = float2(cos(angle), sin(angle));
+        float2 axes = float2(sqrt(mid + dev), sqrt(max(mid - dev, 0.0)));
+        float scale = clamp(sqrt(axes.x * axes.y), GlassMin, GlassMax);
+        float squash = sqrt(min(axes.x / max(axes.y, 0.0001), GlassSquash));
+        g.size = float2(min(scale * squash, GlassMax), scale / squash);
+        g.soft = clamp(middleDist / max(dist, 0.0001), GlassMin, GlassMax);
+        return g;
+    }
+
+    // Offset on the screen, in screen heights, to the same on the glass, in a drop's size at the screen's middle.
+    float2 OnGlass(Glass g, float2 v)
+    {
+        return float2(dot(v, g.axis) / g.size.x, dot(v, float2(-g.axis.y, g.axis.x)) / g.size.y);
+    }
+
     // A drop's velocity this frame: running down once heavy, pushed up and out by airflow, against the car's
     // acceleration once big enough, and still otherwise.
     float2 DropVelocity(float4 drop, float4 motion, float air, float side, float2 inertia, float dt)
@@ -867,7 +981,9 @@ namespace DashCam
         {
             return float4(color, 1.0);
         }
-        float soft = Byte(ByteDropFocus) / 255.0;
+        Glass g = GlassAt(uv);
+        float scale = sqrt(g.size.x * g.size.y);
+        float soft = saturate(Byte(ByteDropFocus) / 255.0 * g.soft);
         float2 aspect = float2(Aspect, 1.0);
         // Specks, streaked while they move, searched along the streak, back toward where they are; the one covering the
         // pixel most is drawn.
@@ -892,8 +1008,8 @@ namespace DashCam
                     float4 d = tex2Dfetch(Specks, n);
                     if (d.z > 0.0)
                     {
-                        float edge = lerp(1.0 * BUFFER_RCP_HEIGHT, d.z * 0.6, soft);
-                        float e = Shape((uv - d.xy) * aspect, d.z, d.w, Tail(SpeckVelocity(d, air, side)));
+                        float edge = lerp(BUFFER_RCP_HEIGHT / scale, d.z * 0.6, soft);
+                        float e = Shape(OnGlass(g, (uv - d.xy) * aspect), d.z, d.w, OnGlass(g, Tail(SpeckVelocity(d, air, side))));
                         float c = saturate((1.0 - e) * d.z / edge) * lerp(0.55, 1.0, d.w);
                         if (c > speck)
                         {
@@ -917,9 +1033,13 @@ namespace DashCam
         float2 center = float2(0.0, 0.0);
         float radius = 0.0;
         float flatness = 0.0;
-        for (int y = -1; y <= 1; y++)
+        // Drops shown larger than at the middle reach past the next cell.
+        int reach = g.size.x > 1.05 ? 2 : 1;
+        [loop]
+        for (int y = -reach; y <= reach; y++)
         {
-            for (int x = -1; x <= 1; x++)
+            [loop]
+            for (int x = -reach; x <= reach; x++)
             {
                 int2 n = cell + int2(x, y);
                 if (!InGrid(n))
@@ -934,7 +1054,7 @@ namespace DashCam
                 // Spread wider just after landing, up to the largest drop's size.
                 float f = tex2Dfetch(Splash, n).x;
                 float spread = min(d.z * (1.0 + SplashSpread * f), max(d.z, MaxRadius));
-                float e = Shape((uv - d.xy) * aspect, spread, d.w, Tail(tex2Dfetch(Motion, n).xy));
+                float e = Shape(OnGlass(g, (uv - d.xy) * aspect), spread, d.w, OnGlass(g, Tail(tex2Dfetch(Motion, n).xy)));
                 if (e < BlobReach)
                 {
                     float falloff = 1.0 - e * e / (BlobReach * BlobReach);
@@ -953,11 +1073,12 @@ namespace DashCam
             flatness /= field;
             float h = sqrt(saturate((field - BlobEdge) / (1.0 - BlobEdge)));
             // Edge from 1.5 px when sharp to a third of the radius when soft; the field changes about 0.95 per radius there.
-            float edge = lerp(1.5, radius * BUFFER_HEIGHT * 0.35, soft);
-            float cover = saturate((field - BlobEdge) * radius * BUFFER_HEIGHT / (0.95 * edge));
+            float shown = radius * scale;
+            float edge = lerp(1.5, shown * BUFFER_HEIGHT * 0.35, soft);
+            float cover = saturate((field - BlobEdge) * shown * BUFFER_HEIGHT / (0.95 * edge));
             float2 offset = (uv - center) * aspect;
-            float3 seen = DropSeen(center, offset / radius, h, flatness, soft);
-            seen += (1.0 - h) * (1.0 - flatness) * saturate(offset.y / radius) * 0.15;
+            float3 seen = DropSeen(center, offset / shown, h, flatness, soft);
+            seen += (1.0 - h) * (1.0 - flatness) * saturate(offset.y / shown) * 0.15;
             color = lerp(color, saturate(seen), cover * lerp(1.0, 0.8, soft));
         }
         // Trails: a faint smear of the blurred scene.

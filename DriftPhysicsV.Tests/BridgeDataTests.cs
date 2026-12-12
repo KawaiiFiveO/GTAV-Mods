@@ -61,6 +61,13 @@ namespace DriftPhysics.Tests
             Assert.Equal(32768 + 1500, Field(bytes, 8));
         }
 
+        [Fact]
+        public void CameraPitchIsLast()
+        {
+            byte[] bytes = new BridgeData { CameraPitch = -4.5f }.Encode();
+            Assert.Equal(32768 - 450, Field(bytes, BridgeData.Fields - 1));
+        }
+
         [Theory]
         [InlineData(-5f, 0)]
         [InlineData(float.NaN, 0)]

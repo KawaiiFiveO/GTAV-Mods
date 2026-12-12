@@ -122,6 +122,7 @@ namespace DriftPhysics
                 data.AccelForward = motion.AccelForward;
                 data.AccelSide = motion.AccelSide;
                 data.Rain = testRain >= 0f ? testRain : RainLevel(car) * RainAmount;
+                data.CameraPitch = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_ROT, 2).X - car.Rotation.X;
             }
             Draw(data.Encode());
         }
