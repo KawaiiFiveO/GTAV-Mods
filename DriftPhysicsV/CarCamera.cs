@@ -293,14 +293,18 @@ namespace DriftPhysics
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
             motion.DashMotion = Parse(ini.GetValue("DashCam", "Motion", "Road"), DashMotion.Road);
             DashMount mount = motion.Mount;
-            RoadModel road = mount.Road;
-            road.Scale = Clamp(ini.GetValue("DashCam", "Vibration", 1f), 0f, 3f);
-            road.Roughness = Clamp(ini.GetValue("DashCam", "Roughness", 21f), 0f, 1000f);
-            road.RoughGround = Clamp(ini.GetValue("DashCam", "RoughGround", 8f), 1f, 100f);
-            road.CrossShare = Clamp(ini.GetValue("DashCam", "CrossShare", 3.2f), 0f, 10f);
-            road.YawShare = Clamp(ini.GetValue("DashCam", "YawShare", 0.23f), 0f, 2f);
-            road.SpeedExponent = Clamp(ini.GetValue("DashCam", "SpeedExponent", 0.4f), 0f, 2f);
-            road.FrequencyLimit = Clamp(ini.GetValue("DashCam", "FrequencyLimit", 8f), 2f, 30f);
+            PoleFlex pole = motion.Pole;
+            // Pole cam's road is the dash cam's.
+            foreach (RoadModel road in new[] { mount.Road, pole.Road })
+            {
+                road.Scale = Clamp(ini.GetValue("DashCam", "Vibration", 1f), 0f, 3f);
+                road.Roughness = Clamp(ini.GetValue("DashCam", "Roughness", 21f), 0f, 1000f);
+                road.RoughGround = Clamp(ini.GetValue("DashCam", "RoughGround", 8f), 1f, 100f);
+                road.CrossShare = Clamp(ini.GetValue("DashCam", "CrossShare", 3.2f), 0f, 10f);
+                road.YawShare = Clamp(ini.GetValue("DashCam", "YawShare", 0.23f), 0f, 2f);
+                road.SpeedExponent = Clamp(ini.GetValue("DashCam", "SpeedExponent", 0.4f), 0f, 2f);
+                road.FrequencyLimit = Clamp(ini.GetValue("DashCam", "FrequencyLimit", 8f), 2f, 30f);
+            }
             mount.WobbleScale = Clamp(ini.GetValue("DashCam", "Wobble", 1f), 0f, 3f);
             mount.Lever = Clamp(ini.GetValue("DashCam", "Lever", 1f), 0f, 10f);
             mount.ImpactThreshold = Clamp(ini.GetValue("DashCam", "ImpactThreshold", 20f), 1f, 200f);
@@ -312,10 +316,10 @@ namespace DriftPhysics
             motion.PoleUp = Clamp(ini.GetValue("PoleCam", "Up", 0.25f), -1f, 3f);
             motion.PoleTilt = Clamp(ini.GetValue("PoleCam", "Tilt", 15f), -30f, 60f);
             motion.PoleFov = Clamp(ini.GetValue("PoleCam", "Fov", 90f), CarShots.MinFov, CarShots.MaxFov);
-            PoleFlex pole = motion.Pole;
-            pole.Frequency = MountPreset.List(ini, "PoleCam", "FlexFrequency", new[] { 4f, 3f }, 0.5f, 20f);
-            pole.Damping = MountPreset.List(ini, "PoleCam", "FlexDamping", new[] { 0.5f, 0.5f }, 0.02f, 3f);
+            pole.Frequency = MountPreset.List(ini, "PoleCam", "FlexFrequency", new[] { 4.25f, 4.25f }, 0.5f, 20f);
+            pole.Damping = MountPreset.List(ini, "PoleCam", "FlexDamping", new[] { 0.08f, 0.08f }, 0.02f, 3f);
             pole.Scale = Clamp(ini.GetValue("PoleCam", "Flex", 1f), 0f, 3f);
+            pole.RoadScale = Clamp(ini.GetValue("PoleCam", "RoadFlex", 0.7f), 0f, 10f);
             pole.Restart();
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
@@ -920,7 +924,8 @@ namespace DriftPhysics
             }
             bool automatic = Shot == CarShot.Automatic;
             CarShot current = automatic ? autoShot : Shot;
-            if ((current == CarShot.DashCam || current == CarShot.RearCam) && motion.DashMotion != DashMotion.Spring)
+            if (current == CarShot.PoleCam
+                || (current == CarShot.DashCam || current == CarShot.RearCam) && motion.DashMotion != DashMotion.Spring)
             {
                 WheelContact(car, out pose.Contact, out pose.Rough);
             }

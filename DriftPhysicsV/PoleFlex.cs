@@ -7,7 +7,8 @@ namespace DriftPhysics
 {
     /// <summary>
     /// Tip of a pole fixed to the car, as a mass on a spring up and down and side to side, driven by the car's acceleration
-    /// at the tip; gravity's static sag is left out. The tip's slope turns the camera.
+    /// at the tip and by the body's motion on a rough road, from Road; gravity's static sag is left out. The tip's slope
+    /// turns the camera.
     /// </summary>
     sealed class PoleFlex
     {
@@ -22,22 +23,29 @@ namespace DriftPhysics
         /// <summary>Slope at the tip of a pole bent by a load at its end, for each m of bend over its length.</summary>
         const float SlopePerBend = 1.5f;
 
-        /// <summary>Natural frequency, Hz, and damping ratio; up and down, then side to side.</summary>
-        public float[] Frequency = { 4f, 3f }, Damping = { 0.5f, 0.5f };
-        /// <summary>Scale on the load that bends the pole.</summary>
-        public float Scale = 1f;
+        /// <summary>Natural frequency, Hz, and damping ratio; up and down, then side to side. From a real pole cam's video.</summary>
+        public float[] Frequency = { 4.25f, 4.25f }, Damping = { 0.08f, 0.08f };
+        /// <summary>Scale on the load that bends the pole, and on the road's share of it.</summary>
+        public float Scale = 1f, RoadScale = 0.7f;
+        public readonly RoadModel Road;
 
         bool started;
         Rot3 lastBody;
-        Vector3 lastVelocity, lastSpin, alpha;
+        Vector3 lastVelocity, lastSpin, alpha, lastRoadTip, roadTipRate;
         /// <summary>Tip's bend, m, and its rate, m/s.</summary>
         float up, upRate, side, sideRate;
 
-        /// <summary>Next step starts the pole at rest.</summary>
+        public PoleFlex(Random random = null)
+        {
+            Road = new RoadModel(random);
+        }
+
+        /// <summary>Next step starts the pole at rest, on a new stretch of road.</summary>
         public void Restart()
         {
             started = false;
             up = upRate = side = sideRate = 0f;
+            Road.Restart();
         }
 
         /// <summary>Tip's bend, m, in the car's frame: X right, Z up.</summary>
@@ -55,6 +63,13 @@ namespace DriftPhysics
             {
                 return;
             }
+            if (car.Wheelbase > 0f)
+            {
+                Road.Wheelbase = car.Wheelbase;
+                Road.TrackWidth = car.TrackWidth;
+            }
+            Road.Step(car.Velocity.Length(), car.Rough, car.Contact, dt);
+            Vector3 roadTip = RoadTip(tip);
             Vector3 spin = started ? (lastBody.Transposed() * body).Spin() / dt : Vector3.Zero;
             Vector3 accel = started ? (car.Velocity - lastVelocity) / dt : Vector3.Zero;
             lastBody = body;
@@ -65,12 +80,18 @@ namespace DriftPhysics
                 started = true;
                 alpha = Vector3.Zero;
                 lastSpin = spin.Length() > MaxSpin ? Vector3.Zero : spin;
+                lastRoadTip = RoadTip(tip);
+                roadTipRate = Vector3.Zero;
                 return;
             }
+            Vector3 roadRate = (roadTip - lastRoadTip) / dt;
+            Vector3 roadAccel = (roadRate - roadTipRate) / dt;
+            lastRoadTip = roadTip;
+            roadTipRate = roadRate;
             alpha += ((spin - lastSpin) / dt - alpha) * (1f - (float)Math.Exp(-AlphaFilter * dt));
             lastSpin = spin;
 
-            Vector3 load = body.TransposedTimes(accel) + Vector3.Cross(alpha, tip);
+            Vector3 load = body.TransposedTimes(accel) + Vector3.Cross(alpha, tip) + roadAccel * RoadScale;
             float loadUp = CarShots.Clamp(load.Z, -MaxLoad, MaxLoad) * Scale, loadSide = CarShots.Clamp(load.X, -MaxLoad, MaxLoad) * Scale;
             Load = load;
             LoadLimited = Math.Abs(load.Z) > MaxLoad || Math.Abs(load.X) > MaxLoad;
@@ -87,6 +108,14 @@ namespace DriftPhysics
             BendLimited = Math.Abs(up) > MaxBend || Math.Abs(side) > MaxBend;
             up = CarShots.Clamp(up, -MaxBend, MaxBend);
             side = CarShots.Clamp(side, -MaxBend, MaxBend);
+        }
+
+        /// <summary>Tip's move from the body's motion on the road, m, in the car's frame, as if the pole were rigid.</summary>
+        Vector3 RoadTip(Vector3 tip)
+        {
+            const float deg = (float)(180.0 / Math.PI);
+            Rot3 road = Rot3.FromEuler(Road.Yaw * deg, Road.Pitch * deg, Road.Roll * deg);
+            return road.Times(tip) - tip + new Vector3(0f, 0f, Road.Rise);
         }
 
         /// <summary>

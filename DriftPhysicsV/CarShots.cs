@@ -316,6 +316,7 @@ namespace DriftPhysics
             var tip = new Vector3(0f, car.Min.Y - back, car.Max.Z + PoleUp);
             // Pole's base is on the roof, at the collision pivot.
             float baseY = car.Min.Y * 0.5f;
+            Pole.Road.Body = (DashMotion == DashMotion.Track ? TrackPreset : RoadPreset).Body;
             Pole.Step(car, body, tip, dt);
             Pole.Slope(baseY - tip.Y, out float bendHeading, out float bendPitch);
             Rot3 view = body * Rot3.FromEuler(bendHeading, bendPitch, 0f) * Rot3.FromEuler(o.Yaw, o.Pitch - PoleTilt, 0f);
