@@ -59,8 +59,9 @@ namespace DashCam
     static const float LandMax = 0.008;
     static const float LightSize = 0.45;
     // Radius above which a drop runs down, times its stickiness, 0.6 to 1.4, and its speed there; radius above which
-    // braking, accelerating, and turning move it, and its speed per g.
-    static const float RunRadius = 0.009;
+    // braking, accelerating, and turning move it, also times its stickiness, and its speed per g. Each eases in up to
+    // 1.5 and 2 times its radius.
+    static const float RunRadius = 0.007;
     // Largest radius a drop holds before it breaks up; radius a running drop sheds per screen share it runs, and the
     // chance of a droplet left behind in each speck cell it passes.
     static const float MaxRadius = 0.02;
@@ -71,16 +72,24 @@ namespace DashCam
     static const float TailTime = 0.04;
     static const float TailMost = 0.008;
     static const float RunSpeed = 0.15;
+    // Running drop's side-to-side meander, at most, as a share of RunSpeed; each drop's share of it is its own, most
+    // drops nearly straight.
+    static const float Meander = 0.45;
     static const float InertiaRadius = 0.007;
     static const float InertiaSpeed = 0.3;
-    // Airflow: speed it starts at and is full at, km/h; drops' speed up the glass at full, and the radius it moves fully.
+    // Airflow: speed it starts at and is full at, km/h; drops' speed up the glass at full; and the radius it starts to
+    // move a drop at and moves it fully.
     static const float AirFrom = 20.0;
     static const float AirFull = 120.0;
     static const float AirSpeed = 0.6;
+    static const float AirHold = 0.003;
     static const float AirRadius = 0.006;
-    // Drops' joined field: how far a drop reaches, in its radii, and the field's value at a lone drop's edge.
+    // Drops' joined field: how far a drop reaches, in its radii, and the field's value at a lone drop's edge. Drops
+    // join into one within JoinReach times their radii's sum, on the glass, where two equal drops' fields first meet
+    // past the edge value, at 1.17.
     static const float BlobReach = 1.5;
     static const float BlobEdge = (1.0 - 1.0 / (BlobReach * BlobReach)) * (1.0 - 1.0 / (BlobReach * BlobReach));
+    static const float JoinReach = 1.2;
     // Speed, km/h, that doubles the rain landing on the glass, as it sweeps into the rain; most it multiplies by.
     static const float ImpactSpeed = 35.0;
     static const float ImpactMost = 3.0;
@@ -89,7 +98,7 @@ namespace DashCam
     static const float FilmDry = 25.0;
     static const float FilmDryAir = 6.0;
     // Specks: landing per cell per second at full rain, their radius, the radius lost per second drying, and their
-    // speed in airflow as a share of the drops'.
+    // speed in airflow as a share of the drops', from none at SpeckMin's radius to full at SpeckMax's.
     static const float SpeckRate = 0.05;
     static const float SpeckMin = 0.0007;
     static const float SpeckMax = 0.0035;
@@ -478,7 +487,7 @@ namespace DashCam
     float2 SpeckVelocity(float4 speck, float air, float side)
     {
         float2 v = air * AirSpeed * float2(speck.x - 0.5, -1.0) + float2(side, 0.0);
-        return v * SpeckAir * (0.7 + 0.6 * speck.w) * Jerk(speck.xy, speck.w);
+        return v * SpeckAir * (0.7 + 0.6 * speck.w) * Jerk(speck.xy, speck.w) * smoothstep(SpeckMin, SpeckMax, speck.z);
     }
 
     // Random number from 0 to 1 for a cell or texel, this frame, and a salt.
@@ -633,17 +642,19 @@ namespace DashCam
     {
         float r = drop.z;
         float sticky = RunRadius * clamp(drop.w, 0.6, 1.4);
-        float run = saturate((r - sticky) / (sticky * 0.5));
+        float run = smoothstep(sticky, sticky * 1.5, r);
         // A running drop is faster the bigger it is, surges and stalls as the glass ahead is wetter or drier, and
-        // meanders side to side.
+        // meanders side to side, by an amount from its stickiness.
         float phase = drop.w * 57.3;
         float surge = 0.3 + 1.7 * smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(drop.y * 90.0 + phase));
         float2 target = float2(0.0, RunSpeed * run * surge * pow(r / RunRadius, 2.0));
-        target.x += RunSpeed * run * 0.6 * sin(drop.y * 35.0 + phase * 1.7);
-        float blown = saturate(r / AirRadius) * Jerk(drop.xy, drop.w);
+        float wander = frac(drop.w * 13.7);
+        target.x += RunSpeed * run * Meander * wander * wander * sin(drop.y * 35.0 + phase * 1.7);
+        float blown = smoothstep(AirHold, AirRadius, r) * Jerk(drop.xy, drop.w);
         target += air * AirSpeed * blown * float2(drop.x - 0.5, -1.0);
         target.x += side * blown;
-        target += inertia * saturate((r - InertiaRadius) / InertiaRadius);
+        float hold = InertiaRadius * clamp(drop.w, 0.6, 1.4);
+        target += inertia * smoothstep(hold, hold * 2.0, r);
         float2 v = motion.xy + (target - motion.xy) * (1.0 - exp(-6.0 * dt));
         // At most most of a cell each frame, so it lands in a neighbor.
         float2 most = 0.8 / float2(CellsX, CellsY) / max(dt, 0.001);
@@ -656,6 +667,7 @@ namespace DashCam
         float2 aspect = float2(Aspect, 1.0);
         float2 target = drop.xy + velocity * dt;
         float biggest = drop.z;
+        Glass g = GlassAt(drop.xy);
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
@@ -668,7 +680,7 @@ namespace DashCam
                 float4 other = tex2Dfetch(DropsLast, n);
                 // Ties go to the cell later in the grid.
                 bool larger = other.z > biggest || (other.z == biggest && (n.y * CellsX + n.x) > (cell.y * CellsX + cell.x));
-                if (other.z > 0.0 && larger && length((other.xy - drop.xy) * aspect) < (other.z + drop.z) * 0.8)
+                if (other.z > 0.0 && larger && length(OnGlass(g, (other.xy - drop.xy) * aspect)) < (other.z + drop.z) * JoinReach)
                 {
                     biggest = other.z;
                     target = other.xy;
