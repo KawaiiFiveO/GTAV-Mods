@@ -254,6 +254,8 @@ namespace DriftPhysics
 
         /// <summary>The camera shows this frame.</summary>
         public bool Active => cam != 0;
+        /// <summary>Shot the camera shows; Automatic's pick in Automatic.</summary>
+        public CarShot ShownShot => Shot == CarShot.Automatic ? autoShot : Shot;
         public bool HidesHud => Active && Hud != CarCameraHud.Shown;
         public bool HidesOverlay => Active && Hud == CarCameraHud.Hidden;
 

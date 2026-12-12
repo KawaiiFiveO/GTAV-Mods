@@ -41,17 +41,19 @@
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" ExcludeAssets="all" />
   </ItemGroup>
 
-  <!-- dotnet build -t:Deploy : copies the DLL into scripts/ and the sounds into scripts/DriftPhysics/sounds/. The
-       INI is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
+  <!-- dotnet build -t:Deploy : copies the DLL into scripts/, the sounds into scripts/DriftPhysics/sounds/, and with
+       ReShade installed, the shaders into reshade-shaders/Shaders/DriftPhysicsV/. The INI is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
        [Handling.*]. -->
   <Import Project="MergeIni.targets" />
   <ItemGroup>
     <Sound Include="sounds\*.wav" />
+    <Shader Include="shaders\*.fx" />
   </ItemGroup>
   <Target Name="Deploy" DependsOnTargets="Build">
     <Error Condition="'$(Edition)' == 'Enhanced' and '$(EnhancedGameDir)' == ''" Text="EnhancedGameDir is not set in GameDir.props." />
     <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(DeployDir)\scripts" />
     <Copy SourceFiles="@(Sound)" DestinationFolder="$(DeployDir)\scripts\DriftPhysics\sounds" />
+    <Copy SourceFiles="@(Shader)" DestinationFolder="$(DeployDir)\reshade-shaders\Shaders\DriftPhysicsV" Condition="Exists('$(DeployDir)\reshade-shaders\Shaders')" />
     <MergeIni Shipped="DriftPhysicsV.ini" Installed="$(DeployDir)\scripts\DriftPhysicsV.ini"
               SkipPrefixes="Rules.;Handling." />
     <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(DeployDir)\scripts" Condition="!Exists('$(DeployDir)\scripts\DriftPhysicsV.ini')" />

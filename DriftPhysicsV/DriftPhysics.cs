@@ -52,6 +52,7 @@ namespace DriftPhysics
         readonly NpcTrails npcTrails = new NpcTrails();
         readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
+        readonly RenderTest renderTest = new RenderTest();
         readonly Replay replay = new Replay();
         int audioMessages;
         bool realisticNitroWarned;
@@ -234,6 +235,7 @@ namespace DriftPhysics
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
             carCamera.Update(state.Vehicle, MenuOpen);
+            renderTest.Update(carCamera.Active && carCamera.ShownShot == CarShot.DashCam);
             telemetry.Hidden = carCamera.HidesOverlay;
             nitroFx.Hidden = carCamera.HidesOverlay;
             telemetry.ModeName = ModeName();
@@ -451,8 +453,19 @@ namespace DriftPhysics
             m.AddChoice("Test tilt", "Dash cam and rear bumper cam's tilt, deg; up is positive. Not saved.", TestTilts.Select(TiltChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
             m.AddAction(() => "Dash cam height", "Shows the dash cam's height in the current car.", ShowDashMount, false);
+            AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
+
+        void AddRenderTestItems(DriftMenu m)
+        {
+            m.AddToggle("Test bridge", "Shows the values the ReShade shader reads, as bars: green when exact.", () => renderTest.Bridge, on => renderTest.Bridge = on);
+            m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
+            m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
+        }
+
+        static readonly float[] TestFisheyes = { 0f, 100f, 105f, 110f, 115f, 120f };
 
         /// <summary>Debug tests' values; 0 is off.</summary>
         static readonly float[] TestFovs = { 0f, 60f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f };
