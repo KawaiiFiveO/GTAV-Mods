@@ -140,7 +140,7 @@ namespace DriftPhysics.Tests
         {
             var level = new CarPose { Position = new Vector3(10f, -5f, 2f), Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
             Vector3 seen = CarInView(level);
-            var shots = new CarShots();
+            var shots = new CarShots { PoleLevel = 0f };
             ShotPose pose = shots.Compute(CarShot.PoleCam, level, ShotOffsets.None, 1f / 60f);
             Assert.True(pose.Position.Y < level.Position.Y + level.Min.Y && pose.Position.Z > level.Position.Z + level.Max.Z, $"camera at {pose.Position}");
             Assert.InRange(Math.Abs(pose.Pitch + shots.PoleTilt), 0f, 0.01f);
@@ -155,10 +155,39 @@ namespace DriftPhysics.Tests
             }
         }
 
-        /// <summary>Car's middle in a fresh pole cam's view: X right, Y forward, Z up, m.</summary>
+        [Fact]
+        public void PoleCamViewLagsInTurns()
+        {
+            var shots = new CarShots { PoleFollow = 1f };
+            shots.Pole.Scale = 0f;
+            var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
+            ShotPose pose = default;
+            // Turning left at 30 deg/s for 5 s: the view trails by the turn rate over the follow rate.
+            for (int n = 0; n <= 300; n++)
+            {
+                car.Heading = CarShots.Wrap(30f * n / 60f);
+                pose = shots.Compute(CarShot.PoleCam, car, ShotOffsets.None, 1f / 60f);
+            }
+            Assert.InRange(CarShots.Wrap(car.Heading - pose.Heading), 28f, 32f);
+        }
+
+        [Fact]
+        public void PoleCamLevelsTiltByShare()
+        {
+            var car = new CarPose { Up = Vector3.WorldUp, Roll = 20f, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
+            foreach (float level in new[] { 0f, 0.5f, 1f })
+            {
+                var shots = new CarShots { PoleLevel = level };
+                ShotPose pose = shots.Compute(CarShot.PoleCam, car, ShotOffsets.None, 1f / 60f);
+                // Roll about the view's own axis after the tilt down; only the share left of the car's roll.
+                Assert.InRange(pose.Roll, 20f * (1f - level) * 0.9f - 0.5f, 20f * (1f - level) * 1.1f + 0.5f);
+            }
+        }
+
+        /// <summary>Car's middle in a fresh pole cam's view, fixed to the car: X right, Y forward, Z up, m.</summary>
         static Vector3 CarInView(CarPose car)
         {
-            ShotPose pose = new CarShots().Compute(CarShot.PoleCam, car, ShotOffsets.None, 1f / 60f);
+            ShotPose pose = new CarShots { PoleLevel = 0f }.Compute(CarShot.PoleCam, car, ShotOffsets.None, 1f / 60f);
             return Rot3.FromEuler(pose.Heading, pose.Pitch, pose.Roll).TransposedTimes(car.Position - pose.Position);
         }
 

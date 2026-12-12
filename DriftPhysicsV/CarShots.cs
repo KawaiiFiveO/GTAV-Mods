@@ -121,6 +121,11 @@ namespace DriftPhysics
         /// and field of view, deg.
         /// </summary>
         public float PoleBack = 1.9f, PoleUp = 0.25f, PoleTilt = 15f, PoleFov = 90f;
+        /// <summary>
+        /// Pole cam's view, as a 360 camera's reframing: rate it follows the car's heading, 1/s, 0 for fixed to the car; and
+        /// share of the car's pitch and roll it levels out, 0 for fixed to the car and 1 for level.
+        /// </summary>
+        public float PoleFollow = 2f, PoleLevel = 0.25f;
         public readonly PoleFlex Pole = new PoleFlex();
         /// <summary>Gimbal: tilt for each degree the player moves, and the rate the view follows, 1/s.</summary>
         const float GimbalScale = 0.5f, GimbalRate = 3f;
@@ -130,7 +135,7 @@ namespace DriftPhysics
         bool fresh = true;
         ShotSide side;
         float chaseHeading, lowHeading, frontHeading, sideHeading, highHeading, droneHeading, speedPull, orbitAngle,
-            dampPitch, dampRoll, droneRoll, droneTilt, gimbalPitch, dashHeading, dashPitch, dashRoll;
+            dampPitch, dampRoll, droneRoll, droneTilt, gimbalPitch, dashHeading, dashPitch, dashRoll, poleHeading;
         Vector3 dronePosition, droneVelocity;
 
         /// <summary>Next frame starts the shot over, at its own place. Varied: a random side and orbit angle, for cuts.</summary>
@@ -319,7 +324,10 @@ namespace DriftPhysics
             Pole.Road.Body = (DashMotion == DashMotion.Track ? TrackPreset : RoadPreset).Body;
             Pole.Step(car, body, tip, dt);
             Pole.Slope(baseY - tip.Y, out float bendHeading, out float bendPitch);
-            Rot3 view = body * Rot3.FromEuler(bendHeading, bendPitch, 0f) * Rot3.FromEuler(o.Yaw, o.Pitch - PoleTilt, 0f);
+            poleHeading = fresh || PoleFollow <= 0f ? car.Heading : ApproachAngle(poleHeading, car.Heading, PoleFollow, dt);
+            float tilt = 1f - Clamp(PoleLevel, 0f, 1f);
+            Rot3 frame = Rot3.FromEuler(poleHeading, car.Pitch * tilt, car.Roll * tilt);
+            Rot3 view = frame * Rot3.FromEuler(bendHeading, bendPitch, 0f) * Rot3.FromEuler(o.Yaw, o.Pitch - PoleTilt, 0f);
             var pose = new ShotPose { Attached = true, Fov = PoleFov * o.Zoom };
             view.ToEuler(out pose.Heading, out pose.Pitch, out pose.Roll);
             pose.Position = car.Position + body.Times(tip + Pole.Bend);

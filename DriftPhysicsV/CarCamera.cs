@@ -320,6 +320,8 @@ namespace DriftPhysics
             pole.Damping = MountPreset.List(ini, "PoleCam", "FlexDamping", new[] { 0.08f, 0.08f }, 0.02f, 3f);
             pole.Scale = Clamp(ini.GetValue("PoleCam", "Flex", 1f), 0f, 3f);
             pole.RoadScale = Clamp(ini.GetValue("PoleCam", "RoadFlex", 0.7f), 0f, 10f);
+            motion.PoleFollow = Clamp(ini.GetValue("PoleCam", "ViewFollow", 2f), 0f, 20f);
+            motion.PoleLevel = Clamp(ini.GetValue("PoleCam", "ViewLevel", 0.25f), 0f, 1f);
             pole.Restart();
             autoMinTime = Clamp(ini.GetValue("CarCamera", "AutoMinTime", 4f), 1f, 60f);
             autoMaxTime = Math.Max(autoMinTime, Clamp(ini.GetValue("CarCamera", "AutoMaxTime", 8f), 1f, 60f));
