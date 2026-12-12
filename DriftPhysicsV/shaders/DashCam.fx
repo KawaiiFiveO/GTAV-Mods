@@ -94,8 +94,19 @@ namespace DashCam
     static const float SpeckMax = 0.0035;
     static const float SpeckDry = 0.00008;
     static const float SpeckAir = 0.6;
-    // How far around a drop's middle it shows the scene, flipped, in its radii.
-    static const float DropView = 2.2;
+    // A drop is a strong lens: it shows a wide view of the scene, flipped, bent more toward its edge. Distance from its
+    // middle that it shows, per unit of surface slope, and the most, in shares of the screen's height; how far above
+    // its middle the view is centered.
+    static const float DropSpan = 0.12;
+    static const float DropSpanMost = 0.45;
+    static const float DropLift = 0.06;
+    // Brightness at a drop's edge, where the steep surface bends in light from the dark car; its share of the radius.
+    static const float DropRim = 0.3;
+    static const float DropRimWidth = 0.35;
+    // Sky's reflection on a drop's upper side, as a share of the sky's brightness; its sharpness, sharp and soft.
+    static const float DropShine = 0.9;
+    static const float ShineSharp = 40.0;
+    static const float ShineSoft = 10.0;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -787,7 +798,7 @@ namespace DashCam
 
     float4 PS_SceneAcross(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
-        if ((Flags() & FlagRain) == 0)
+        if ((Flags() & (FlagRain | FlagTestDrop)) == 0)
         {
             return float4(0.0, 0.0, 0.0, 0.0);
         }
@@ -796,16 +807,38 @@ namespace DashCam
 
     float4 PS_SceneBlur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
-        if ((Flags() & FlagRain) == 0)
+        if ((Flags() & (FlagRain | FlagTestDrop)) == 0)
         {
             return float4(0.0, 0.0, 0.0, 0.0);
         }
         return Blur(SceneAcross, uv, float2(0.0, 1.0));
     }
 
-    // Frame with water on the glass, flat on the screen after the fisheye: specks show the brighter scene above them;
-    // large drops, joined into blobs, show the scene around them flipped, with a darker rim and a bright crescent at the
-    // bottom; trails a faint smear. The stamp stays clear.
+    // Sky's color, from the top of the blurred frame.
+    float3 Sky()
+    {
+        return (tex2D(SceneBlur, float2(0.2, 0.05)).rgb + tex2D(SceneBlur, float2(0.5, 0.05)).rgb
+            + tex2D(SceneBlur, float2(0.8, 0.05)).rgb) / 3.0;
+    }
+
+    // What a drop shows at a point: dir is the point's offset from its middle in radii, h the water's height there, 0 at
+    // the edge to 1 in the middle.
+    float3 DropSeen(float2 center, float2 dir, float h, float soft)
+    {
+        float slope = sqrt(saturate(1.0 - h * h));
+        float2 away = dir / max(length(dir), 0.0001);
+        float bend = min(slope / max(h, 0.05) * DropSpan, DropSpanMost);
+        float2 look = center - float2(away.x / Aspect, away.y) * bend - float2(0.0, DropLift);
+        float3 seen = lerp(tex2D(Lens, look).rgb, tex2D(SceneBlur, look).rgb, lerp(0.35, 1.0, soft));
+        seen *= lerp(1.0, DropRim, smoothstep(1.0 - DropRimWidth, 1.0, slope));
+        float3 normal = float3(away * slope, h);
+        float shine = pow(saturate(dot(normal, normalize(float3(-0.25, -0.6, 0.75)))), lerp(ShineSharp, ShineSoft, soft));
+        return seen + Sky() * shine * DropShine * lerp(1.0, 0.5, soft);
+    }
+
+    // Frame with water on the glass, flat on the screen after the fisheye: specks and large drops, joined into blobs,
+    // show a wide view of the scene flipped, with a dark rim and the sky's shine, and large drops a bright crescent at
+    // the bottom; trails a faint smear. The stamp stays clear.
     float4 PS_Wet(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         float3 color = tex2Dfetch(Lens, int2(pos.xy)).rgb;
@@ -815,12 +848,14 @@ namespace DashCam
         }
         float soft = Byte(ByteDropFocus) / 255.0;
         float2 aspect = float2(Aspect, 1.0);
-        // Specks: the brighter scene above them, as a dot against dark surfaces and nearly nothing against the sky;
-        // streaked while they move. Searched along the streak, back toward where they are.
+        // Specks, streaked while they move, searched along the streak, back toward where they are; the one covering the
+        // pixel most is drawn.
         float air = Airflow();
         float side = SideAir();
         float2 search = -Tail(air * AirSpeed * float2(uv.x - 0.5, -1.0) + float2(side, 0.0)) / float2(Aspect, 1.0);
         float speck = 0.0;
+        float2 speckAt = float2(0.0, 0.0);
+        float speckE = 1.0;
         for (int k = 0; k < 3; k++)
         {
             int2 small = int2((uv + search * (k * 0.5)) * float2(SpecksX, SpecksY));
@@ -838,15 +873,21 @@ namespace DashCam
                     {
                         float edge = lerp(1.0 * BUFFER_RCP_HEIGHT, d.z * 0.6, soft);
                         float e = Shape((uv - d.xy) * aspect, d.z, d.w, Tail(SpeckVelocity(d, air, side)));
-                        speck = max(speck, saturate((1.0 - e) * d.z / edge) * lerp(0.55, 1.0, d.w));
+                        float c = saturate((1.0 - e) * d.z / edge) * lerp(0.55, 1.0, d.w);
+                        if (c > speck)
+                        {
+                            speck = c;
+                            speckAt = d.xy;
+                            speckE = e;
+                        }
                     }
                 }
             }
         }
         if (speck > 0.0)
         {
-            float3 above = tex2D(SceneBlur, uv - float2(0.0, 0.03)).rgb;
-            color = lerp(color, max(color * 0.85, above * 1.1), speck * 0.8);
+            float3 seen = DropSeen(speckAt, (uv - speckAt) * aspect, sqrt(saturate(1.0 - speckE * speckE)), soft);
+            color = lerp(color, saturate(seen), speck * lerp(1.0, 0.8, soft));
         }
         // Large drops, joined where they're close: each adds to a field, and water is where the field passes a lone
         // drop's edge value, so neighbors run together into one irregular blob.
@@ -888,9 +929,7 @@ namespace DashCam
             float edge = lerp(1.5, radius * BUFFER_HEIGHT * 0.35, soft);
             float cover = saturate((field - BlobEdge) * radius * BUFFER_HEIGHT / (0.95 * edge));
             float2 offset = (uv - center) * aspect;
-            float2 look = center - (uv - center) * DropView - float2(0.0, radius);
-            float3 seen = lerp(tex2D(Lens, look).rgb, tex2D(SceneBlur, look).rgb, lerp(0.35, 1.0, soft));
-            seen *= lerp(0.55, 1.05, smoothstep(0.0, 0.7, h));
+            float3 seen = DropSeen(center, offset / radius, h, soft);
             seen += (1.0 - h) * saturate(offset.y / radius) * 0.15;
             color = lerp(color, saturate(seen), cover * lerp(1.0, 0.8, soft));
         }
@@ -903,8 +942,7 @@ namespace DashCam
         return float4(saturate(color), 1.0);
     }
 
-    // One large drop on the glass in the middle of the screen. A drop is a small lens: it shows a shrunk, flipped view
-    // of the scene around it.
+    // One large drop on the glass in the middle of the screen, drawn as rain's drops are.
     float3 Drop(float2 uv, float3 color)
     {
         float2 size = BUFFER_SCREEN_SIZE;
@@ -915,17 +953,9 @@ namespace DashCam
         {
             return color;
         }
-        float h = sqrt(1.0 - r * r);
-        float3 normal = normalize(float3(d, h));
-        float2 look = 0.5 - d * radius * 2.5 / size;
-        float2 px = BUFFER_PIXEL_SIZE * 2.0;
-        float3 seen = (tex2D(Lens, look).rgb * 2.0 + tex2D(Lens, look + float2(px.x, 0.0)).rgb + tex2D(Lens, look - float2(px.x, 0.0)).rgb
-            + tex2D(Lens, look + float2(0.0, px.y)).rgb + tex2D(Lens, look - float2(0.0, px.y)).rgb) / 6.0;
-        // Darker where the surface turns away; a highlight from above left.
-        seen *= lerp(0.55, 1.0, smoothstep(0.0, 0.6, h));
-        seen += pow(saturate(dot(normal, normalize(float3(-0.4, -0.5, 0.8)))), 60.0) * 0.8;
+        float3 seen = DropSeen(float2(0.5, 0.5), d, sqrt(1.0 - r * r), Byte(ByteDropFocus) / 255.0);
         // Edge blended over 1.5 px.
-        return lerp(color, seen, saturate((1.0 - r) * radius / 1.5));
+        return lerp(color, saturate(seen), saturate((1.0 - r) * radius / 1.5));
     }
 
     // Bridge check: a bar for each ramp byte, its height the value read, green when exact and red when not; on the left,
