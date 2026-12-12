@@ -85,6 +85,20 @@ namespace DriftPhysics.Tests
             Assert.Equal(-6f, pose.Pitch, 3);
         }
 
+        [Fact]
+        public void FisheyeSetsTheDashCamsFovAndTiltButNotTheRearCams()
+        {
+            var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
+            var shots = new CarShots { DashMotion = DashMotion.Spring, Fisheye = true };
+            ShotPose dash = shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f);
+            Assert.Equal(shots.FisheyeRenderFov, dash.Fov, 3);
+            Assert.Equal(shots.FisheyeTilt, dash.Pitch, 3);
+            ShotPose rear = new CarShots { DashMotion = DashMotion.Spring, Fisheye = true }.Compute(CarShot.RearCam, car, ShotOffsets.None, 1f / 60f);
+            Assert.Equal(shots.DashFov, rear.Fov, 3);
+            shots.TestFov = 70f;
+            Assert.Equal(70f, shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f).Fov, 3);
+        }
+
         [Theory]
         [MemberData(nameof(Shots))]
         public void EveryZoomInRangeChangesView(int number)

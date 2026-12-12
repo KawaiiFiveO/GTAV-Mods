@@ -108,10 +108,15 @@ namespace DriftPhysics
         const float HighFov = 32f;
         /// <summary>Debug test: dash cam and rear bumper cam's field of view in place of DashFov, deg; 0 for off.</summary>
         public float TestFov;
-        float DashFovNow => TestFov > 0f ? TestFov : DashFov;
         /// <summary>Debug test: dash cam and rear bumper cam's tilt in place of DashTilt, deg, up positive; NaN for off.</summary>
         public float TestTilt = float.NaN;
-        float DashTiltNow => float.IsNaN(TestTilt) ? DashTilt : TestTilt;
+        /// <summary>Dash cam renders for DashCam.fx's fisheye, at FisheyeRenderFov, deg, tilted FisheyeTilt, deg, up positive.</summary>
+        public bool Fisheye;
+        public float FisheyeRenderFov = 95f, FisheyeTilt = 7f;
+
+        float DashFovFor(bool rear) => TestFov > 0f ? TestFov : Fisheye && !rear ? FisheyeRenderFov : DashFov;
+
+        float DashTiltFor(bool rear) => !float.IsNaN(TestTilt) ? TestTilt : Fisheye && !rear ? FisheyeTilt : DashTilt;
         /// <summary>Dash cam and rear bumper cam: Spring, or fixed to the body on Mount with a preset.</summary>
         public DashMotion DashMotion = DashMotion.Road;
         public readonly DashMount Mount = new DashMount();
@@ -260,18 +265,18 @@ namespace DriftPhysics
                         dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
                         dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
                         pose.Heading = dashHeading + o.Yaw;
-                        pose.Pitch = dashPitch + DashTiltNow + o.Pitch;
+                        pose.Pitch = dashPitch + DashTiltFor(rear) + o.Pitch;
                         pose.Roll = dashRoll;
                     }
                     else
                     {
                         Mount.Preset = DashMotion == DashMotion.Track ? TrackPreset : RoadPreset;
-                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashTiltNow + o.Pitch, car.Rough, car.Contact, dt,
+                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashTiltFor(rear) + o.Pitch, car.Rough, car.Contact, dt,
                             out pose.Heading, out pose.Pitch, out pose.Roll);
                         pose.Position += car.Up * Mount.Rise;
                     }
                     pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
-                    pose.Fov = DashFovNow * o.Zoom;
+                    pose.Fov = DashFovFor(rear) * o.Zoom;
                     break;
                 case CarShot.PoleCam:
                     pose = PoleCam(car, length, o, dt);
@@ -300,7 +305,7 @@ namespace DriftPhysics
         /// </summary>
         public float ClampZoom(CarShot shot, float zoom, float min, float max)
         {
-            float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFovNow : shot == CarShot.High ? HighFov
+            float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFovFor(shot == CarShot.RearCam) : shot == CarShot.High ? HighFov
                 : shot == CarShot.PoleCam ? PoleFov : 0f;
             if (fov > 0f)
             {

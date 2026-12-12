@@ -236,6 +236,12 @@ namespace DriftPhysics
             get => motion.TestTilt;
             set => motion.TestTilt = value;
         }
+        /// <summary>Dash cam renders for DashCam.fx's fisheye.</summary>
+        public bool Fisheye
+        {
+            get => motion.Fisheye;
+            set => motion.Fisheye = value;
+        }
         /// <summary>Debug test on every shot: the camera's motion blur, 0 to 1; NaN for off.</summary>
         public float TestMotionBlur = float.NaN;
         /// <summary>Camera's motion blur by day and at night, 0 to 1, as a longer exposure at night.</summary>
@@ -302,6 +308,8 @@ namespace DriftPhysics
             dashBack = Clamp(ini.GetValue("CarCamera", "DashBack", 0.08f), -1f, 1.5f);
             motion.DashFov = Clamp(ini.GetValue("CarCamera", "DashFov", 62f), 30f, 120f);
             motion.DashTilt = Clamp(ini.GetValue("CarCamera", "DashTilt", -4f), -30f, 30f);
+            motion.FisheyeRenderFov = Clamp(ini.GetValue("DashCam", "FisheyeRenderFov", 95f), 60f, 120f);
+            motion.FisheyeTilt = Clamp(ini.GetValue("DashCam", "FisheyeTilt", 7f), -30f, 30f);
             rearUp = Clamp(ini.GetValue("CarCamera", "RearUp", 0.25f), -1f, 1.5f);
             rearForward = Clamp(ini.GetValue("CarCamera", "RearForward", 0.1f), -1f, 1.5f);
             // The mount is found again for the new numbers.
