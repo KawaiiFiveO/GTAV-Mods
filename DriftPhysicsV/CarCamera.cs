@@ -242,6 +242,12 @@ namespace DriftPhysics
             get => motion.Fisheye;
             set => motion.Fisheye = value;
         }
+        /// <summary>Fisheye's field of view across the screen, deg.</summary>
+        public float FisheyeFov
+        {
+            get => motion.FisheyeFov;
+            set => motion.FisheyeFov = value;
+        }
         /// <summary>Debug test on every shot: the camera's motion blur, 0 to 1; NaN for off.</summary>
         public float TestMotionBlur = float.NaN;
         /// <summary>Camera's motion blur by day and at night, 0 to 1, as a longer exposure at night.</summary>
@@ -589,6 +595,7 @@ namespace DriftPhysics
             {
                 return;
             }
+            motion.Aspect = GTA.UI.Screen.AspectRatio;
             Ped player = Game.Player.Character;
             bool allowed = car != null && car.Exists() && !car.IsDead && player.IsInVehicle(car) && !player.IsDead
                 && !Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE) && !Function.Call<bool>(Hash.IS_PLAYER_SWITCH_IN_PROGRESS);

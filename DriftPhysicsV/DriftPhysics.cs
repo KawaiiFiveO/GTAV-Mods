@@ -248,6 +248,7 @@ namespace DriftPhysics
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
             carCamera.Fisheye = shaderBridge.FisheyeOn;
+            carCamera.FisheyeFov = shaderBridge.FisheyeFov;
             carCamera.Update(state.Vehicle, MenuOpen);
             bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
             nightLook.Update(dashCam, carCamera.Active);

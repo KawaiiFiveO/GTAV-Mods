@@ -91,12 +91,37 @@ namespace DriftPhysics.Tests
             var car = new CarPose { Up = Vector3.WorldUp, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f) };
             var shots = new CarShots { DashMotion = DashMotion.Spring, Fisheye = true };
             ShotPose dash = shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f);
-            Assert.Equal(shots.FisheyeRenderFov, dash.Fov, 3);
+            Assert.Equal(Math.Max(shots.FisheyeRenderFov, CarShots.FisheyeFill(shots.FisheyeFov, shots.Aspect)), dash.Fov, 3);
             Assert.Equal(shots.FisheyeTilt, dash.Pitch, 3);
+            shots.FisheyeRenderFov = 99f;
+            Assert.Equal(99f, shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f).Fov, 3);
             ShotPose rear = new CarShots { DashMotion = DashMotion.Spring, Fisheye = true }.Compute(CarShot.RearCam, car, ShotOffsets.None, 1f / 60f);
             Assert.Equal(shots.DashFov, rear.Fov, 3);
             shots.TestFov = 70f;
             Assert.Equal(70f, shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f).Fov, 3);
+        }
+
+        /// <summary>DashCam.fx's fisheye on a frame of FisheyeFill: the corner's place in the frame, 1 at its corner.</summary>
+        [Theory]
+        [InlineData(16f / 9f, 115f)]
+        [InlineData(16f / 9f, 100f)]
+        [InlineData(16f / 10f, 100f)]
+        [InlineData(16f / 10f, 115f)]
+        [InlineData(21f / 9f, 120f)]
+        [InlineData(16f / 9f, 160f)]
+        public void FisheyeFillReachesTheCornersAndNoFarther(float aspect, float fisheyeFov)
+        {
+            double corner = Math.Sqrt(aspect * aspect + 1.0) / 2.0;
+            double theta = corner / aspect * fisheyeFov * Math.PI / 180.0;
+            double Reach(float fov) => Math.Tan(theta) * 0.5 / Math.Tan(fov * Math.PI / 360.0) / corner;
+            float fill = CarShots.FisheyeFill(fisheyeFov, aspect);
+            if (fill >= CarShots.MaxFov)
+            {
+                Assert.Equal(CarShots.MaxFov, fill, 3);
+                return;
+            }
+            Assert.True(Reach(fill) <= 1.0, $"{Reach(fill)} at {fill} deg");
+            Assert.True(Reach(fill - 0.2f) > 1.0, $"{Reach(fill - 0.2f)} at {fill - 0.2f} deg");
         }
 
         [Theory]

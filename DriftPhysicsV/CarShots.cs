@@ -110,11 +110,35 @@ namespace DriftPhysics
         public float TestFov;
         /// <summary>Debug test: dash cam and rear bumper cam's tilt in place of DashTilt, deg, up positive; NaN for off.</summary>
         public float TestTilt = float.NaN;
-        /// <summary>Dash cam renders for DashCam.fx's fisheye, at FisheyeRenderFov, deg, tilted FisheyeTilt, deg, up positive.</summary>
+        /// <summary>
+        /// Dash cam renders for DashCam.fx's fisheye, of FisheyeFov across the screen, deg, at Aspect, width over height: at
+        /// FisheyeRenderFov, deg, or wider where the fisheye would reach past its corners; tilted FisheyeTilt, deg, up positive.
+        /// </summary>
         public bool Fisheye;
-        public float FisheyeRenderFov = 95f, FisheyeTilt = 7f;
+        public float FisheyeRenderFov = 95f, FisheyeTilt = 7f, FisheyeFov = 115f, Aspect = 16f / 9f;
+        /// <summary>Field of view added to the fisheye's fit, deg; more than the bridge's rounding to hundredths.</summary>
+        const float FillMargin = 0.05f;
 
-        float DashFovFor(bool rear) => TestFov > 0f ? TestFov : Fisheye && !rear ? FisheyeRenderFov : DashFov;
+        float DashFovFor(bool rear) => TestFov > 0f ? TestFov
+            : Fisheye && !rear ? Math.Max(FisheyeRenderFov, FisheyeFill(FisheyeFov, Aspect)) : DashFov;
+
+        /// <summary>
+        /// Smallest vertical field of view, deg, of a frame that DashCam.fx's equidistant fisheye, fisheyeFov across the
+        /// screen, deg, fills to the corners at aspect, width over height; with FillMargin, at most MaxFov.
+        /// </summary>
+        public static float FisheyeFill(float fisheyeFov, float aspect)
+        {
+            // Half the diagonal, in screen heights, and the angle the fisheye puts at the corner.
+            double corner = Math.Sqrt(aspect * aspect + 1.0) / 2.0;
+            double theta = corner / aspect * fisheyeFov * Math.PI / 180.0;
+            // The shader shows black past 89 deg.
+            if (theta >= 89.0 * Math.PI / 180.0)
+            {
+                return MaxFov;
+            }
+            double half = Math.Atan(0.5 * Math.Tan(theta) / corner);
+            return (float)Math.Min(MaxFov, half * 360.0 / Math.PI + FillMargin);
+        }
 
         float DashTiltFor(bool rear) => !float.IsNaN(TestTilt) ? TestTilt : Fisheye && !rear ? FisheyeTilt : DashTilt;
         /// <summary>Dash cam and rear bumper cam: Spring, or fixed to the body on Mount with a preset.</summary>
