@@ -2,12 +2,13 @@
 
 usage: build_gauge_textures.py <out_dir> [<cs_file>]
 
-Writes face, rpm_glow, nitro_glow, health_glow, line, needle, glyphs, glyphs_shadow, bottle, wrench, blob, and dot to
-out_dir as uncompressed DDS files, with preview.png and preview_nitro.png: the gauge put together from them. With
-cs_file, also writes the C# constants, normally DriftPhysicsV/GaugeTextures.cs.
+Writes face, rpm_glow, nitro_glow, health_glow, line, needle, glyphs, glyphs_shadow, bottle, wrench, blob, dot, and the
+dash cam stamp's stamp and stamp_shadow to out_dir as uncompressed DDS files, with preview.png and preview_nitro.png: the
+gauge put together from them; and stamp_preview.png. With cs_file, also writes the C# constants, normally
+DriftPhysicsV/GaugeTextures.cs.
 
 Sizes are in pixels of a 720-high screen at gauge scale 1, from the gauge's center; angles are degrees clockwise from
-12 o'clock. Needs Pillow and NumPy, and OPTIEdgarBold-Extended.otf next to this script.
+12 o'clock. Needs Pillow and NumPy, and OPTIEdgarBold-Extended.otf and Iosevka-Light.ttf next to this script.
 """
 import math
 import os
@@ -20,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "OPTIEdgarBold-Extended.otf")
 WIDEN = 1.0
+STAMP_FONT = os.path.join(HERE, "Iosevka-Light.ttf")
 
 # Texels per pixel for sharp textures: sharp at 1440p.
 S = 2
@@ -68,6 +70,13 @@ BOLT_SCALE = 0.7  # lightning bolt's size in the bottle
 BOTTLE_TOP, BOTTLE_BOTTOM = 0.5, 39.5  # the bottle's ink on its 20 × 40 grid, top of the valve to bottom of the body
 GLYPH_CAP, WORD_CAP = 48, 12  # texels
 GLYPH_PAD = 8  # texels around each glyph, room for its shadow
+# Stamp: printable ASCII and the degree sign, monospaced, in cells of a fixed grid; cap height and padding in texels,
+# stretched across by STAMP_WIDEN.
+STAMP_CHARS = "".join(chr(c) for c in range(32, 127)) + "\u00b0"
+STAMP_CAP, STAMP_PAD, STAMP_WIDEN = 40, 8, 1.1
+STAMP_WIDTH = 1024
+STAMP_SHADOW_SIGMA = 1.0  # pixels, at a cap of STAMP_SHADOW_CAP pixels
+STAMP_SHADOW_CAP = 22.0
 
 
 def angle_of(dx, dy):
@@ -343,6 +352,63 @@ def glyphs():
     return Image.fromarray(img), Image.fromarray(shadow), rects, (width, height)
 
 
+def stamp():
+    """
+    Atlases of the stamp's characters, each centered in its cell on a shared baseline, and of their shadows. Returns
+    both images and the layout: columns, cell width and height, advance, and baseline from the cell's top, in texels.
+    """
+    probe = ImageFont.truetype(STAMP_FONT, 1000)
+    cap_units = -probe.getbbox("H", anchor="ls")[1]
+    ascent, descent = probe.getmetrics()
+    em = STAMP_CAP * 1000 / cap_units
+    advance = probe.getlength("0") / 1000 * em * STAMP_WIDEN
+    cell_w = int(math.ceil(advance)) + 2 * STAMP_PAD
+    cell_h = int(math.ceil((ascent + descent) / 1000 * em)) + 2 * STAMP_PAD
+    baseline = STAMP_PAD + ascent / 1000 * em
+    columns = STAMP_WIDTH // cell_w
+    rows = int(math.ceil(len(STAMP_CHARS) / columns))
+    height = 1 << max(5, int(math.ceil(math.log2(rows * cell_h))))
+    # Drawn four times larger, stretched across, and scaled down.
+    font = ImageFont.truetype(STAMP_FONT, int(round(em * 4)))
+    mask = np.zeros((height, STAMP_WIDTH))
+    for i, ch in enumerate(STAMP_CHARS):
+        big = Image.new("L", (int(round(cell_w * 4 / STAMP_WIDEN)), cell_h * 4), 0)
+        ImageDraw.Draw(big).text((big.width / 2, baseline * 4), ch, font=font, fill=255, anchor="ms")
+        small = np.asarray(big.resize((cell_w, cell_h), Image.LANCZOS), dtype=float) / 255.0
+        row, col = divmod(i, columns)
+        mask[row * cell_h:(row + 1) * cell_h, col * cell_w:(col + 1) * cell_w] = small
+    sigma = STAMP_SHADOW_SIGMA * STAMP_CAP / STAMP_SHADOW_CAP
+    img = np.zeros((height, STAMP_WIDTH, 4), dtype=np.uint8)
+    img[..., :3] = 255
+    img[..., 3] = (np.clip(mask, 0, 1) * 255 + 0.5).astype(np.uint8)
+    shadow = np.zeros((height, STAMP_WIDTH, 4), dtype=np.uint8)
+    shadow[..., 3] = (blur(mask, sigma) * 255 + 0.5).astype(np.uint8)
+    layout = (columns, cell_w, cell_h, advance, baseline)
+    return Image.fromarray(img), Image.fromarray(shadow), layout
+
+
+def stamp_preview(textures, layout, path):
+    """The stamp in the VIOFO A329S layout at 1440p, as text over a mid-grey picture, as StampDraw draws it."""
+    columns, cell_w, cell_h, advance, baseline = layout
+    w, h, cap = 2560, 80, 22.0
+    out = Image.new("RGBA", (w, h), (90, 92, 96, 255))
+    k = cap / STAMP_CAP
+    for text, x, align in (("025MPH", 40, 0), ("DPV V180R", w / 2, 0.5), ("06/29/2025 09:38:22 PM", w - 40, 1)):
+        left = x - len(text) * advance * k * align
+        for tex, color, alpha in (("stamp_shadow", (0, 0, 0), 0.5), ("stamp", (240, 240, 240), 1.0)):
+            for i, ch in enumerate(text):
+                row, col = divmod(STAMP_CHARS.index(ch), columns)
+                cell = textures[tex].crop((col * cell_w, row * cell_h, (col + 1) * cell_w, (row + 1) * cell_h))
+                cell = cell.resize((int(round(cell_w * k)), int(round(cell_h * k))), Image.LANCZOS)
+                arr = np.asarray(cell, dtype=float)
+                arr[..., :3] = color
+                arr[..., 3] *= alpha
+                cx = left + (i + 0.5) * advance * k
+                out.alpha_composite(Image.fromarray(arr.astype(np.uint8)),
+                                    (int(round(cx - cell.width / 2)), int(round(h - 20 - baseline * k))))
+    out.convert("RGB").save(path)
+
+
 def icon(draw_fn):
     big = Image.new("L", (ICON * 4, ICON * 4), 0)
     draw_fn(ImageDraw.Draw(big), ICON * 4)
@@ -481,8 +547,10 @@ def preview(textures, rects, glyph_size, state, path):
     out.convert("RGB").save(path)
 
 
-def write_cs(path, rects, glyph_size):
+def write_cs(path, rects, glyph_size, stamp_layout, stamp_size):
     gw, gh = glyph_size
+    columns, cell_w, cell_h, advance, baseline = stamp_layout
+    sw, sh = stamp_size
     lines = [
         "// Generated by DriftPhysicsV/gauge/build_gauge_textures.py; edit that script and run it again.",
         "",
@@ -510,6 +578,16 @@ def write_cs(path, rects, glyph_size):
         f"        public const float WrenchRadius = {WRENCH_R}f, WrenchAngle = {WRENCH_ANGLE}f, WrenchSize = {WRENCH_SIZE}f;",
         f"        public const int TextShadowAlpha = {round(SHADOW_ALPHA * 255)};",
         f"        public const int LineWidth = {LINE_TEX[0]}, LineHeight = {LINE_TEX[1]}, AtlasSize = {ATLAS}, AtlasCell = {CELL};",
+        "",
+        "        /// <summary>",
+        "        /// Stamp's characters in stamp.dds and stamp_shadow.dds, in cells of StampColumns columns: each cell's size in UV,",
+        "        /// and its width and height, the advance, and the baseline from the cell's top, over cap height.",
+        "        /// </summary>",
+        f'        public const string StampChars = "{STAMP_CHARS[:-1].replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}\\u00b0";',
+        f"        public const int StampColumns = {columns}, StampWidth = {sw}, StampHeight = {sh};",
+        f"        public const float StampCellU = {cell_w / sw:.6f}f, StampCellV = {cell_h / sh:.6f}f;",
+        f"        public const float StampCellWidth = {cell_w / STAMP_CAP:.6f}f, StampCellHeight = {cell_h / STAMP_CAP:.6f}f;",
+        f"        public const float StampAdvance = {advance / STAMP_CAP:.6f}f, StampBaseline = {baseline / STAMP_CAP:.6f}f;",
         "",
         "        /// <summary>",
         "        /// Glyphs in glyphs.dds and glyphs_shadow.dds: u1, v1, u2, v2, width over height, height over cap height, and",
@@ -544,12 +622,14 @@ def main():
         "dot": dot(),
     }
     textures["glyphs"], textures["glyphs_shadow"], rects, glyph_size = glyphs()
+    textures["stamp"], textures["stamp_shadow"], stamp_layout = stamp()
     for name, img in textures.items():
         write_dds(img, os.path.join(out_dir, name + ".dds"))
     preview(textures, rects, glyph_size, (0.72, 0.6, 0.7, 125, 3, False), os.path.join(out_dir, "preview.png"))
     preview(textures, rects, glyph_size, (0.95, 0.35, 0.7, 186, 4, True), os.path.join(out_dir, "preview_nitro.png"))
+    stamp_preview(textures, stamp_layout, os.path.join(out_dir, "stamp_preview.png"))
     if len(sys.argv) > 2:
-        write_cs(sys.argv[2], rects, glyph_size)
+        write_cs(sys.argv[2], rects, glyph_size, stamp_layout, textures["stamp"].size)
     print("wrote", ", ".join(sorted(textures)), "to", out_dir)
 
 

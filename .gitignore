@@ -19,6 +19,7 @@ backups/
 # Gauge textures drawn by build_gauge_textures.py; packed into driftgauge.ytd
 DriftPhysicsV/gauge/textures/
 DriftPhysicsV/gauge/*.otf
+DriftPhysicsV/gauge/*.ttf
 
 # Drift effect textures drawn by build_driftfx_textures.py; packed into driftfx.ytd
 DriftPhysicsV/driftfx/textures/

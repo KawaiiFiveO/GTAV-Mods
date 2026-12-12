@@ -26,6 +26,16 @@ namespace DriftPhysics
         public const int LineWidth = 8, LineHeight = 8, AtlasSize = 1024, AtlasCell = 102;
 
         /// <summary>
+        /// Stamp's characters in stamp.dds and stamp_shadow.dds, in cells of StampColumns columns: each cell's size in UV,
+        /// and its width and height, the advance, and the baseline from the cell's top, over cap height.
+        /// </summary>
+        public const string StampChars = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u00b0";
+        public const int StampColumns = 22, StampWidth = 1024, StampHeight = 512;
+        public const float StampCellU = 0.044922f, StampCellV = 0.166016f;
+        public const float StampCellWidth = 1.150000f, StampCellHeight = 2.125000f;
+        public const float StampAdvance = 0.748299f, StampBaseline = 1.512925f;
+
+        /// <summary>
         /// Glyphs in glyphs.dds and glyphs_shadow.dds: u1, v1, u2, v2, width over height, height over cap height, and
         /// padding on each side over cap height.
         /// </summary>
