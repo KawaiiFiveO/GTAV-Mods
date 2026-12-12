@@ -3,6 +3,7 @@
 using System;
 using System.Drawing;
 using GTA;
+using GTA.Math;
 using GTA.Native;
 
 namespace DriftPhysics
@@ -23,12 +24,24 @@ namespace DriftPhysics
         const int DrawOrderLast = 8, DrawOrderDefault = 4;
         const Hash GetActualScreenResolution = (Hash)0x873C9F3104101DD3;
         const Hash GetFinalRenderedCamFov = (Hash)0x80EC114669DAEFF4;
+        const Hash GetRainLevel = (Hash)0x96695E368AD855F3;
+        /// <summary>Height of the shelter check above the car, m, and frames between checks.</summary>
+        const float ShelterHeight = 40f;
+        const int ShelterEvery = 4;
 
         /// <summary>ReShade with DashCam.fx is installed; without it, the bridge's blocks would show.</summary>
         public bool On;
         public DashLens Lens;
         /// <summary>Fisheye's field of view across the screen, deg; and the lamp centers' and glare's strengths, 0 to 1.</summary>
         public float FisheyeFov = 115f, LampClip = 1f, Glare = 1f;
+
+        /// <summary>Rain on the dash cam's glass; the rain level's multiple, and the drops' softness, 0 to 1.</summary>
+        public bool RainOn = true;
+        public float RainAmount = 1f, DropFocus = 0.5f;
+
+        readonly GlassMotion motion = new GlassMotion();
+        int shelterFrame;
+        bool sheltered;
 
         /// <summary>The dash cam renders for the fisheye.</summary>
         public bool FisheyeOn => On && Lens == DashLens.Fisheye;
@@ -41,14 +54,19 @@ namespace DriftPhysics
             FisheyeFov = CarShots.Clamp(ini.GetValue("DashCam", "FisheyeFov", 115f), 90f, 180f);
             LampClip = CarShots.Clamp(ini.GetValue("DashCam", "LampClip", 1f), 0f, 1f);
             Glare = CarShots.Clamp(ini.GetValue("DashCam", "Glare", 1f), 0f, 1f);
+            RainOn = ini.GetValue("DashCam", "Rain", true);
+            RainAmount = CarShots.Clamp(ini.GetValue("DashCam", "RainAmount", 1f), 0f, 2f);
+            DropFocus = CarShots.Clamp(ini.GetValue("DashCam", "DropFocus", 0.5f), 0f, 1f);
         }
 
         /// <summary>
         /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, lookView the night look's
         /// views, tests Render test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's strip,
-        /// kept flat under the fisheye.
+        /// kept flat under the fisheye; car the car the camera shows, for the drops; testRain Render test's rain level, 0 to
+        /// 1, or negative for off.
         /// </summary>
-        public void Update(bool dashCam, bool lookView, float darkness, BridgeFlags tests, float testFisheye, RectangleF stampArea)
+        public void Update(bool dashCam, bool lookView, float darkness, BridgeFlags tests, float testFisheye, RectangleF stampArea,
+            Vehicle car, float testRain)
         {
             BridgeFlags flags = tests | (dashCam ? BridgeFlags.DashCam : BridgeFlags.None);
             float fisheye = 0f;
@@ -68,6 +86,16 @@ namespace DriftPhysics
             {
                 flags |= BridgeFlags.Effects;
             }
+            bool rain = (On && RainOn && dashCam) || testRain >= 0f;
+            if (rain && car != null && car.Exists())
+            {
+                flags |= BridgeFlags.Rain;
+                motion.Update(car.Velocity, car.ForwardVector, car.RightVector, Game.LastFrameTime);
+            }
+            else
+            {
+                motion.Reset();
+            }
             if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None)
             {
                 return;
@@ -85,8 +113,29 @@ namespace DriftPhysics
                 StampY = stampArea.Y,
                 StampWidth = stampArea.Width,
                 StampHeight = stampArea.Height,
+                DropFocus = DropFocus,
             };
+            if ((flags & BridgeFlags.Rain) != 0)
+            {
+                data.Speed = motion.Speed;
+                data.SideSpeed = motion.SideSpeed;
+                data.AccelForward = motion.AccelForward;
+                data.AccelSide = motion.AccelSide;
+                data.Rain = testRain >= 0f ? testRain : RainLevel(car) * RainAmount;
+            }
             Draw(data.Encode());
+        }
+
+        /// <summary>The game's rain level, 0 to 1; 0 under a roof, bridge, or tunnel, checked every few frames.</summary>
+        float RainLevel(Vehicle car)
+        {
+            if (++shelterFrame >= ShelterEvery)
+            {
+                shelterFrame = 0;
+                Vector3 top = car.Position + Vector3.WorldUp * 2f;
+                sheltered = World.Raycast(top, top + Vector3.WorldUp * ShelterHeight, IntersectFlags.Map, car).DidHit;
+            }
+            return sheltered ? 0f : Function.Call<float>(GetRainLevel);
         }
 
         /// <summary>Draws the bytes as blocks of exact colors, on whole pixels, over everything else.</summary>

@@ -22,6 +22,8 @@ namespace DriftPhysics
         public bool Bridge, Drop;
         /// <summary>Fisheye's horizontal field of view, deg; 0 is off.</summary>
         public float Fisheye;
+        /// <summary>Rain on the glass, 0 to 1, in place of the weather's; negative is off.</summary>
+        public float Rain = -1f;
         /// <summary>Index in Modifiers; -1 is off.</summary>
         public int Modifier = -1;
         public float ModifierStrength = 1f;

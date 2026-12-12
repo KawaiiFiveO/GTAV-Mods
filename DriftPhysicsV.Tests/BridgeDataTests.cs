@@ -18,6 +18,17 @@ namespace DriftPhysics.Tests
             Assert.Equal((byte)(BridgeFlags.DashCam | BridgeFlags.Effects), bytes[4]);
         }
 
+        [Theory]
+        [InlineData(0f, 0)]
+        [InlineData(0.5f, 128)]
+        [InlineData(1f, 255)]
+        [InlineData(2f, 255)]
+        [InlineData(float.NaN, 0)]
+        public void DropFocusInTheHeadersLastByte(float focus, int value)
+        {
+            Assert.Equal(value, new BridgeData { DropFocus = focus }.Encode()[5]);
+        }
+
         [Fact]
         public void HoldsEveryField()
         {

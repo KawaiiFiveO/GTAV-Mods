@@ -14,6 +14,7 @@ namespace DriftPhysics
         TestDrop = 4,
         Fisheye = 8,
         Effects = 16,
+        Rain = 32,
     }
 
     /// <summary>
@@ -31,6 +32,8 @@ namespace DriftPhysics
         public const int Fields = 17;
 
         public BridgeFlags Flags;
+        /// <summary>Drops' softness, 0 for sharp to 1 for a dashcam focused far away; in the header's spare byte.</summary>
+        public float DropFocus;
         /// <summary>Vertical field of view of the frame, deg; and the fisheye's horizontal one.</summary>
         public float RenderFov, FisheyeFov;
         /// <summary>Night's share, and the lamp centers' and glare's strengths, 0 to 1.</summary>
@@ -46,13 +49,14 @@ namespace DriftPhysics
         public float StampX, StampY, StampWidth, StampHeight;
 
         /// <summary>
-        /// Magic; version, flags, and a spare byte; Fields values of two bytes, high first: FOVs in hundredths of a degree,
+        /// Magic; version, flags, and DropFocus in 255ths; Fields values of two bytes, high first: FOVs in hundredths of a degree,
         /// shares in 65535ths, speeds in hundredths of a km/h and accelerations in thousandths of a g from 32768 for 0,
         /// FrameTime in hundredths of a ms; with TestBridge, each byte from 0 to 255.
         /// </summary>
         public byte[] Encode()
         {
-            var bytes = new List<byte>(Magic) { Version, (byte)Flags, 0 };
+            float focus = float.IsNaN(DropFocus) ? 0f : Math.Max(0f, Math.Min(1f, DropFocus));
+            var bytes = new List<byte>(Magic) { Version, (byte)Flags, (byte)Math.Round(focus * 255f) };
             Add(bytes, RenderFov * 100f);
             Add(bytes, FisheyeFov * 100f);
             Add(bytes, Darkness * 65535f);

@@ -255,7 +255,8 @@ namespace DriftPhysics
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
             bool lookView = nightLook.InView(dashCam, carCamera.Active);
             stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, shaderBridge.FisheyeOn && dashCam, config.SpeedMph, replay.Playing);
-            shaderBridge.Update(dashCam, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area);
+            shaderBridge.Update(dashCam, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area,
+                carCamera.Subject ?? state.Vehicle, renderTest.Rain);
             // The fisheye would curve the overlay with the picture.
             bool overlayHidden = carCamera.HidesOverlay || (shaderBridge.FisheyeOn && dashCam);
             telemetry.Hidden = overlayHidden;
@@ -485,6 +486,8 @@ namespace DriftPhysics
             m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
+            m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestRains, renderTest.Rain)), i => renderTest.Rain = TestRains[i]);
             m.AddChoice("Test modifier", "Timecycle modifier from the INI's TestModifiers.", () => new[] { "Off" }.Concat(renderTest.Modifiers).ToArray(),
                 () => renderTest.Modifier + 1, i => renderTest.Modifier = i - 1);
             m.AddChoice("Modifier strength", "Test modifier's strength.", TestStrengths.Select(Choice).ToArray(),
@@ -497,6 +500,7 @@ namespace DriftPhysics
         }
 
         static readonly float[] TestFisheyes = { 0f, 100f, 105f, 110f, 115f, 120f };
+        static readonly float[] TestRains = { -1f, 0f, 0.25f, 0.5f, 1f };
         static readonly float[] TestStrengths = { 0.1f, 0.25f, 0.5f, 0.75f, 1f };
         /// <summary>Test motion blur's values; NaN is off.</summary>
         static readonly float[] TestBlurs = { float.NaN, 0f, 0.25f, 0.5f, 0.75f, 1f };
@@ -596,6 +600,8 @@ namespace DriftPhysics
                 new[] { "Off", "Burned in", "Exported", "Both" }, () => (int)stamp.Mode, i => Save("Stamp", "Stamp", (stamp.Mode = (StampMode)i).ToString()));
             shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. The fisheye always uses the strip.",
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
+            shotMenu.AddToggle("Rain on glass", "Drops on the dash cam's glass when it rains. Needs ReShade effects.",
+                () => shaderBridge.RainOn, on => Save("DashCam", "Rain", shaderBridge.RainOn = on));
             shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
                 {
