@@ -12,34 +12,64 @@ namespace DriftPhysics
         DashCam = 1,
         TestBridge = 2,
         TestDrop = 4,
-        TestFisheye = 8,
+        Fisheye = 8,
+        Effects = 16,
     }
 
     /// <summary>
-    /// Values for the ReShade shaders in shaders/, as bytes in the colors of square blocks along the screen's top edge from
-    /// its left corner, 3 to a block, red first. The first block is Magic. Layout matches DashCamTest.fx.
+    /// Values for the ReShade shader DashCam.fx in shaders/, as bytes in the colors of square blocks along the screen's top
+    /// edge from its left corner, 3 to a block, red first. The first block is Magic. Layout matches DashCam.fx.
     /// </summary>
     sealed class BridgeData
     {
         /// <summary>Width and height of a block, px.</summary>
         public const int BlockPixels = 4;
-        public const byte Version = 1;
+        public const byte Version = 2;
         /// <summary>Colors that mark the bridge; rare in a frame.</summary>
         public static readonly byte[] Magic = { 0xD1, 0x7E, 0x29 };
+        /// <summary>Two-byte fields after the header, in Encode's order.</summary>
+        public const int Fields = 17;
 
         public BridgeFlags Flags;
         /// <summary>Vertical field of view of the frame, deg; and the fisheye's horizontal one.</summary>
         public float RenderFov, FisheyeFov;
+        /// <summary>Night's share, and the lamp centers' and glare's strengths, 0 to 1.</summary>
+        public float Darkness, LampClip, Glare;
+        /// <summary>Car's speed forward and sideways, km/h; its acceleration forward and sideways, g.</summary>
+        public float Speed, SideSpeed, AccelForward, AccelSide;
+        /// <summary>Rain on the glass and the wiper's phase, 0 to 1; the wiper's mode.</summary>
+        public float Rain, WiperPhase;
+        public int WiperMode;
+        /// <summary>Frame's length in game time, ms.</summary>
+        public float FrameTime;
+        /// <summary>Stamp's area, in fractions of the screen: left, top, width, and height.</summary>
+        public float StampX, StampY, StampWidth, StampHeight;
 
         /// <summary>
-        /// Magic; version, flags, and a spare byte; RenderFov and FisheyeFov in hundredths of a degree, high byte first; with
-        /// TestBridge, each byte from 0 to 255.
+        /// Magic; version, flags, and a spare byte; Fields values of two bytes, high first: FOVs in hundredths of a degree,
+        /// shares in 65535ths, speeds in hundredths of a km/h and accelerations in thousandths of a g from 32768 for 0,
+        /// FrameTime in hundredths of a ms; with TestBridge, each byte from 0 to 255.
         /// </summary>
         public byte[] Encode()
         {
             var bytes = new List<byte>(Magic) { Version, (byte)Flags, 0 };
-            AddFixed(bytes, RenderFov);
-            AddFixed(bytes, FisheyeFov);
+            Add(bytes, RenderFov * 100f);
+            Add(bytes, FisheyeFov * 100f);
+            Add(bytes, Darkness * 65535f);
+            Add(bytes, LampClip * 65535f);
+            Add(bytes, Glare * 65535f);
+            Add(bytes, Speed * 100f);
+            Add(bytes, 32768f + SideSpeed * 100f);
+            Add(bytes, 32768f + AccelForward * 1000f);
+            Add(bytes, 32768f + AccelSide * 1000f);
+            Add(bytes, Rain * 65535f);
+            Add(bytes, WiperPhase * 65535f);
+            Add(bytes, WiperMode);
+            Add(bytes, FrameTime * 100f);
+            Add(bytes, StampX * 65535f);
+            Add(bytes, StampY * 65535f);
+            Add(bytes, StampWidth * 65535f);
+            Add(bytes, StampHeight * 65535f);
             if ((Flags & BridgeFlags.TestBridge) != 0)
             {
                 for (int i = 0; i < 256; i++)
@@ -53,9 +83,9 @@ namespace DriftPhysics
         /// <summary>Blocks that carry the bytes; the last is padded with 0.</summary>
         public static int Blocks(int bytes) => (bytes + 2) / 3;
 
-        static void AddFixed(List<byte> bytes, float value)
+        static void Add(List<byte> bytes, float value)
         {
-            int v = float.IsNaN(value) ? 0 : (int)Math.Round(Math.Max(0f, Math.Min(655.35f, value)) * 100f);
+            int v = float.IsNaN(value) ? 0 : (int)Math.Round(Math.Max(0f, Math.Min(65535f, value)));
             bytes.Add((byte)(v >> 8));
             bytes.Add((byte)v);
         }

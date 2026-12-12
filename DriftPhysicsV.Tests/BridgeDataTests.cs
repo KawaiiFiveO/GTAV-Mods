@@ -5,31 +5,58 @@ namespace DriftPhysics.Tests
 {
     public class BridgeDataTests
     {
+        const int Header = 6;
+
+        static int Field(byte[] bytes, int index) => bytes[Header + 2 * index] << 8 | bytes[Header + 2 * index + 1];
+
         [Fact]
         public void StartsWithMagicVersionAndFlags()
         {
-            byte[] bytes = new BridgeData { Flags = BridgeFlags.DashCam | BridgeFlags.TestDrop }.Encode();
+            byte[] bytes = new BridgeData { Flags = BridgeFlags.DashCam | BridgeFlags.Effects }.Encode();
             Assert.Equal(BridgeData.Magic, bytes.Take(3));
             Assert.Equal(BridgeData.Version, bytes[3]);
-            Assert.Equal((byte)(BridgeFlags.DashCam | BridgeFlags.TestDrop), bytes[4]);
+            Assert.Equal((byte)(BridgeFlags.DashCam | BridgeFlags.Effects), bytes[4]);
+        }
+
+        [Fact]
+        public void HoldsEveryField()
+        {
+            Assert.Equal(Header + 2 * BridgeData.Fields, new BridgeData().Encode().Length);
         }
 
         [Fact]
         public void FovsInHundredthsHighByteFirst()
         {
             byte[] bytes = new BridgeData { RenderFov = 95f, FisheyeFov = 115.5f }.Encode();
-            Assert.Equal(9500, bytes[6] << 8 | bytes[7]);
-            Assert.Equal(11550, bytes[8] << 8 | bytes[9]);
+            Assert.Equal(9500, Field(bytes, 0));
+            Assert.Equal(11550, Field(bytes, 1));
+        }
+
+        [Fact]
+        public void SharesSpanTheFullRange()
+        {
+            byte[] bytes = new BridgeData { Darkness = 1f, LampClip = 0.5f, Glare = 0f }.Encode();
+            Assert.Equal(65535, Field(bytes, 2));
+            Assert.InRange(Field(bytes, 3), 32767, 32768);
+            Assert.Equal(0, Field(bytes, 4));
+        }
+
+        [Fact]
+        public void SignedValuesAreCenteredOn32768()
+        {
+            byte[] bytes = new BridgeData { SideSpeed = -10f, AccelForward = 0f, AccelSide = 1.5f }.Encode();
+            Assert.Equal(32768 - 1000, Field(bytes, 6));
+            Assert.Equal(32768, Field(bytes, 7));
+            Assert.Equal(32768 + 1500, Field(bytes, 8));
         }
 
         [Theory]
         [InlineData(-5f, 0)]
         [InlineData(float.NaN, 0)]
         [InlineData(1000f, 65535)]
-        public void FovOutOfRangeIsHeldToTwoBytes(float fov, int expected)
+        public void OutOfRangeIsHeldToTwoBytes(float fov, int expected)
         {
-            byte[] bytes = new BridgeData { RenderFov = fov }.Encode();
-            Assert.Equal(expected, bytes[6] << 8 | bytes[7]);
+            Assert.Equal(expected, Field(new BridgeData { RenderFov = fov }.Encode(), 0));
         }
 
         [Fact]
@@ -48,7 +75,7 @@ namespace DriftPhysics.Tests
         [InlineData(1, 1)]
         [InlineData(3, 1)]
         [InlineData(4, 2)]
-        [InlineData(266, 89)]
+        [InlineData(296, 99)]
         public void BlocksHoldThreeBytes(int bytes, int blocks)
         {
             Assert.Equal(blocks, BridgeData.Blocks(bytes));

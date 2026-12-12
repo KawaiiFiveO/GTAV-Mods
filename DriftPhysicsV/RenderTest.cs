@@ -9,17 +9,13 @@ using GTA.Native;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Tests for the dash cam's effects: the bridge to the ReShade shader, with the shader's own tests; timecycle modifiers;
-    /// coronas off; camera motion blur; and a red light behind the car. Not saved.
+    /// Tests for the dash cam's effects: DashCam.fx's own tests, drawn through ShaderBridge; timecycle modifiers; coronas
+    /// off; camera motion blur; and a red light behind the car. Not saved.
     /// </summary>
     sealed class RenderTest
     {
-        /// <summary>SET_SCRIPT_GFX_DRAW_ORDER's last layer, after screen fades.</summary>
-        const int DrawOrderLast = 8, DrawOrderDefault = 4;
-        const Hash GetActualScreenResolution = (Hash)0x873C9F3104101DD3;
         const Hash SetExtraTcModifier = (Hash)0x5096FD9CCB49056D;
         const Hash ClearExtraTcModifier = (Hash)0x92CCC17A7A2285DA;
-        const Hash GetFinalRenderedCamFov = (Hash)0x80EC114669DAEFF4;
         const Hash GetTimecycleModifierIndex = (Hash)0xFDF3D97C674AFB66;
         const Hash GetExtraTcModifier = (Hash)0xBB0527EC6341496D;
 
@@ -53,8 +49,11 @@ namespace DriftPhysics
             glowIntensity = CarShots.Clamp(ini.GetValue("Debug", "TestGlowIntensity", 1.5f), 0f, 100f);
         }
 
+        /// <summary>DashCam.fx's tests that are on.</summary>
+        public BridgeFlags Tests => (Bridge ? BridgeFlags.TestBridge : BridgeFlags.None) | (Drop ? BridgeFlags.TestDrop : BridgeFlags.None);
+
         /// <summary>Applies the tests each frame; car is the one the camera shows, or null.</summary>
-        public void Update(Vehicle car, bool dashCam)
+        public void Update(Vehicle car)
         {
             UpdateModifiers();
             if (Glow && car != null && car.Exists())
@@ -62,15 +61,6 @@ namespace DriftPhysics
                 car.Model.GetDimensions(out Vector3 min, out _);
                 Vector3 at = car.GetOffsetPosition(new Vector3(0f, min.Y - glowBack, min.Z + glowHeight));
                 Function.Call(Hash.DRAW_LIGHT_WITH_RANGE, at.X, at.Y, at.Z, 255, 20, 10, glowRange, glowIntensity);
-            }
-            BridgeFlags flags = (dashCam ? BridgeFlags.DashCam : BridgeFlags.None)
-                | (Bridge ? BridgeFlags.TestBridge : BridgeFlags.None)
-                | (Drop ? BridgeFlags.TestDrop : BridgeFlags.None)
-                | (Fisheye > 0f ? BridgeFlags.TestFisheye : BridgeFlags.None);
-            if ((flags & ~BridgeFlags.DashCam) != BridgeFlags.None)
-            {
-                var data = new BridgeData { Flags = flags, RenderFov = Function.Call<float>(GetFinalRenderedCamFov), FisheyeFov = Fisheye };
-                Draw(data.Encode());
             }
         }
 
@@ -133,28 +123,6 @@ namespace DriftPhysics
                 }
                 appliedFlares = Flares;
             }
-        }
-
-        /// <summary>Draws the bytes as blocks of exact colors, on whole pixels, over everything else.</summary>
-        static void Draw(byte[] bytes)
-        {
-            var w = new OutputArgument();
-            var h = new OutputArgument();
-            Function.Call(GetActualScreenResolution, w, h);
-            float width = w.GetResult<int>(), height = h.GetResult<int>();
-            if (width <= 0f || height <= 0f)
-            {
-                return;
-            }
-            const float b = BridgeData.BlockPixels;
-            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderLast);
-            for (int i = 0; i < BridgeData.Blocks(bytes.Length); i++)
-            {
-                int k = i * 3;
-                Function.Call(Hash.DRAW_RECT, (i * b + b / 2f) / width, b / 2f / height, b / width, b / height,
-                    bytes[k], k + 1 < bytes.Length ? bytes[k + 1] : 0, k + 2 < bytes.Length ? bytes[k + 2] : 0, 255, false);
-            }
-            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderDefault);
         }
     }
 }

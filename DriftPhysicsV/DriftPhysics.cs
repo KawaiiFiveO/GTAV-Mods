@@ -54,6 +54,7 @@ namespace DriftPhysics
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
         readonly NightLookFx nightLook = new NightLookFx();
+        readonly ShaderBridge shaderBridge = new ShaderBridge();
         readonly Replay replay = new Replay();
         int audioMessages;
         bool realisticNitroWarned;
@@ -155,6 +156,7 @@ namespace DriftPhysics
             carCamera.Load(config.Ini);
             renderTest.Load(config.Ini);
             nightLook.Load(config.Ini);
+            shaderBridge.Load(config.Ini);
             replay.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
@@ -244,9 +246,12 @@ namespace DriftPhysics
             bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
             nightLook.Update(dashCam, carCamera.Active);
             carCamera.Darkness = nightLook.Darkness;
-            renderTest.Update(carCamera.Subject ?? state.Vehicle, dashCam);
-            telemetry.Hidden = carCamera.HidesOverlay;
-            nitroFx.Hidden = carCamera.HidesOverlay;
+            renderTest.Update(carCamera.Subject ?? state.Vehicle);
+            shaderBridge.Update(dashCam, nightLook.InView(dashCam, carCamera.Active), nightLook.Darkness, renderTest.Tests, renderTest.Fisheye);
+            // The fisheye would curve the overlay with the picture.
+            bool overlayHidden = carCamera.HidesOverlay || (shaderBridge.FisheyeOn && dashCam);
+            telemetry.Hidden = overlayHidden;
+            nitroFx.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
@@ -575,6 +580,10 @@ namespace DriftPhysics
                     nightLook.Retry();
                     Save("DashCam", "NightLook", (nightLook.Look.Look = (NightLookChoice)i).ToString());
                 });
+            shotMenu.AddToggle("ReShade effects", "Overexposed taillights and glare at night, and the fisheye lens. Needs ReShade with DashCam.fx.",
+                () => shaderBridge.On, on => Save("DashCam", "ReShade", shaderBridge.On = on));
+            shotMenu.AddChoice("Dash cam lens", "Fisheye curves the dash cam's picture as a real dashcam's and hides the overlay. Needs ReShade effects.",
+                Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));
             shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
                 {

@@ -42,7 +42,7 @@ namespace DriftPhysics
         /// <summary>Applies the night look each frame, by what the camera shows: the dash cam, or another Car Camera shot.</summary>
         public void Update(bool dashCam, bool carCamera)
         {
-            bool on = Cameras == NightLookCameras.All || (Cameras == NightLookCameras.CarCamera && carCamera) || dashCam;
+            bool on = InView(dashCam, carCamera);
             float hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             Darkness = Look.Darkness(hour);
             Look.Update(on && !missing, hour, Game.LastFrameTime);
@@ -82,6 +82,9 @@ namespace DriftPhysics
                 appliedStrength = Look.Strength;
             }
         }
+
+        /// <summary>The view is one of Cameras': the dash cam, or another Car Camera shot.</summary>
+        public bool InView(bool dashCam, bool carCamera) => Cameras == NightLookCameras.All || (Cameras == NightLookCameras.CarCamera && carCamera) || dashCam;
 
         /// <summary>Tries the dlcpack's modifiers again, after a choice changes.</summary>
         public void Retry() => missing = false;
