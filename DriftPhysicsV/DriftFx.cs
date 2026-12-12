@@ -253,6 +253,7 @@ namespace DriftPhysics
         public bool ShowSmoke = true, ShowAccents = true, ShowWings = true, ShowCircles = true;
         float circleChance = 1f;
         public readonly LightTrails Trails = new LightTrails();
+        public readonly TaillightGlow Glow = new TaillightGlow();
         /// <summary>Off hides the light trails, whatever their settings: a replay car's, by the Replay menu.</summary>
         public bool ShowTrails = true;
         public string[] PaletteNames => Array.ConvertAll(palettes, p => p.Name);
@@ -317,6 +318,7 @@ namespace DriftPhysics
             ShowCircles = ini.GetValue("DriftFx", "WheelCircles", true);
             circleChance = Math.Max(0f, ini.GetValue("DriftFx", "WheelCircleChance", 1f));
             Trails.Load(ini);
+            Glow.Load(ini);
             accentFps = Math.Max(1, Math.Min(60, ini.GetValue("DriftFx", "AccentFps", 8)));
             hideStockSmoke = ini.GetValue("DriftFx", "HideStockSmoke", true);
         }
@@ -419,6 +421,7 @@ namespace DriftPhysics
                 accents.Preset = player.Preset;
             }
             Trails.Follow(player.Trails);
+            Glow.Follow(player.Glow);
         }
 
         /// <summary>Ends what only the test menu can start.</summary>
@@ -530,6 +533,7 @@ namespace DriftPhysics
             UpdateAccents(hasCar, hasCar && loaded && (testWings || (On && ShowWings && air.Active)), dt);
             // Also with the effects off.
             Trails.Update(state, hasCar && ShowTrails, Daylight(), dt);
+            Glow.Update(state, hasCar, Daylight());
 
             triangles = 0;
             drawn.Clear();

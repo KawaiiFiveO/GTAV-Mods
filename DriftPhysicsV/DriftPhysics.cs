@@ -599,6 +599,8 @@ namespace DriftPhysics
                 on => Save("LightTrails", "Handbrake", driftFx.Trails.Handbrake = on));
             m.AddToggle("At speed", "Faint trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => Save("LightTrails", "AtSpeed", driftFx.Trails.Faint = on));
             m.AddToggle("Other cars", "Trails on traffic near the camera too.", () => npcTrails.Enabled, on => Save("LightTrails", "OtherCars", npcTrails.Enabled = on));
+            m.AddToggle("Taillight glow", "Red light from the taillights on the road and bumper at night, brighter while braking.", () => driftFx.Glow.On,
+                on => Save("LightTrails", "Glow", driftFx.Glow.On = on));
         }
 
         /// <summary>Light trails on traffic; not on the player's car or replay cars, which have their own.</summary>
