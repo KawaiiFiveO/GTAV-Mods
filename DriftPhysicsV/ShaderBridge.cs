@@ -1,6 +1,7 @@
 // Dash cam's ReShade effects: the bridge to DashCam.fx. Plan: references/dashcam-realism-plan.md.
 
 using System;
+using System.Drawing;
 using GTA;
 using GTA.Native;
 
@@ -44,9 +45,10 @@ namespace DriftPhysics
 
         /// <summary>
         /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, lookView the night look's
-        /// views, tests Render test's, with its test fisheye's field of view, deg, 0 for off.
+        /// views, tests Render test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's strip,
+        /// kept flat under the fisheye.
         /// </summary>
-        public void Update(bool dashCam, bool lookView, float darkness, BridgeFlags tests, float testFisheye)
+        public void Update(bool dashCam, bool lookView, float darkness, BridgeFlags tests, float testFisheye, RectangleF stampArea)
         {
             BridgeFlags flags = tests | (dashCam ? BridgeFlags.DashCam : BridgeFlags.None);
             float fisheye = 0f;
@@ -79,6 +81,10 @@ namespace DriftPhysics
                 LampClip = LampClip,
                 Glare = Glare,
                 FrameTime = Game.LastFrameTime * 1000f,
+                StampX = stampArea.X,
+                StampY = stampArea.Y,
+                StampWidth = stampArea.Width,
+                StampHeight = stampArea.Height,
             };
             Draw(data.Encode());
         }

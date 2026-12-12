@@ -22,6 +22,7 @@ namespace DashCam
     static const int FieldDarkness = 2;
     static const int FieldLampClip = 3;
     static const int FieldGlare = 4;
+    static const int FieldStampX = 13;
     static const int Fields = 17;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
@@ -157,6 +158,12 @@ namespace DashCam
         float fisheyeFov = Hundredths(FieldFisheyeFov);
         if ((Flags() & FlagFisheye) != 0 && renderFov > 1.0 && fisheyeFov > 1.0)
         {
+            // The stamp's strip, kept flat.
+            float4 stamp = float4(Share(FieldStampX), Share(FieldStampX + 1), Share(FieldStampX + 2), Share(FieldStampX + 3));
+            if (stamp.z > 0.0 && all(uv >= stamp.xy) && all(uv <= stamp.xy + stamp.zw))
+            {
+                return tex2Dfetch(Clean, int2(pos.xy));
+            }
             float2 source;
             return FisheyeSource(uv, renderFov, fisheyeFov, source) ? float4(SharpClean(source), 1.0) : float4(0.0, 0.0, 0.0, 1.0);
         }
