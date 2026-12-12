@@ -67,8 +67,8 @@ namespace DashCam
     static const float ShedChance = 0.35;
     // Streak behind a moving drop or speck: its length, as the distance moved in this time, s, and the most, in shares
     // of the screen's height.
-    static const float TailTime = 0.06;
-    static const float TailMost = 0.015;
+    static const float TailTime = 0.04;
+    static const float TailMost = 0.008;
     static const float RunSpeed = 0.15;
     static const float InertiaRadius = 0.007;
     static const float InertiaSpeed = 0.3;
@@ -427,7 +427,9 @@ namespace DashCam
         float length2 = dot(tail, tail);
         float t = length2 > 1e-10 ? saturate(dot(offset, tail) / length2) : 0.0;
         float2 rel = offset - tail * t;
-        float size = radius * lerp(1.0, 0.3, t);
+        // Narrowing to 0.6 of the radius at the streak's end, in proportion up to a streak of two radii; faster
+        // narrowing cuts a step into a slow drop's sides.
+        float size = radius * (1.0 - 0.4 * saturate(sqrt(length2) / (2.0 * radius)) * t);
         // Past the widest wobble's reach: outside, without the trigonometry.
         if (length(rel) > size * 1.9)
         {
@@ -435,7 +437,8 @@ namespace DashCam
         }
         float angle = atan2(rel.y, rel.x);
         float phase = seed * 61.7;
-        float wobble = 1.0 + 0.12 * sin(2.0 * angle + phase) + 0.08 * sin(3.0 * angle + phase * 2.3) + 0.05 * sin(5.0 * angle + phase * 3.1);
+        // Low harmonics only, small enough that the outline never bends inward.
+        float wobble = 1.0 + 0.10 * sin(2.0 * angle + phase) + 0.04 * sin(3.0 * angle + phase * 2.3);
         return length(rel) / (size * wobble);
     }
 
