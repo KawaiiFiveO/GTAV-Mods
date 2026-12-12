@@ -12,11 +12,12 @@ mods/update/x64/dlcpacks/driftphysicsv/dlc.rpf, with dlcpacks:/driftphysicsv/ in
 
 Modifiers, for each night look and corona choice, and their names in DriftPhysicsV:
 
-    dpv_<look>_<coronas>    look: dark, darker, or overexposed; coronas: normal or off
+    dpv_<look>_<coronas>    look: dark, contrast, or overexposed; coronas: normal or off
     dpv_coronas_off         coronas off alone
 
-Coronas off are at -100: a modifier's strength blends each value toward the game's, and the game clamps coronas at 0,
-so they stay off at any strength above about 1%.
+Coronas off set only their size, to -100: a modifier's strength blends each value toward the game's, and the game
+clamps the size at 0, so they stay off at any strength above about 1%. Distant lights don't use the size and stay as
+they are; a negative brightness would turn them black.
 """
 import glob
 import os
@@ -27,9 +28,10 @@ DEVICE = "driftphysicsv"
 MODS_FILE = "timecycle_mods_driftphysicsv.xml"
 
 # Night looks: name, and the vanilla modifier whose values it copies.
-LOOKS = [("dark", "superDARK"), ("darker", "mp_x17dlc_base_darkest"), ("overexposed", "mp_x17dlc_base_dark")]
-# Corona choices: name, and sprite_size and sprite_brightness; None leaves the look's own.
-CORONAS = [("normal", None), ("off", (-100.0, -100.0))]
+LOOKS = [("dark", "superDARK"), ("contrast", "mp_x17dlc_base_darkest"), ("overexposed", "mp_x17dlc_base_dark")]
+# Corona choices: name, and sprite_size and sprite_brightness; None leaves the look's own, and a None value leaves
+# that variable out.
+CORONAS = [("normal", None), ("off", (-100.0, None))]
 
 MODIFIER = re.compile(r'  <modifier name="([^"]+)" numMods="\d+" userFlags="(\d+)">\r?\n(.*?)  </modifier>', re.S)
 VAR = re.compile(r"    <(\w+)>([^<]*)</\1>")
@@ -49,7 +51,7 @@ def with_coronas(variables, coronas):
     """The variables with sprite_size and sprite_brightness set, replaced where the look has them."""
     if coronas is None:
         return list(variables)
-    values = {"sprite_size": coronas[0], "sprite_brightness": coronas[1]}
+    values = {name: value for name, value in zip(("sprite_size", "sprite_brightness"), coronas) if value is not None}
     out = [(name, f"{values.pop(name):.3f} 0.000") if name in values else (name, value) for name, value in variables]
     return out + [(name, f"{value:.3f} 0.000") for name, value in values.items()]
 
