@@ -29,6 +29,8 @@ namespace DriftPhysics
             ("fDriveBiasFront", DriveBiasFront),
             ("fInitialDriveForce", h => h.InitialDriveForce),
             ("fDriveInertia", h => h.DriveInertia),
+            ("fClutchChangeRateScaleUpShift", h => h.ClutchChangeRateScaleUpShift),
+            ("fClutchChangeRateScaleDownShift", h => h.ClutchChangeRateScaleDownShift),
             ("fInitialDriveMaxFlatVel", MaxFlatVel),
             ("fBrakeForce", h => h.BrakeForce),
             ("fBrakeBiasFront", h => h.BrakeBiasFront / 2f),
