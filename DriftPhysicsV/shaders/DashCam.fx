@@ -1,6 +1,6 @@
 // DriftPhysicsV's dash cam shader, run by ReShade on the finished frame: reads the bridge that DriftPhysicsV draws along
-// the screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, taillight centers overexposed to
-// white, and glare around bright lights; with Debug > Render test's tests. The bridge's layout matches
+// the screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, rain on the glass, taillight
+// centers overexposed to white, and glare around bright lights; with Debug > Render test's tests. The bridge's layout matches
 // DriftPhysicsV/BridgeData.cs.
 
 #include "ReShade.fxh"
@@ -14,14 +14,22 @@ namespace DashCam
     static const int FlagTestDrop = 4;
     static const int FlagFisheye = 8;
     static const int FlagEffects = 16;
-    // After the magic block: version, flags, and a spare byte, then two-byte fields, high byte first.
+    static const int FlagRain = 32;
+    // After the magic block: version, flags, and the drops' softness, then two-byte fields, high byte first.
     static const int ByteVersion = 0;
     static const int ByteFlags = 1;
+    static const int ByteDropFocus = 2;
     static const int FieldRenderFov = 0;
     static const int FieldFisheyeFov = 1;
     static const int FieldDarkness = 2;
     static const int FieldLampClip = 3;
     static const int FieldGlare = 4;
+    static const int FieldSpeed = 5;
+    static const int FieldSideSpeed = 6;
+    static const int FieldAccelForward = 7;
+    static const int FieldAccelSide = 8;
+    static const int FieldRain = 9;
+    static const int FieldFrameTime = 12;
     static const int FieldStampX = 13;
     static const int Fields = 17;
     static const int ByteRamp = 3 + 2 * Fields;
@@ -34,6 +42,60 @@ namespace DashCam
     static const int StarTaps = 12;
     // Overexposed lamp center's color, yellow-white as a camera's clipped red.
     static const float3 LampWhite = float3(1.0, 0.93, 0.82);
+    // Rain: a grid of cells, each with at most one large drop, and a map of small water. Sizes are in shares of the
+    // screen's height; speeds in screen shares per second.
+    static const int CellsX = 64;
+    static const int CellsY = 36;
+    static const int SpecksX = 256;
+    static const int SpecksY = 144;
+    static const int FilmX = 512;
+    static const int FilmY = 288;
+    static const float Aspect = BUFFER_WIDTH * BUFFER_RCP_HEIGHT;
+    // Drops landing per cell per second at full rain, and their radius; at a light rain level, new drops and specks are
+    // smaller, down to LightSize times at none.
+    static const float LandRate = 0.6;
+    static const float LandMin = 0.002;
+    static const float LandMax = 0.008;
+    static const float LightSize = 0.45;
+    // Radius above which a drop runs down, times its stickiness, 0.6 to 1.4, and its speed there; radius above which
+    // braking, accelerating, and turning move it, and its speed per g.
+    static const float RunRadius = 0.009;
+    // Largest radius a drop holds before it breaks up; radius a running drop sheds per screen share it runs, and the
+    // chance of a droplet left behind in each speck cell it passes.
+    static const float MaxRadius = 0.02;
+    static const float ShedRate = 0.012;
+    static const float ShedChance = 0.35;
+    // Streak behind a moving drop or speck: its length, as the distance moved in this time, s, and the most, in shares
+    // of the screen's height.
+    static const float TailTime = 0.06;
+    static const float TailMost = 0.015;
+    static const float RunSpeed = 0.15;
+    static const float InertiaRadius = 0.007;
+    static const float InertiaSpeed = 0.3;
+    // Airflow: speed it starts at and is full at, km/h; drops' speed up the glass at full, and the radius it moves fully.
+    static const float AirFrom = 20.0;
+    static const float AirFull = 120.0;
+    static const float AirSpeed = 0.6;
+    static const float AirRadius = 0.006;
+    // Drops' joined field: how far a drop reaches, in its radii, and the field's value at a lone drop's edge.
+    static const float BlobReach = 1.5;
+    static const float BlobEdge = (1.0 - 1.0 / (BlobReach * BlobReach)) * (1.0 - 1.0 / (BlobReach * BlobReach));
+    // Speed, km/h, that doubles the rain landing on the glass, as it sweeps into the rain; most it multiplies by.
+    static const float ImpactSpeed = 35.0;
+    static const float ImpactMost = 3.0;
+    // Drying: a drop's radius lost per second without rain; small water's drying time, s, parked and at full airflow.
+    static const float DryRate = 0.0004;
+    static const float FilmDry = 25.0;
+    static const float FilmDryAir = 6.0;
+    // Specks: landing per cell per second at full rain, their radius, the radius lost per second drying, and their
+    // speed in airflow as a share of the drops'.
+    static const float SpeckRate = 0.05;
+    static const float SpeckMin = 0.0007;
+    static const float SpeckMax = 0.0035;
+    static const float SpeckDry = 0.00008;
+    static const float SpeckAir = 0.6;
+    // How far around a drop's middle it shows the scene, flipped, in its radii.
+    static const float DropView = 2.2;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -50,6 +112,35 @@ namespace DashCam
     sampler Halo { Texture = HaloTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
     texture StarTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
     sampler Star { Texture = StarTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+    // Rain's state, kept from frame to frame, each with last frame's copy: drops, as position, radius, and stickiness;
+    // their motion, as velocity and position before the last move; specks, as position, radius, and seed; and the
+    // thickness of the water left in trails.
+    texture DropsTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
+    sampler Drops { Texture = DropsTex; MagFilter = POINT; MinFilter = POINT; };
+    texture MotionTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
+    sampler Motion { Texture = MotionTex; MagFilter = POINT; MinFilter = POINT; };
+    texture DropsLastTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
+    sampler DropsLast { Texture = DropsLastTex; MagFilter = POINT; MinFilter = POINT; };
+    texture MotionLastTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
+    sampler MotionLast { Texture = MotionLastTex; MagFilter = POINT; MinFilter = POINT; };
+    texture SpecksTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
+    sampler Specks { Texture = SpecksTex; MagFilter = POINT; MinFilter = POINT; };
+    texture SpecksLastTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
+    sampler SpecksLast { Texture = SpecksLastTex; MagFilter = POINT; MinFilter = POINT; };
+    texture FilmTex { Width = FilmX; Height = FilmY; Format = R16F; };
+    sampler Film { Texture = FilmTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+    texture FilmLastTex { Width = FilmX; Height = FilmY; Format = R16F; };
+    sampler FilmLast { Texture = FilmLastTex; MagFilter = POINT; MinFilter = POINT; };
+    // Quarter size: the frame blurred, seen through drops and haze.
+    texture SceneAcrossTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
+    sampler SceneAcross { Texture = SceneAcrossTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+    texture SceneBlurTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
+    sampler SceneBlur { Texture = SceneBlurTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+    // Frame with the water on the glass.
+    texture WetTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA8; };
+    sampler Wet { Texture = WetTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+
+    uniform int FrameCount < source = "framecount"; >;
 
     float3 BlockColor(int i)
     {
@@ -83,6 +174,23 @@ namespace DashCam
     float Share(int i)
     {
         return Field(i) / 65535.0;
+    }
+
+    // Signed field, from 32768 for 0, over scale.
+    float Signed(int i, float scale)
+    {
+        return (Field(i) - 32768) / scale;
+    }
+
+    // Stamp's area: left, top, width, and height in shares of the screen; width 0 for none.
+    float4 StampArea()
+    {
+        return float4(Share(FieldStampX), Share(FieldStampX + 1), Share(FieldStampX + 2), Share(FieldStampX + 3));
+    }
+
+    bool InStamp(float2 uv, float4 stamp)
+    {
+        return stamp.z > 0.0 && all(uv >= stamp.xy) && all(uv <= stamp.xy + stamp.zw);
     }
 
     // 0 with no bridge, or one of another version.
@@ -159,8 +267,7 @@ namespace DashCam
         if ((Flags() & FlagFisheye) != 0 && renderFov > 1.0 && fisheyeFov > 1.0)
         {
             // The stamp's strip, kept flat.
-            float4 stamp = float4(Share(FieldStampX), Share(FieldStampX + 1), Share(FieldStampX + 2), Share(FieldStampX + 3));
-            if (stamp.z > 0.0 && all(uv >= stamp.xy) && all(uv <= stamp.xy + stamp.zw))
+            if (InStamp(uv, StampArea()))
             {
                 return tex2Dfetch(Clean, int2(pos.xy));
             }
@@ -185,7 +292,7 @@ namespace DashCam
         {
             for (int x = -2; x <= 2; x++)
             {
-                sum += ClippedRed(tex2Dlod(Lens, float4(uv + px * float2(x, y), 0.0, 0.0)).rgb);
+                sum += ClippedRed(tex2Dlod(Wet, float4(uv + px * float2(x, y), 0.0, 0.0)).rgb);
             }
         }
         return sum / 25.0;
@@ -203,7 +310,7 @@ namespace DashCam
         for (int i = 0; i < 4; i++)
         {
             float2 offset = float2(i % 2 == 0 ? -px.x : px.x, i < 2 ? -px.y : px.y);
-            float3 c = tex2D(Lens, uv + offset).rgb;
+            float3 c = tex2D(Wet, uv + offset).rgb;
             float peak = max(c.r, max(c.g, c.b));
             float glare = saturate((peak - GlareFrom) / (1.0 - GlareFrom));
             sum += float4(c * glare, ClippedRed(c));
@@ -262,6 +369,538 @@ namespace DashCam
             }
         }
         return float4(sum / StarTaps, 1.0);
+    }
+
+    // Random number from 0 to 1 for a place and a salt, the same each frame.
+    float Hash(int2 at, int salt)
+    {
+        uint x = uint(at.x + 4096) * 1973u + uint(at.y + 4096) * 9277u + uint(salt) * 104729u;
+        x ^= x >> 16;
+        x *= 2146121005u;
+        x ^= x >> 15;
+        x *= 2221713035u;
+        x ^= x >> 16;
+        return float(x) / 4294967295.0;
+    }
+
+    // Smooth noise from 0 to 1, about one feature per unit of p.
+    float Patches(float2 p)
+    {
+        int2 i = int2(floor(p));
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = lerp(Hash(i, 20), Hash(i + int2(1, 0), 20), f.x);
+        float b = lerp(Hash(i + int2(0, 1), 20), Hash(i + int2(1, 1), 20), f.x);
+        return lerp(a, b, f.y);
+    }
+
+    // Rain landing on the glass, as a multiple of parked: more with speed. Patches make it uneven over the glass.
+    float Impact(float2 uv)
+    {
+        float speed = length(float2(Hundredths(FieldSpeed), Signed(FieldSideSpeed, 100.0)));
+        float drift = FrameCount * 0.0003;
+        float patch = 0.65 * Patches(uv * 3.0 + float2(drift, 0.0)) + 0.35 * Patches(uv * 9.0 - float2(0.0, drift * 2.0));
+        return min(1.0 + speed / ImpactSpeed, ImpactMost) * (0.05 + 2.0 * smoothstep(0.25, 0.75, patch));
+    }
+
+    // Sideways airflow, screen shares per second: the car moving right blows water left.
+    float SideAir()
+    {
+        return -Signed(FieldSideSpeed, 100.0) / AirFull * AirSpeed;
+    }
+
+    // Distance from a drop's outline in its radii, where 1 is its edge: a wobbly circle by its seed, 0 to 1, drawn out
+    // along tail, the way back along its motion, and tapering there into a streak.
+    float Shape(float2 offset, float radius, float seed, float2 tail)
+    {
+        float length2 = dot(tail, tail);
+        float t = length2 > 1e-10 ? saturate(dot(offset, tail) / length2) : 0.0;
+        float2 rel = offset - tail * t;
+        float size = radius * lerp(1.0, 0.3, t);
+        // Past the widest wobble's reach: outside, without the trigonometry.
+        if (length(rel) > size * 1.9)
+        {
+            return 2.0;
+        }
+        float angle = atan2(rel.y, rel.x);
+        float phase = seed * 61.7;
+        float wobble = 1.0 + 0.12 * sin(2.0 * angle + phase) + 0.08 * sin(3.0 * angle + phase * 2.3) + 0.05 * sin(5.0 * angle + phase * 3.1);
+        return length(rel) / (size * wobble);
+    }
+
+    // Streak behind something moving at velocity, in shares of the screen's height, with the screen's aspect.
+    float2 Tail(float2 velocity)
+    {
+        float2 tail = -velocity * float2(Aspect, 1.0) * TailTime;
+        float most = length(tail);
+        return most > TailMost ? tail * (TailMost / most) : tail;
+    }
+
+    // Stick and slip: 0.15 to 2 times the speed by place on the glass, as a small drop catches and lets go.
+    float Jerk(float2 place, float seed)
+    {
+        return 0.15 + 1.85 * smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(place.x * 53.0 + place.y * 71.0 + seed * 40.0));
+    }
+
+    // A speck's velocity in airflow.
+    float2 SpeckVelocity(float4 speck, float air, float side)
+    {
+        float2 v = air * AirSpeed * float2(speck.x - 0.5, -1.0) + float2(side, 0.0);
+        return v * SpeckAir * (0.7 + 0.6 * speck.w) * Jerk(speck.xy, speck.w);
+    }
+
+    // Random number from 0 to 1 for a cell or texel, this frame, and a salt.
+    float Random(int2 at, int salt)
+    {
+        uint x = uint(at.x) * 1973u + uint(at.y) * 9277u + uint(FrameCount) * 26699u + uint(salt) * 104729u;
+        x ^= x >> 16;
+        x *= 2146121005u;
+        x ^= x >> 15;
+        x *= 2221713035u;
+        x ^= x >> 16;
+        return float(x) / 4294967295.0;
+    }
+
+    // Frame's length in game time, s, so slow motion slows the water.
+    float GameDt()
+    {
+        return clamp(Hundredths(FieldFrameTime) / 1000.0, 0.0, 0.1);
+    }
+
+    // Airflow's share, 0 parked to 1 at speed.
+    float Airflow()
+    {
+        return saturate((Hundredths(FieldSpeed) - AirFrom) / (AirFull - AirFrom));
+    }
+
+    bool InGrid(int2 cell)
+    {
+        return all(cell >= int2(0, 0)) && all(cell < int2(CellsX, CellsY));
+    }
+
+    // Copies this frame's rain state to last frame's.
+    void PS_KeepDrops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1)
+    {
+        drops = tex2Dfetch(Drops, int2(pos.xy));
+        motion = tex2Dfetch(Motion, int2(pos.xy));
+    }
+
+    float4 PS_KeepFilm(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(Film, int2(pos.xy));
+    }
+
+    // A drop's velocity this frame: running down once heavy, pushed up and out by airflow, against the car's
+    // acceleration once big enough, and still otherwise.
+    float2 DropVelocity(float4 drop, float4 motion, float air, float side, float2 inertia, float dt)
+    {
+        float r = drop.z;
+        float sticky = RunRadius * clamp(drop.w, 0.6, 1.4);
+        float run = saturate((r - sticky) / (sticky * 0.5));
+        // A running drop is faster the bigger it is, surges and stalls as the glass ahead is wetter or drier, and
+        // meanders side to side.
+        float phase = drop.w * 57.3;
+        float surge = 0.3 + 1.7 * smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(drop.y * 90.0 + phase));
+        float2 target = float2(0.0, RunSpeed * run * surge * pow(r / RunRadius, 2.0));
+        target.x += RunSpeed * run * 0.6 * sin(drop.y * 35.0 + phase * 1.7);
+        float blown = saturate(r / AirRadius) * Jerk(drop.xy, drop.w);
+        target += air * AirSpeed * blown * float2(drop.x - 0.5, -1.0);
+        target.x += side * blown;
+        target += inertia * saturate((r - InertiaRadius) / InertiaRadius);
+        float2 v = motion.xy + (target - motion.xy) * (1.0 - exp(-6.0 * dt));
+        // At most most of a cell each frame, so it lands in a neighbor.
+        float2 most = 0.8 / float2(CellsX, CellsY) / max(dt, 0.001);
+        return clamp(v, -most, most);
+    }
+
+    // Where a drop goes this frame: into a larger drop it touches, else along its velocity.
+    float2 DropTarget(int2 cell, float4 drop, float2 velocity, float dt)
+    {
+        float2 aspect = float2(Aspect, 1.0);
+        float2 target = drop.xy + velocity * dt;
+        float biggest = drop.z;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 n = cell + int2(x, y);
+                if ((x == 0 && y == 0) || !InGrid(n))
+                {
+                    continue;
+                }
+                float4 other = tex2Dfetch(DropsLast, n);
+                // Ties go to the cell later in the grid.
+                bool larger = other.z > biggest || (other.z == biggest && (n.y * CellsX + n.x) > (cell.y * CellsX + cell.x));
+                if (other.z > 0.0 && larger && length((other.xy - drop.xy) * aspect) < (other.z + drop.z) * 0.8)
+                {
+                    biggest = other.z;
+                    target = other.xy;
+                }
+            }
+        }
+        return target;
+    }
+
+    // Each cell's drop: the drops of it and its neighbors that land in it, joined; then rain landing, drying, and drops
+    // leaving the screen.
+    void PS_Drops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1)
+    {
+        int2 cell = int2(pos.xy);
+        if ((Flags() & FlagRain) == 0)
+        {
+            drops = tex2Dfetch(DropsLast, cell);
+            motion = tex2Dfetch(MotionLast, cell);
+            return;
+        }
+        float dt = GameDt();
+        float rain = Share(FieldRain);
+        float air = Airflow();
+        float side = SideAir();
+        // Braking pushes drops down the glass, speeding up pushes them up, a turn pushes them to its outside.
+        float2 inertia = -float2(Signed(FieldAccelSide, 1000.0), Signed(FieldAccelForward, 1000.0)) * InertiaSpeed;
+        float volume = 0.0;
+        float2 place = float2(0.0, 0.0);
+        float2 velocity = float2(0.0, 0.0);
+        float2 before = float2(0.0, 0.0);
+        float sticky = 0.0;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 n = cell + int2(x, y);
+                if (!InGrid(n))
+                {
+                    continue;
+                }
+                float4 drop = tex2Dfetch(DropsLast, n);
+                if (!(drop.z > 0.0))
+                {
+                    continue;
+                }
+                float2 v = DropVelocity(drop, tex2Dfetch(MotionLast, n), air, side, inertia, dt);
+                float2 target = DropTarget(n, drop, v, dt);
+                if (all(int2(floor(target * float2(CellsX, CellsY))) == cell))
+                {
+                    float w = drop.z * drop.z * drop.z;
+                    volume += w;
+                    place += target * w;
+                    velocity += v * w;
+                    before += drop.xy * w;
+                    sticky += drop.w * w;
+                }
+            }
+        }
+        float r = 0.0;
+        if (volume > 0.0)
+        {
+            r = pow(volume, 1.0 / 3.0);
+            place /= volume;
+            velocity /= volume;
+            before /= volume;
+            sticky /= volume;
+        }
+        // Breaks up past the largest size; sheds water as it runs; dries without rain.
+        r = min(r, MaxRadius);
+        r = max(0.0, r - ShedRate * length(velocity) * dt);
+        r = max(0.0, r - DryRate * (1.0 - rain) * (1.0 + 3.0 * air) * dt);
+        // Rain landing: a new drop in an empty cell, or more water for the drop it lands on.
+        if (Random(cell, 2) < LandRate * rain * Impact((float2(cell) + 0.5) / float2(CellsX, CellsY)) * dt)
+        {
+            float2 at = (float2(cell) + float2(Random(cell, 3), Random(cell, 4))) / float2(CellsX, CellsY);
+            float size = lerp(LandMin, LandMax, Random(cell, 5) * Random(cell, 6)) * lerp(LightSize, 1.0, sqrt(rain));
+            if (r <= 0.0)
+            {
+                r = size;
+                place = at;
+                before = at;
+                velocity = float2(0.0, 0.0);
+                sticky = lerp(0.6, 1.4, Random(cell, 9));
+            }
+            else if (length((at - place) * float2(Aspect, 1.0)) < r + size)
+            {
+                r = min(pow(r * r * r + size * size * size, 1.0 / 3.0), MaxRadius);
+            }
+        }
+        if (any(place < -0.05) || any(place > 1.05))
+        {
+            r = 0.0;
+        }
+        drops = r > 0.0 ? float4(place, r, sticky) : float4(0.0, 0.0, 0.0, 0.0);
+        motion = r > 0.0 ? float4(velocity, before) : float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float4 PS_KeepSpecks(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(Specks, int2(pos.xy));
+    }
+
+    bool InSpecks(int2 cell)
+    {
+        return all(cell >= int2(0, 0)) && all(cell < int2(SpecksX, SpecksY));
+    }
+
+    // Each cell's speck: those of it and its neighbors that land in it, joined; pushed by airflow at speed, swept up by
+    // a running drop, drying, and landing with the rain.
+    float4 PS_Specks(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        int2 cell = int2(pos.xy);
+        if ((Flags() & FlagRain) == 0)
+        {
+            return tex2Dfetch(SpecksLast, cell);
+        }
+        float dt = GameDt();
+        float rain = Share(FieldRain);
+        float air = Airflow();
+        float side = SideAir();
+        float2 grid = float2(SpecksX, SpecksY);
+        float2 most = 0.8 / grid;
+        float volume = 0.0;
+        float2 place = float2(0.0, 0.0);
+        float seed = 0.0;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 n = cell + int2(x, y);
+                if (!InSpecks(n))
+                {
+                    continue;
+                }
+                float4 speck = tex2Dfetch(SpecksLast, n);
+                if (!(speck.z > 0.0))
+                {
+                    continue;
+                }
+                float2 v = SpeckVelocity(speck, air, side);
+                float2 target = speck.xy + clamp(v * dt, -most, most);
+                if (all(int2(floor(target * grid)) == cell))
+                {
+                    float w = speck.z * speck.z * speck.z;
+                    volume += w;
+                    place += target * w;
+                    seed += speck.w * w;
+                }
+            }
+        }
+        float r = 0.0;
+        if (volume > 0.0)
+        {
+            r = pow(volume, 1.0 / 3.0);
+            place /= volume;
+            seed /= volume;
+        }
+        r = max(0.0, r - SpeckDry * (1.0 - rain) * (1.0 + 3.0 * air) * dt);
+        // Swept up by a running drop over it, or left behind it as a droplet on its path.
+        float2 here = r > 0.0 ? place : (float2(cell) + 0.5) / grid;
+        int2 big = int2(here * float2(CellsX, CellsY));
+        for (int by = -1; by <= 1; by++)
+        {
+            for (int bx = -1; bx <= 1; bx++)
+            {
+                int2 n = big + int2(bx, by);
+                if (!InGrid(n))
+                {
+                    continue;
+                }
+                float4 drop = tex2Dfetch(Drops, n);
+                float4 motion = tex2Dfetch(Motion, n);
+                if (!(drop.z > 0.0) || length(motion.xy) < 0.03)
+                {
+                    continue;
+                }
+                float2 a = (here - motion.zw) * float2(Aspect, 1.0);
+                float2 b = (drop.xy - motion.zw) * float2(Aspect, 1.0);
+                float along = saturate(dot(a, b) / max(dot(b, b), 1e-8));
+                if (length((here - drop.xy) * float2(Aspect, 1.0)) < drop.z)
+                {
+                    r = 0.0;
+                }
+                else if (r <= 0.0 && length(a - b * along) < drop.z * 0.4 && Random(cell, 17) < ShedChance)
+                {
+                    r = drop.z * lerp(0.1, 0.2, Random(cell, 18));
+                    place = here;
+                    seed = Random(cell, 19);
+                }
+            }
+        }
+        if (Random(cell, 11) < SpeckRate * rain * Impact(uv) * dt)
+        {
+            float2 at = (float2(cell) + float2(Random(cell, 12), Random(cell, 13))) / grid;
+            float size = lerp(SpeckMin, SpeckMax, Random(cell, 14) * Random(cell, 15)) * lerp(LightSize, 1.0, sqrt(rain));
+            if (r <= 0.0)
+            {
+                r = size;
+                place = at;
+                seed = Random(cell, 16);
+            }
+            else
+            {
+                r = pow(r * r * r + size * size * size, 1.0 / 3.0);
+            }
+        }
+        if (any(place < -0.05) || any(place > 1.05))
+        {
+            r = 0.0;
+        }
+        return r > 0.0 ? float4(place, r, seed) : float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    // Water left in thin trails behind running drops, drying, faster in airflow.
+    float4 PS_Film(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        int2 texel = int2(pos.xy);
+        float trail = tex2Dfetch(FilmLast, texel).r;
+        trail = trail > 0.0 ? min(trail, 1.0) : 0.0;
+        if ((Flags() & FlagRain) == 0)
+        {
+            return float4(trail, 0.0, 0.0, 0.0);
+        }
+        float dt = GameDt();
+        trail *= exp(-dt / lerp(FilmDry, FilmDryAir, Airflow()));
+        float2 aspect = float2(Aspect, 1.0);
+        int2 cell = int2(uv * float2(CellsX, CellsY));
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 n = cell + int2(x, y);
+                if (!InGrid(n))
+                {
+                    continue;
+                }
+                float4 drop = tex2Dfetch(Drops, n);
+                float4 motion = tex2Dfetch(Motion, n);
+                if (!(drop.z > 0.0) || length(motion.xy) < 0.03)
+                {
+                    continue;
+                }
+                // Distance to the path from where the drop was to where it is.
+                float2 a = (uv - motion.zw) * aspect;
+                float2 b = (drop.xy - motion.zw) * aspect;
+                float along = saturate(dot(a, b) / max(dot(b, b), 1e-8));
+                float d = length(a - b * along);
+                trail = max(trail, 0.5 * saturate(1.0 - d / (drop.z * 0.4)));
+            }
+        }
+        return float4(trail, 0.0, 0.0, 0.0);
+    }
+
+    float4 PS_SceneAcross(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if ((Flags() & FlagRain) == 0)
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        return Blur(Lens, uv, float2(1.0, 0.0));
+    }
+
+    float4 PS_SceneBlur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if ((Flags() & FlagRain) == 0)
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        return Blur(SceneAcross, uv, float2(0.0, 1.0));
+    }
+
+    // Frame with water on the glass, flat on the screen after the fisheye: specks show the brighter scene above them;
+    // large drops, joined into blobs, show the scene around them flipped, with a darker rim and a bright crescent at the
+    // bottom; trails a faint smear. The stamp stays clear.
+    float4 PS_Wet(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        float3 color = tex2Dfetch(Lens, int2(pos.xy)).rgb;
+        if ((Flags() & FlagRain) == 0 || InStamp(uv, StampArea()))
+        {
+            return float4(color, 1.0);
+        }
+        float soft = Byte(ByteDropFocus) / 255.0;
+        float2 aspect = float2(Aspect, 1.0);
+        // Specks: the brighter scene above them, as a dot against dark surfaces and nearly nothing against the sky;
+        // streaked while they move. Searched along the streak, back toward where they are.
+        float air = Airflow();
+        float side = SideAir();
+        float2 search = -Tail(air * AirSpeed * float2(uv.x - 0.5, -1.0) + float2(side, 0.0)) / float2(Aspect, 1.0);
+        float speck = 0.0;
+        for (int k = 0; k < 3; k++)
+        {
+            int2 small = int2((uv + search * (k * 0.5)) * float2(SpecksX, SpecksY));
+            for (int sy = -1; sy <= 1; sy++)
+            {
+                for (int sx = -1; sx <= 1; sx++)
+                {
+                    int2 n = small + int2(sx, sy);
+                    if (!InSpecks(n))
+                    {
+                        continue;
+                    }
+                    float4 d = tex2Dfetch(Specks, n);
+                    if (d.z > 0.0)
+                    {
+                        float edge = lerp(1.0 * BUFFER_RCP_HEIGHT, d.z * 0.6, soft);
+                        float e = Shape((uv - d.xy) * aspect, d.z, d.w, Tail(SpeckVelocity(d, air, side)));
+                        speck = max(speck, saturate((1.0 - e) * d.z / edge) * lerp(0.55, 1.0, d.w));
+                    }
+                }
+            }
+        }
+        if (speck > 0.0)
+        {
+            float3 above = tex2D(SceneBlur, uv - float2(0.0, 0.03)).rgb;
+            color = lerp(color, max(color * 0.85, above * 1.1), speck * 0.8);
+        }
+        // Large drops, joined where they're close: each adds to a field, and water is where the field passes a lone
+        // drop's edge value, so neighbors run together into one irregular blob.
+        int2 cell = int2(uv * float2(CellsX, CellsY));
+        float field = 0.0;
+        float2 center = float2(0.0, 0.0);
+        float radius = 0.0;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 n = cell + int2(x, y);
+                if (!InGrid(n))
+                {
+                    continue;
+                }
+                float4 d = tex2Dfetch(Drops, n);
+                if (!(d.z > 0.0))
+                {
+                    continue;
+                }
+                float e = Shape((uv - d.xy) * aspect, d.z, d.w, Tail(tex2Dfetch(Motion, n).xy));
+                if (e < BlobReach)
+                {
+                    float falloff = 1.0 - e * e / (BlobReach * BlobReach);
+                    float w = falloff * falloff;
+                    field += w;
+                    center += d.xy * w;
+                    radius += d.z * w;
+                }
+            }
+        }
+        if (field > BlobEdge)
+        {
+            center /= field;
+            radius /= field;
+            float h = sqrt(saturate((field - BlobEdge) / (1.0 - BlobEdge)));
+            // Edge from 1.5 px when sharp to a third of the radius when soft; the field changes about 0.95 per radius there.
+            float edge = lerp(1.5, radius * BUFFER_HEIGHT * 0.35, soft);
+            float cover = saturate((field - BlobEdge) * radius * BUFFER_HEIGHT / (0.95 * edge));
+            float2 offset = (uv - center) * aspect;
+            float2 look = center - (uv - center) * DropView - float2(0.0, radius);
+            float3 seen = lerp(tex2D(Lens, look).rgb, tex2D(SceneBlur, look).rgb, lerp(0.35, 1.0, soft));
+            seen *= lerp(0.55, 1.05, smoothstep(0.0, 0.7, h));
+            seen += (1.0 - h) * saturate(offset.y / radius) * 0.15;
+            color = lerp(color, saturate(seen), cover * lerp(1.0, 0.8, soft));
+        }
+        // Trails: a faint smear of the blurred scene.
+        float trail = tex2D(Film, uv).r;
+        if (trail > 0.01)
+        {
+            color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05, saturate(trail) * 0.35);
+        }
+        return float4(saturate(color), 1.0);
     }
 
     // One large drop on the glass in the middle of the screen. A drop is a small lens: it shows a shrunk, flipped view
@@ -324,7 +963,7 @@ namespace DashCam
     float4 PS_Final(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         int flags = Flags();
-        float3 color = tex2Dfetch(Lens, int2(pos.xy)).rgb;
+        float3 color = tex2Dfetch(Wet, int2(pos.xy)).rgb;
         if ((flags & FlagEffects) != 0)
         {
             float night = Share(FieldDarkness);
@@ -362,6 +1001,62 @@ namespace DashCam
             VertexShader = PostProcessVS;
             PixelShader = PS_Lens;
             RenderTarget = LensTex;
+        }
+        pass KeepDrops
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepDrops;
+            RenderTarget0 = DropsLastTex;
+            RenderTarget1 = MotionLastTex;
+        }
+        pass Drops
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Drops;
+            RenderTarget0 = DropsTex;
+            RenderTarget1 = MotionTex;
+        }
+        pass KeepSpecks
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepSpecks;
+            RenderTarget = SpecksLastTex;
+        }
+        pass Specks
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Specks;
+            RenderTarget = SpecksTex;
+        }
+        pass KeepFilm
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepFilm;
+            RenderTarget = FilmLastTex;
+        }
+        pass Film
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Film;
+            RenderTarget = FilmTex;
+        }
+        pass SceneAcross
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_SceneAcross;
+            RenderTarget = SceneAcrossTex;
+        }
+        pass SceneBlur
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_SceneBlur;
+            RenderTarget = SceneBlurTex;
+        }
+        pass Wet
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Wet;
+            RenderTarget = WetTex;
         }
         pass Bright
         {
