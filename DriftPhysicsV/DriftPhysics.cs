@@ -256,12 +256,13 @@ namespace DriftPhysics
             carCamera.Fisheye = shaderBridge.FisheyeOn;
             carCamera.FisheyeFov = shaderBridge.FisheyeFov;
             carCamera.Update(state.Vehicle, MenuOpen);
-            bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
+            CarShot shown = carCamera.ShownShot;
+            bool dashCam = carCamera.Active && shown == CarShot.DashCam;
             float lensFisheye = carCamera.ShownFisheyeFov;
-            nightLook.Update(dashCam, carCamera.Active);
+            nightLook.Update(carCamera.Active, shown);
             carCamera.Darkness = nightLook.Darkness;
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
-            bool lookView = nightLook.InView(dashCam, carCamera.Active);
+            bool lookView = nightLook.InView(carCamera.Active, shown);
             stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
             shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area,
                 carCamera.Subject ?? state.Vehicle, renderTest.Rain);

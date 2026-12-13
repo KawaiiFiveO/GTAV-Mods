@@ -18,7 +18,7 @@ namespace DriftPhysics
         /// <summary>Night's share at the game hour, 0 to 1, by the night look's dusk and dawn.</summary>
         public float Darkness { get; private set; }
         public Action<string> Notify;
-        public NightLookCameras Cameras;
+        public DashCamViews Cameras = DashCamViews.Parse("DashCam");
 
         string applied;
         int appliedIndex = -1;
@@ -36,13 +36,13 @@ namespace DriftPhysics
             Look.DuskEnd = Hour(ini, "DuskEnd", 21f);
             Look.DawnStart = Hour(ini, "DawnStart", 5f);
             Look.DawnEnd = Hour(ini, "DawnEnd", 7f);
-            Cameras = Parse(ini.GetValue("DashCam", "Cameras", "DashCam"), NightLookCameras.DashCam);
+            Cameras = DashCamViews.Parse(ini.GetValue("DashCam", "Cameras", "DashCam"));
         }
 
-        /// <summary>Applies the night look each frame, by what the camera shows: the dash cam, or another Car Camera shot.</summary>
-        public void Update(bool dashCam, bool carCamera)
+        /// <summary>Applies the night look each frame, by what the camera shows: carCamera is Car Camera showing, shot its shot.</summary>
+        public void Update(bool carCamera, CarShot shot)
         {
-            bool on = InView(dashCam, carCamera);
+            bool on = InView(carCamera, shot);
             float hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             Darkness = Look.Darkness(hour);
             Look.Update(on && !missing, hour, Game.LastFrameTime);
@@ -83,8 +83,8 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>The view is one of Cameras': the dash cam, or another Car Camera shot.</summary>
-        public bool InView(bool dashCam, bool carCamera) => Cameras == NightLookCameras.All || (Cameras == NightLookCameras.CarCamera && carCamera) || dashCam;
+        /// <summary>The view is one of Cameras'.</summary>
+        public bool InView(bool carCamera, CarShot shot) => Cameras.Shows(carCamera, shot);
 
         /// <summary>Tries the dlcpack's modifiers again, after a choice changes.</summary>
         public void Retry() => missing = false;

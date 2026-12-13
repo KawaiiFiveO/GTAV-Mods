@@ -1,6 +1,7 @@
 // Dash cam's night look, without game calls. Plan: references/dashcam-realism-plan.md.
 
 using System;
+using System.Collections.Generic;
 
 namespace DriftPhysics
 {
@@ -12,12 +13,44 @@ namespace DriftPhysics
         Overexposed,
     }
 
-    /// <summary>Views with the night look and coronas: the dash cam, every Car Camera shot, or every view, the game's too.</summary>
-    enum NightLookCameras
+    /// <summary>
+    /// Views that count as dash cams, for the night look, coronas, and stamp, from [DashCam] Cameras: Car Camera's shots by
+    /// name, CarCamera for every shot, and All for every view, the game's too; DashCam alone when none of them is read.
+    /// </summary>
+    sealed class DashCamViews
     {
-        DashCam,
-        CarCamera,
-        All,
+        public bool All { get; private set; }
+        public bool CarCamera { get; private set; }
+        readonly HashSet<CarShot> shots = new HashSet<CarShot>();
+
+        public static DashCamViews Parse(string text)
+        {
+            var views = new DashCamViews();
+            foreach (string part in (text ?? "").Split(','))
+            {
+                string name = part.Trim();
+                if (name.Equals("All", StringComparison.OrdinalIgnoreCase))
+                {
+                    views.All = true;
+                }
+                else if (name.Equals("CarCamera", StringComparison.OrdinalIgnoreCase))
+                {
+                    views.CarCamera = true;
+                }
+                else if (Enum.TryParse(name, true, out CarShot shot) && Enum.IsDefined(typeof(CarShot), shot) && !int.TryParse(name, out _))
+                {
+                    views.shots.Add(shot);
+                }
+            }
+            if (!views.All && !views.CarCamera && views.shots.Count == 0)
+            {
+                views.shots.Add(CarShot.DashCam);
+            }
+            return views;
+        }
+
+        /// <summary>The view is one of them: carCamera is Car Camera showing, shot the shot it shows.</summary>
+        public bool Shows(bool carCamera, CarShot shot) => All || (carCamera && (CarCamera || shots.Contains(shot)));
     }
 
     /// <summary>
