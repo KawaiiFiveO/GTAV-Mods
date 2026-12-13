@@ -32,6 +32,9 @@ namespace DashCam
     static const int FieldAccelSide = 8;
     static const int FieldRain = 9;
     static const int FieldWiperPhase = 10;
+    // Wiper mode running, as DriftPhysicsV's WiperSetting; 1 is Off.
+    static const int FieldWiperMode = 11;
+    static const int WiperModeOff = 1;
     static const int FieldFrameTime = 12;
     static const int FieldStampX = 13;
     static const int FieldCameraPitch = 17;
@@ -1453,12 +1456,14 @@ namespace DashCam
             color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05 + Sky() * 0.04, saturate(film.g) * SmearShow);
         }
         // Wiper blades on the glass, blurred over their motion in the exposure, longer at night, each pushing a bead of
-        // the water it gathers ahead of it, growing over the stroke up and small on the way down.
+        // the water it gathers ahead of it, growing over the stroke up and small on the way down; none once off and
+        // parked.
         float2 q;
         float facing;
-        if (WiperPoint(uv, q, facing))
+        float4 clock = tex2Dfetch(Clock, int2(0, 0));
+        bool wipersOff = Field(FieldWiperMode) == WiperModeOff && clock.y <= 0.0 && tex2Dfetch(ClockLast, int2(0, 0)).y <= 0.0;
+        if (!wipersOff && WiperPoint(uv, q, facing))
         {
-            float4 clock = tex2Dfetch(Clock, int2(0, 0));
             float sweepTo = WiperAngle(clock.y);
             float last = WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y);
             if (abs(sweepTo - last) > 1e-4)
