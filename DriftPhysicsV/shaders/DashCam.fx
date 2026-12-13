@@ -115,6 +115,21 @@ namespace DashCam
     static const float ShutterNight = 1.0;
     static const float3 BladeColor = float3(0.02, 0.02, 0.022);
     static const float BladeShade = 0.92;
+    // Smear the blades leave on wet glass: its thickness, 0 to 1; streaks from nicks in the rubber, at fixed distances
+    // from the pivot, per m; its drying time, s, parked and at full airflow, longer where thicker; and how much it shows.
+    static const float SmearAmount = 0.6;
+    static const float SmearLines = 120.0;
+    static const float SmearDry = 0.4;
+    static const float SmearDryAir = 0.2;
+    static const float SmearShow = 0.5;
+    // Water a blade gathers, per second the glass went unwiped, at full rain, counting at most GatherMost s; the bead it
+    // pushes ahead at most BeadWidth wide, m; and the water left at the top of the stroke, DepositGap past the blade's
+    // edge, m, as a drop in DepositChance of the cells along it.
+    static const float GatherRate = 0.25;
+    static const float GatherMost = 6.0;
+    static const float BeadWidth = 0.008;
+    static const float DepositGap = 0.01;
+    static const float DepositChance = 0.7;
     // Gusts: speed they start at and are full at, km/h; the airflow's strength varied by up to this share, and pushed
     // sideways by up to this share of its speed.
     static const float GustFrom = 50.0;
@@ -185,7 +200,7 @@ namespace DashCam
     sampler Star { Texture = StarTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
     // Rain's state, kept from frame to frame, each with last frame's copy: drops, as position, radius, and stickiness;
     // their motion, as velocity and position before the last move; their flatness from landing, 1 to 0; specks, as
-    // position, radius, and seed; and the thickness of the water left in trails.
+    // position, radius, and seed; and the thickness of the water left in trails and in the blades' smear.
     texture DropsTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
     sampler Drops { Texture = DropsTex; MagFilter = POINT; MinFilter = POINT; };
     texture MotionTex { Width = CellsX; Height = CellsY; Format = RGBA32F; };
@@ -202,14 +217,15 @@ namespace DashCam
     sampler Specks { Texture = SpecksTex; MagFilter = POINT; MinFilter = POINT; };
     texture SpecksLastTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
     sampler SpecksLast { Texture = SpecksLastTex; MagFilter = POINT; MinFilter = POINT; };
-    // Game time, s, for the gusts; and the wipers' place in their sweep, 0 parked to 1 at the top.
-    texture ClockTex { Width = 1; Height = 1; Format = RG32F; };
+    // Game time, s, for the gusts; the wipers' place in their sweep, 0 parked to 1 at the top; their direction, 1 up and
+    // -1 down; and the time they were parked before this stroke, s.
+    texture ClockTex { Width = 1; Height = 1; Format = RGBA32F; };
     sampler Clock { Texture = ClockTex; MagFilter = POINT; MinFilter = POINT; };
-    texture ClockLastTex { Width = 1; Height = 1; Format = RG32F; };
+    texture ClockLastTex { Width = 1; Height = 1; Format = RGBA32F; };
     sampler ClockLast { Texture = ClockLastTex; MagFilter = POINT; MinFilter = POINT; };
-    texture FilmTex { Width = FilmX; Height = FilmY; Format = R16F; };
+    texture FilmTex { Width = FilmX; Height = FilmY; Format = RG16F; };
     sampler Film { Texture = FilmTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
-    texture FilmLastTex { Width = FilmX; Height = FilmY; Format = R16F; };
+    texture FilmLastTex { Width = FilmX; Height = FilmY; Format = RG16F; };
     sampler FilmLast { Texture = FilmLastTex; MagFilter = POINT; MinFilter = POINT; };
     // Quarter size: the frame blurred, seen through drops and haze.
     texture SceneAcrossTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
@@ -224,7 +240,7 @@ namespace DashCam
     // In ReShade's settings for the effect: specks tinted red, large drops green, places where a drop past the search
     // around a pixel would reach magenta, and the drops' grid cyan; each drop's middle from yellow when small to red at
     // MaxRadius, with a blue line to where it moves in a quarter second; the left wiper red and the right blue, by
-    // cover, each arm darker.
+    // cover, each arm darker; and the blades' smear yellow.
     uniform bool DebugWater < ui_label = "Water debug"; > = false;
 
     float3 BlockColor(int i)
@@ -615,12 +631,25 @@ namespace DashCam
         return tex2Dfetch(Clock, int2(0, 0));
     }
 
-    // Wraps every 10000 s, where the gusts jump once.
+    // Wraps every 10000 s, where the gusts jump once. The direction holds while the blade is still; the time parked
+    // restarts as the blade parks and holds through the stroke.
     float4 PS_Clock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
-        float t = tex2Dfetch(ClockLast, int2(0, 0)).x + GameDt();
+        float4 last = tex2Dfetch(ClockLast, int2(0, 0));
+        float t = last.x + GameDt();
         float wiper = (Flags() & FlagRain) != 0 ? saturate(Share(FieldWiperPhase)) : 0.0;
-        return float4(t >= 10000.0 ? t - 10000.0 : t, wiper, 0.0, 0.0);
+        float dir = wiper > last.y ? 1.0 : wiper < last.y ? -1.0 : last.z;
+        float parked = wiper > 0.0 ? last.w : last.y > 0.0 ? 0.0 : min(last.w + GameDt(), GatherMost);
+        return float4(t >= 10000.0 ? t - 10000.0 : t, wiper, dir, parked);
+    }
+
+    // Water a blade gathers over a whole stroke, about 0 to 1: rain landed since the glass was last wiped, the time
+    // parked and about a stroke's time, more with speed.
+    float Landed()
+    {
+        float parked = tex2Dfetch(Clock, int2(0, 0)).w;
+        float impact = min(1.0 + Hundredths(FieldSpeed) / ImpactSpeed, ImpactMost);
+        return Share(FieldRain) * impact * GatherRate * (parked + 0.5);
     }
 
     // Copies this frame's rain state to last frame's.
@@ -783,18 +812,78 @@ namespace DashCam
         return angle >= min(a, b) - slack && angle <= max(a, b) + slack;
     }
 
-    // Whether either blade passed over a place on the screen since last frame.
-    bool Wiped(float2 uv)
+    // Whether either blade passed over a place on the screen since last frame; with the place on the glass, m, and the
+    // pivot of the blade that passed.
+    bool WipedBy(float2 uv, out float2 q, out float2 pivot)
     {
-        float2 q;
         float facing;
+        pivot = WiperPivotA;
         if (!GlassPoint(uv, q, facing))
         {
             return false;
         }
         float a = WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y);
         float b = WiperAngle(tex2Dfetch(Clock, int2(0, 0)).y);
-        return SweptBy(q, WiperPivotA, a, b, 0.005) || SweptBy(q, WiperPivotB, a, b, 0.005);
+        if (SweptBy(q, WiperPivotA, a, b, 0.005))
+        {
+            return true;
+        }
+        pivot = WiperPivotB;
+        return SweptBy(q, WiperPivotB, a, b, 0.005);
+    }
+
+    bool Wiped(float2 uv)
+    {
+        float2 q, pivot;
+        return WipedBy(uv, q, pivot);
+    }
+
+    // Where a cell of the drops' grid meets the line DepositGap past a blade's edge at angle top, rad, from samples
+    // across the cell: the sample nearest the line; false where the line doesn't cross it.
+    bool DepositIn(int2 cell, float top, out float2 at)
+    {
+        at = float2(0.0, 0.0);
+        float best = 1e9;
+        bool crossed = false;
+        [unroll]
+        for (int i = 0; i < 2; i++)
+        {
+            float2 pivot = i == 0 ? WiperPivotA : WiperPivotB;
+            float lo = 1e9, hi = -1e9, nearest = 1e9;
+            float2 closest = float2(0.0, 0.0);
+            [loop]
+            for (int s = 0; s < 16; s++)
+            {
+                float2 uv = (float2(cell) + (float2(s % 4, s / 4) + 0.5) / 4.0) / float2(CellsX, CellsY);
+                float2 q;
+                float facing;
+                if (!GlassPoint(uv, q, facing))
+                {
+                    continue;
+                }
+                float2 d = q - pivot;
+                float r = length(d);
+                if (r < BladeFrom || r > BladeTo)
+                {
+                    continue;
+                }
+                float past = (atan2(d.y, d.x) - top) * r - BladeHalf - DepositGap;
+                lo = min(lo, past);
+                hi = max(hi, past);
+                if (abs(past) < nearest)
+                {
+                    nearest = abs(past);
+                    closest = uv;
+                }
+            }
+            if (lo <= 0.0 && hi >= 0.0 && nearest < best)
+            {
+                best = nearest;
+                at = closest;
+                crossed = true;
+            }
+        }
+        return crossed;
     }
 
     // A blade's cover at q on the glass, m, seen at facing, turning from angle a to b, rad, over the exposure: the share
@@ -821,6 +910,31 @@ namespace DashCam
         float lo = mid - 0.5 * reach, hi = mid + 0.5 * reach;
         float cover = (clamp(angle + spread, lo, hi) - clamp(angle - spread, lo, hi)) / reach;
         return cover * saturate((BladeTo + edge - r) / edge);
+    }
+
+    // Bead of water a blade at angle, rad, pushes ahead of its edge, moving in dir, 1 or -1, as wide as the water it
+    // carries: its height at q on the glass, m, 0 to 1; and the offset across it, -1 at the blade to 1 ahead, as a
+    // direction on the screen.
+    float Bead(float2 q, float2 pivot, float angle, float dir, float water, out float2 across)
+    {
+        across = float2(0.0, 0.0);
+        float2 d = q - pivot;
+        float r = length(d);
+        float width = BeadWidth * saturate(water);
+        if (r < BladeFrom || r > BladeTo || width < 1e-4)
+        {
+            return 0.0;
+        }
+        float ahead = (atan2(d.y, d.x) - angle) * dir * r - BladeHalf;
+        if (ahead <= 0.0 || ahead >= width)
+        {
+            return 0.0;
+        }
+        float x = ahead / width;
+        // Up the glass is up the screen.
+        float2 normal = dir * float2(-sin(angle), cos(angle));
+        across = float2(normal.x, -normal.y) * (2.0 * x - 1.0);
+        return sin(3.14159265 * x);
     }
 
     // A drop's velocity this frame: running down once heavy, pushed up and out by airflow, against the car's
@@ -878,8 +992,8 @@ namespace DashCam
         return target;
     }
 
-    // Each cell's drop: the drops of it and its neighbors that land in it, joined; then rain landing, drying, and drops
-    // leaving the screen.
+    // Each cell's drop: the drops of it and its neighbors that land in it, joined; then rain landing, drying, water left
+    // by the blades, and drops leaving the screen.
     void PS_Drops(float4 pos : SV_Position, float2 uv : TEXCOORD, out float4 drops : SV_Target0, out float4 motion : SV_Target1,
         out float4 splash : SV_Target2)
     {
@@ -963,6 +1077,30 @@ namespace DashCam
             else if (length((at - place) * float2(Aspect, 1.0)) < r + size)
             {
                 r = min(pow(r * r * r + size * size * size, 1.0 / 3.0), MaxRadius);
+            }
+        }
+        // Water the blades gathered, left in a broken line at the top of the stroke as they turn back.
+        if (tex2Dfetch(ClockLast, int2(0, 0)).z > 0.0 && tex2Dfetch(Clock, int2(0, 0)).z < 0.0)
+        {
+            float water = Landed();
+            float2 at;
+            if (water > 0.02 && Random(cell, 11) < DepositChance
+                && DepositIn(cell, WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y), at))
+            {
+                float size = lerp(LandMax, MaxRadius, saturate(water)) * lerp(0.6, 1.0, Random(cell, 12));
+                if (r <= 0.0)
+                {
+                    r = size;
+                    place = at;
+                    before = at;
+                    velocity = float2(0.0, 0.0);
+                    sticky = lerp(0.6, 1.4, Random(cell, 13));
+                    flatness = 0.0;
+                }
+                else
+                {
+                    r = min(pow(r * r * r + size * size * size, 1.0 / 3.0), MaxRadius);
+                }
             }
         }
         if (any(place < -0.05) || any(place > 1.05) || (r > 0.0 && Wiped(place)))
@@ -1090,21 +1228,28 @@ namespace DashCam
         return r > 0.0 ? float4(place, r, seed) : float4(0.0, 0.0, 0.0, 0.0);
     }
 
-    // Water left in thin trails behind running drops, drying, faster in airflow.
+    // Water left in thin trails behind running drops, and in a smear behind the blades, streaked, drying, faster in
+    // airflow. A blade wipes the trails away.
     float4 PS_Film(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         int2 texel = int2(pos.xy);
-        float trail = tex2Dfetch(FilmLast, texel).r;
-        trail = trail > 0.0 ? min(trail, 1.0) : 0.0;
+        float2 kept = tex2Dfetch(FilmLast, texel).rg;
+        float trail = kept.r > 0.0 ? min(kept.r, 1.0) : 0.0;
+        float smear = kept.g > 0.0 ? min(kept.g, 1.0) : 0.0;
         if ((Flags() & FlagRain) == 0)
         {
-            return float4(trail, 0.0, 0.0, 0.0);
+            return float4(trail, smear, 0.0, 0.0);
         }
         float dt = GameDt();
-        trail *= exp(-dt / lerp(FilmDry, FilmDryAir, Airflow()));
-        if (Wiped(uv))
+        float air = Airflow();
+        trail *= exp(-dt / lerp(FilmDry, FilmDryAir, air));
+        smear *= exp(-dt / (lerp(SmearDry, SmearDryAir, air) * (0.5 + 2.0 * smear)));
+        float2 q, pivot;
+        if (WipedBy(uv, q, pivot))
         {
             trail = 0.0;
+            float nick = pow(saturate(0.5 + 0.5 * Noise1(length(q - pivot) * SmearLines)), 4.0);
+            smear = saturate(SmearAmount * sqrt(Share(FieldRain)) * (Plain() ? 1.5 : 1.0) * (0.3 + 0.7 * nick));
         }
         float2 aspect = float2(Aspect, 1.0);
         int2 cell = int2(uv * float2(CellsX, CellsY));
@@ -1131,7 +1276,7 @@ namespace DashCam
                 trail = max(trail, 0.5 * saturate(1.0 - d / (drop.z * 0.4)));
             }
         }
-        return float4(trail, 0.0, 0.0, 0.0);
+        return float4(trail, smear, 0.0, 0.0);
     }
 
     float4 PS_SceneAcross(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
@@ -1286,19 +1431,39 @@ namespace DashCam
             seen += (1.0 - h) * (1.0 - flatness) * saturate(offset.y / shown) * 0.15;
             color = lerp(color, saturate(seen), cover * lerp(1.0, 0.8, soft));
         }
-        // Trails: a faint smear of the blurred scene.
-        float trail = tex2D(Film, uv).r;
-        if (trail > 0.01)
+        // Trails and the blades' smear: a faint smear of the blurred scene, the blades' with a little of the sky's sheen.
+        float2 film = tex2D(Film, uv).rg;
+        if (film.r > 0.01)
         {
-            color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05, saturate(trail) * 0.35);
+            color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05, saturate(film.r) * 0.35);
         }
-        // Wiper blades on the glass, blurred over their motion in the exposure, longer at night.
+        if (film.g > 0.01)
+        {
+            color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05 + Sky() * 0.04, saturate(film.g) * SmearShow);
+        }
+        // Wiper blades on the glass, blurred over their motion in the exposure, longer at night, each pushing a bead of
+        // the water it gathers ahead of it, growing over the stroke up and small on the way down.
         float2 q;
         float facing;
         if (GlassPoint(uv, q, facing))
         {
-            float sweepTo = WiperAngle(tex2Dfetch(Clock, int2(0, 0)).y);
+            float4 clock = tex2Dfetch(Clock, int2(0, 0));
+            float sweepTo = WiperAngle(clock.y);
             float last = WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y);
+            if (abs(sweepTo - last) > 1e-4)
+            {
+                float water = Landed() * (clock.z > 0.0 ? clock.y : 0.2 * (1.0 - clock.y));
+                float dir = sign(sweepTo - last);
+                float2 acrossA, acrossB;
+                float beadA = Bead(q, WiperPivotA, sweepTo, dir, water, acrossA);
+                float beadB = Bead(q, WiperPivotB, sweepTo, dir, water, acrossB);
+                float h = max(beadA, beadB);
+                if (h > 0.0)
+                {
+                    float3 seen = DropSeen(uv, beadA >= beadB ? acrossA : acrossB, h, 0.0, soft);
+                    color = lerp(color, saturate(seen), saturate(h * 4.0) * saturate(water * 3.0) * lerp(1.0, 0.8, soft));
+                }
+            }
             float sweepFrom = lerp(sweepTo, last, lerp(ShutterDay, ShutterNight, Share(FieldDarkness)));
             float bladeEdge = lerp(BladeApertureSharp, BladeApertureSoft, soft) / facing;
             float bladeA = BladeCover(q, facing, WiperPivotA, sweepFrom, sweepTo, bladeEdge);
@@ -1335,6 +1500,7 @@ namespace DashCam
                     }
                 }
             }
+            color = lerp(color, float3(1.0, 0.8, 0.0), saturate(film.g) * 0.6);
             color = lerp(color, float3(1.0, 0.1, 0.1), speck * 0.7);
             color = lerp(color, float3(0.1, 0.9, 0.2), cover * 0.5);
             color = cut ? float3(1.0, 0.0, 1.0) : color;
