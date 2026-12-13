@@ -253,6 +253,7 @@ namespace DriftPhysics
                 replay.LayersOnly || replay.CameraSubject != null);
             // Before the overlay, which it can hide.
             carCamera.Subject = replay.CameraSubject;
+            TaillightGlow.CameraCar = (carCamera.Active ? carCamera.Subject ?? state.Vehicle : state.Vehicle)?.Handle ?? 0;
             carCamera.Fisheye = shaderBridge.FisheyeOn;
             carCamera.FisheyeFov = shaderBridge.FisheyeFov;
             carCamera.Update(state.Vehicle, MenuOpen);
@@ -676,6 +677,8 @@ namespace DriftPhysics
             m.AddToggle("Other cars", "Trails on traffic near the camera too.", () => npcTrails.Enabled, on => Save("LightTrails", "OtherCars", npcTrails.Enabled = on));
             m.AddToggle("Taillight glow", "Red light from the taillights on the road and bumper at night, brighter while braking.", () => driftFx.Glow.On,
                 on => Save("LightTrails", "Glow", driftFx.Glow.On = on));
+            m.AddChoice("Glow on", "Which cars get the taillight glow. Other cars: not the car the camera is on.", new[] { "All cars", "Other cars" },
+                () => (int)driftFx.Glow.Cars, i => Save("LightTrails", "GlowCars", (driftFx.Glow.Cars = (GlowCars)i).ToString()));
         }
 
         /// <summary>Light trails on traffic; not on the player's car or replay cars, which have their own.</summary>

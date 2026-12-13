@@ -4,6 +4,16 @@ namespace DriftPhysics.Tests
 {
     public class TaillightGlowTests
     {
+        [Theory]
+        [InlineData((int)GlowCars.All, true, true)]
+        [InlineData((int)GlowCars.All, false, true)]
+        [InlineData((int)GlowCars.Others, true, false)]
+        [InlineData((int)GlowCars.Others, false, true)]
+        public void OthersLeavesOutTheCameraCar(int cars, bool cameraCar, bool lit)
+        {
+            Assert.Equal(lit, TaillightGlow.Lights((GlowCars)cars, cameraCar));
+        }
+
         [Fact]
         public void DarkWithTheLightsOffOrByDay()
         {

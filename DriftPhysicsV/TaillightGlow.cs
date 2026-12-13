@@ -7,6 +7,9 @@ using GTA.Native;
 
 namespace DriftPhysics
 {
+    /// <summary>Cars with the glow: every car, or the others, leaving out the car the camera is on.</summary>
+    enum GlowCars { All, Others }
+
     /// <summary>
     /// Red light from a car's taillights at night, as script lights: one low behind the bumper on the road, and one close
     /// behind it on the bumper; brighter while braking. One for each car, as LightTrails.
@@ -17,6 +20,9 @@ namespace DriftPhysics
         const float FullBrake = 0.2f;
 
         public bool On;
+        public GlowCars Cars;
+        /// <summary>Handle of the car the camera is on, set by the script each frame, for GlowCars.Others.</summary>
+        public static int CameraCar { get; set; }
         /// <summary>Each light: m behind the car's rear, m above its bottom, range, m, and intensity.</summary>
         static readonly float[] DefaultRoad = { 0.4f, 0.15f, 5f, 0.8f }, DefaultBumper = { 0.5f, 0.45f, 1.2f, 0.8f };
 
@@ -27,6 +33,8 @@ namespace DriftPhysics
         public void Load(IniFile ini)
         {
             On = ini.GetValue("LightTrails", "Glow", false);
+            Cars = string.Equals(ini.GetValue("LightTrails", "GlowCars", "All").Trim(), "Others", StringComparison.OrdinalIgnoreCase)
+                ? GlowCars.Others : GlowCars.All;
             Road = Light(ini, "GlowRoad", DefaultRoad);
             Bumper = Light(ini, "GlowBumper", DefaultBumper);
             BrakeScale = CarShots.Clamp(ini.GetValue("LightTrails", "GlowBrake", 1.2f), 1f, 10f);
@@ -36,6 +44,7 @@ namespace DriftPhysics
         public void Follow(TaillightGlow player)
         {
             On = player.On;
+            Cars = player.Cars;
             Road = player.Road;
             Bumper = player.Bumper;
             BrakeScale = player.BrakeScale;
@@ -45,7 +54,7 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar, float daylight)
         {
             Vehicle car = state.Vehicle;
-            if (!On || !hasCar || car == null || !car.Exists())
+            if (!On || !hasCar || car == null || !car.Exists() || !Lights(Cars, car.Handle == CameraCar))
             {
                 return;
             }
@@ -58,6 +67,9 @@ namespace DriftPhysics
             Draw(car, min, Road, scale);
             Draw(car, min, Bumper, scale);
         }
+
+        /// <summary>Whether a car gets the glow, by the setting and whether the camera is on it.</summary>
+        public static bool Lights(GlowCars cars, bool cameraCar) => cars == GlowCars.All || !cameraCar;
 
         /// <summary>Intensity's scale: 0 by day or with the lights off; BrakeScale while braking fully.</summary>
         public static float Scale(float daylight, bool lightsOn, float brake, float brakeScale)
