@@ -375,6 +375,11 @@ namespace DriftPhysics
             {
                 SetNitro(!nitro.On);
             }
+            else if (!MenuOpen && key == config.WipersKey)
+            {
+                SetWipers((WiperSetting)(((int)shaderBridge.Wipers + 1) % Enum.GetValues(typeof(WiperSetting)).Length));
+                Notify("wipers " + shaderBridge.Wipers.ToString().ToLowerInvariant());
+            }
             else if (carCamera.Active && !MenuOpen && key == config.CameraResetKey)
             {
                 carCamera.Reset(state.Vehicle);
@@ -629,6 +634,10 @@ namespace DriftPhysics
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
             shotMenu.AddToggle("Rain on glass", "Drops on the dash cam's glass when it rains. Needs ReShade effects.",
                 () => shaderBridge.RainOn, on => Save("DashCam", "Rain", shaderBridge.RainOn = on));
+            shotMenu.AddChoice("Glass", "Repellent: water beads and blows off at speed. Plain: water stays until the wipers clear it.",
+                Enum.GetNames(typeof(DashGlass)), () => (int)shaderBridge.Glass, i => Save("DashCam", "Glass", (shaderBridge.Glass = (DashGlass)i).ToString()));
+            shotMenu.AddChoice("Wipers", "Wipers on the dash cam's glass, with rain on glass. Auto sets their speed from the rain and your speed.",
+                Enum.GetNames(typeof(WiperSetting)), () => (int)shaderBridge.Wipers, i => SetWipers((WiperSetting)i));
             shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
                 {
@@ -789,6 +798,8 @@ namespace DriftPhysics
             stabilityAssist.EdgeOn = on;
             Notify("edge of grip " + OnOff(on));
         }
+
+        void SetWipers(WiperSetting setting) => Save("DashCam", "Wipers", (shaderBridge.Wipers = setting).ToString());
 
         void SetNitro(bool on)
         {

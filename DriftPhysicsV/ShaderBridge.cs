@@ -14,6 +14,13 @@ namespace DriftPhysics
         Fisheye,
     }
 
+    /// <summary>Dash cam's glass: Repellent, where water beads and blows off at speed; Plain, where it stays.</summary>
+    enum DashGlass
+    {
+        Repellent,
+        Plain,
+    }
+
     /// <summary>
     /// Draws the bridge that DashCam.fx reads, each frame an effect or Debug > Render test's test needs it: the fisheye on
     /// the dash cam, and overexposed taillights and glare in the night look's views.
@@ -38,6 +45,10 @@ namespace DriftPhysics
         /// <summary>Rain on the dash cam's glass; the rain level's multiple, and the drops' softness, 0 to 1.</summary>
         public bool RainOn = true;
         public float RainAmount = 1f, DropFocus = 0.5f;
+        public DashGlass Glass = DashGlass.Repellent;
+        public WiperSetting Wipers = WiperSetting.Auto;
+
+        readonly WiperClock wipers = new WiperClock();
 
         readonly GlassMotion motion = new GlassMotion();
         int shelterFrame;
@@ -57,6 +68,10 @@ namespace DriftPhysics
             RainOn = ini.GetValue("DashCam", "Rain", true);
             RainAmount = CarShots.Clamp(ini.GetValue("DashCam", "RainAmount", 1f), 0f, 2f);
             DropFocus = CarShots.Clamp(ini.GetValue("DashCam", "DropFocus", 0.5f), 0f, 1f);
+            Glass = Enum.TryParse(ini.GetValue("DashCam", "Glass", "Repellent").Trim(), true, out DashGlass glass) && Enum.IsDefined(typeof(DashGlass), glass)
+                ? glass : DashGlass.Repellent;
+            Wipers = Enum.TryParse(ini.GetValue("DashCam", "Wipers", "Auto").Trim(), true, out WiperSetting wiper) && Enum.IsDefined(typeof(WiperSetting), wiper)
+                ? wiper : WiperSetting.Auto;
         }
 
         /// <summary>
@@ -123,6 +138,17 @@ namespace DriftPhysics
                 data.AccelSide = motion.AccelSide;
                 data.Rain = testRain >= 0f ? testRain : RainLevel(car) * RainAmount;
                 data.CameraPitch = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_ROT, 2).X - car.Rotation.X;
+                wipers.Update(Wipers, data.Rain, motion.Speed, Game.LastFrameTime);
+                data.WiperPhase = wipers.Position;
+                data.WiperMode = (int)wipers.Running;
+                if (Glass == DashGlass.Plain)
+                {
+                    data.Flags |= BridgeFlags.PlainGlass;
+                }
+            }
+            else
+            {
+                wipers.Reset();
             }
             Draw(data.Encode());
         }

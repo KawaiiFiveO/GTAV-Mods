@@ -15,6 +15,8 @@ namespace DriftPhysics
         Fisheye = 8,
         Effects = 16,
         Rain = 32,
+        /// <summary>Plain glass: water stays where it lands, stuttering at speed, cleared by the wipers.</summary>
+        PlainGlass = 64,
     }
 
     /// <summary>

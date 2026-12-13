@@ -13,7 +13,7 @@ namespace DriftPhysics
     {
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
-        public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey;
+        public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
         public Keys NitroKey;
 
@@ -54,6 +54,7 @@ namespace DriftPhysics
                 LogKey = GetKey(ini, "Log", Keys.F10),
                 MarkKey = GetKey(ini, "Mark", Keys.Control | Keys.F10),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
+                WipersKey = GetKey(ini, "Wipers", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
                 ReplayInstantKey = GetKey(ini, "ReplayInstant", Keys.F9),
                 ReplayTakeKey = GetKey(ini, "ReplayTake", Keys.Control | Keys.F9),
