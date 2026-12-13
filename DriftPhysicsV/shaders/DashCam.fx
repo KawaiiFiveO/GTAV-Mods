@@ -131,6 +131,8 @@ namespace DashCam
     static const float BeadWidth = 0.008;
     static const float DepositGap = 0.01;
     static const float DepositChance = 0.7;
+    // Largest drop left at the top of the stroke, as a radius; LandMin with little water.
+    static const float DepositMost = 0.006;
     // Gusts: speed they start at and are full at, km/h; the airflow's strength varied by up to this share, and pushed
     // sideways by up to this share of its speed.
     static const float GustFrom = 50.0;
@@ -1096,7 +1098,7 @@ namespace DashCam
             if (water > 0.02 && Random(cell, 11) < DepositChance
                 && DepositIn(cell, WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y), at))
             {
-                float size = lerp(LandMax, MaxRadius, saturate(water)) * lerp(0.6, 1.0, Random(cell, 12));
+                float size = lerp(LandMin, DepositMost, saturate(water)) * lerp(0.6, 1.0, Random(cell, 12));
                 if (r <= 0.0)
                 {
                     r = size;
