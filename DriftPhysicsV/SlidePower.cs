@@ -76,9 +76,10 @@ namespace DriftPhysics
         /// <summary>Torque multiplier added by an Adaptive mode kick; set by the script each frame.</summary>
         public float Kick;
         /// <summary>
-        /// Realistic power's torque share, which multiplies the rest, its boost, and the degrees added to the slide angles;
-        /// set by the script each frame.
+        /// Whether Realistic power is on the player's car; its torque share, which multiplies the rest, its boost, and the
+        /// degrees added to the slide angles; set by the script each frame.
         /// </summary>
+        public bool Realistic;
         public float Power = 1f, Boost, SlideDeadZone;
 
         public void Load(IniFile ini)

@@ -25,12 +25,14 @@ namespace DriftPhysics
             if (!On || !driving)
             {
                 curve.Reset();
+                slide.Realistic = false;
                 slide.Power = 1f;
                 slide.Boost = 0f;
                 slide.SlideDeadZone = 0f;
                 return;
             }
             PowerSettings s = settings.For(state.HandlingName);
+            slide.Realistic = true;
             slide.Power = curve.Update(s, state.Rpm, state.ThrottleInput, state.TurboInstalled, Game.LastFrameTime);
             slide.Boost = curve.Boost;
             slide.SlideDeadZone = s.SlideDeadZone;

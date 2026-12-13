@@ -77,7 +77,9 @@ namespace DriftPhysics
                 hud.Y = config.MinimalY;
                 hud.Scale = config.MinimalScale;
                 hud.Mph = config.SpeedMph;
-                hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar);
+                // Realistic power's boost, else the game's.
+                float boost = !hasCar || !s.TurboInstalled ? float.NaN : power.Realistic ? power.Boost : s.Turbo;
+                hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar, boost);
             }
             else if (!Hidden && Overlay == OverlayMode.Full)
             {

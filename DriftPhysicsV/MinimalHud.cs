@@ -9,7 +9,8 @@ namespace DriftPhysics
     enum OverlayMode { Off, Gauge, Minimal, Full }
 
     /// <summary>
-    /// Minimal overlay: mode and drift state, speed, gear, RPM, drift angle, and the player's inputs, in one small panel.
+    /// Minimal overlay: mode and drift state, speed, gear, RPM, drift angle, turbo boost, and the player's inputs, in one
+    /// small panel.
     /// Sizes are in pixels of a 1280×720 screen at scale 1, from the panel's top-left corner.
     /// </summary>
     sealed class MinimalHud
@@ -30,7 +31,8 @@ namespace DriftPhysics
         public float X = 20f, Y = 20f, Scale = 1f;
         public bool Mph;
 
-        public void Draw(VehicleState s, string modeName, string trigger, bool nitro, bool hasCar)
+        /// <summary>boost is the turbo's, -1 to 1, or NaN for a car without one.</summary>
+        public void Draw(VehicleState s, string modeName, string trigger, bool nitro, bool hasCar, float boost)
         {
             float height = hasCar ? 135f : 34f;
             Box(0f, 0f, Width + 2f * Pad, height, Panel);
@@ -65,6 +67,11 @@ namespace DriftPhysics
             float angle = Math.Abs(s.SlipAngle);
             Text("ANGLE", x, y + 76f, 0.3f, Dim);
             Text(angle < 1f || s.Speed < 2f ? "-" : $"{angle:F0}°", x + 50f, y + 73f, 0.42f, Lerp(Color.White, DriftColor, Math.Min(1f, angle / 45f)));
+            if (!float.IsNaN(boost))
+            {
+                Text("BOOST", x + 130f, y + 76f, 0.3f, Dim);
+                Text(boost.ToString("0.00", CultureInfo.InvariantCulture), x + Width, y + 73f, 0.42f, boost > 0f ? Color.White : Dim, Alignment.Right);
+            }
 
             // Steering: a marker on a track, left of center for left.
             float steer = Math.Max(-1f, Math.Min(1f, s.SteerInput));
