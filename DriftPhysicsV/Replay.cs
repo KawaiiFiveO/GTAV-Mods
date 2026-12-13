@@ -132,8 +132,10 @@ namespace DriftPhysics
         public readonly List<ReplayLayer> Layers = new List<ReplayLayer>();
         /// <summary>Most layers, MaxReplayCars.</summary>
         public int MaxLayers = 3;
-        /// <summary>Recording against the layers: the player's car behind the first one's start, or where it is.</summary>
-        public bool StartBehind = true;
+        /// <summary>Recording against the layers: the player's car behind the first one's start, where it is, or at the mark.</summary>
+        public ReplayStart Start = ReplayStart.Behind;
+        /// <summary>Marked start; null for none.</summary>
+        public ReplayMark? StartMark;
         /// <summary>Catch-up assist, and the sync overlay, while recording against the layers.</summary>
         public bool CatchUp, SyncOverlayOn = true;
         public float CatchUpAccel = 20f, CatchUpFar = 100f, CatchUpNear = 10f;
@@ -222,7 +224,8 @@ namespace DriftPhysics
             OthersFx = !ini.GetValue("Replay", "OtherCarEffects", "Light").Trim().Equals("None", StringComparison.OrdinalIgnoreCase);
             OthersTrails = ini.GetValue("Replay", "OtherCarTrails", true);
             MaxLayers = Math.Max(1, Math.Min(5, ini.GetValue("Replay", "MaxReplayCars", 3)));
-            StartBehind = !ini.GetValue("Replay", "Start", "Behind").Trim().Equals("Here", StringComparison.OrdinalIgnoreCase);
+            Start = Parse(ini.GetValue("Replay", "Start", "Behind"), ReplayStart.Behind);
+            StartMark = ReplayMark.TryParse(ini.GetValue("Replay", "StartMark", ""), out ReplayMark mark) ? mark : (ReplayMark?)null;
             CatchUp = ini.GetValue("Replay", "CatchUp", false);
             CatchUpAccel = Clamp(ini.GetValue("Replay", "CatchUpAccel", 20f), 1f, 50f);
             CatchUpFar = Clamp(ini.GetValue("Replay", "CatchUpFar", 100f), 10f, 1000f);
@@ -830,9 +833,20 @@ namespace DriftPhysics
             }
             layered = true;
             layerOwn = own;
-            if (StartBehind)
+            if (Start == ReplayStart.Behind)
             {
                 PutBehind(own, Layers[0].Vehicle, Layers[0].Take[0]);
+            }
+            else if (Start == ReplayStart.Mark)
+            {
+                if (StartMark is ReplayMark at)
+                {
+                    PutAt(own, at);
+                }
+                else
+                {
+                    Notify?.Invoke("no start marked; starting here.");
+                }
             }
             Function.Call(Hash.FREEZE_ENTITY_POSITION, own, true);
             layerWait = Countdown;
@@ -901,7 +915,7 @@ namespace DriftPhysics
                     layer.MoveTo(0f);
                 }
                 Function.Call(Hash.FREEZE_ENTITY_POSITION, layerOwn, false);
-                if (StartBehind)
+                if (Start == ReplayStart.Behind)
                 {
                     // Both go at the take's first speed.
                     layerOwn.Velocity = Layers[0].Take[0].Velocity;
@@ -1113,6 +1127,48 @@ namespace DriftPhysics
             Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, own, place.X, place.Y, place.Z, false, false, false);
             own.Quaternion = first.Rotation;
             own.Velocity = Vector3.Zero;
+        }
+
+        /// <summary>Marks where the player's car is as the start; null when not driving a car.</summary>
+        public ReplayMark? MarkStart()
+        {
+            Vehicle own = Game.Player.Character.CurrentVehicle;
+            if (own == null || !own.Exists())
+            {
+                return null;
+            }
+            Vector3 p = own.Position;
+            StartMark = new ReplayMark(p.X, p.Y, p.Z, own.Heading);
+            return StartMark;
+        }
+
+        /// <summary>Takes the player's car to the marked start, stopped; a reason when it can't, else null.</summary>
+        public string GoToMark()
+        {
+            Vehicle own = Game.Player.Character.CurrentVehicle;
+            if (!(StartMark is ReplayMark at))
+            {
+                return "no start marked.";
+            }
+            if (own == null || !own.Exists() || own.IsDead)
+            {
+                return "get in a car first.";
+            }
+            if (Playing || Recording)
+            {
+                return "stop the replay or take first.";
+            }
+            PutAt(own, at);
+            return null;
+        }
+
+        static void PutAt(Vehicle own, ReplayMark at)
+        {
+            Function.Call(Hash.REQUEST_COLLISION_AT_COORD, at.X, at.Y, at.Z);
+            Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, own, at.X, at.Y, at.Z, false, false, false);
+            own.Heading = at.Heading;
+            own.Velocity = Vector3.Zero;
+            own.LocalRotationVelocity = Vector3.Zero;
         }
 
         /// <summary>Ground height under a point, from 2 m above it; NaN where there's none loaded.</summary>

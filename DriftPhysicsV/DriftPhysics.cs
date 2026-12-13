@@ -968,8 +968,10 @@ namespace DriftPhysics
                 m.AddToggle("Other cars' light trails", "Light trails on the other replay cars.",
                     () => replay.OthersTrails, on => Save("Replay", "OtherCarTrails", replay.OthersTrails = on));
             }
-            m.AddChoice("Start", "Where you start when recording with replay cars. Behind: behind the first car. Here: where you are.", new[] { "Behind", "Here" },
-                () => replay.StartBehind ? 0 : 1, i => Save("Replay", "Start", (replay.StartBehind = i == 0) ? "Behind" : "Here"));
+            m.AddChoice("Start", "Where you start when recording with replay cars. Behind: behind the first car. Here: where you are. Mark: at the start you marked.",
+                new[] { "Behind", "Here", "Mark" }, () => (int)replay.Start, i => Save("Replay", "Start", (replay.Start = (ReplayStart)i).ToString()));
+            m.AddAction(() => "Mark start", "Marks where your car is as the start, and sets Start to Mark.", MarkStart, false);
+            m.AddAction(() => "Go to start", "Takes your car to the marked start.", GoToStart, true);
             m.AddToggle("Catch-up", "When recording with replay cars, full throttle pulls you toward the car ahead.",
                 () => replay.CatchUp, on => Save("Replay", "CatchUp", replay.CatchUp = on));
             m.AddToggle("Sync overlay", "When recording with replay cars, shows their paths and the distance to the car ahead.",
@@ -977,6 +979,27 @@ namespace DriftPhysics
         }
 
         static string KeyHint(Keys key) => key == Keys.None ? "" : " Key: " + Config.KeyName(key) + ".";
+
+        void MarkStart()
+        {
+            if (!(replay.MarkStart() is ReplayMark mark))
+            {
+                Notify("get in a car first.");
+                return;
+            }
+            Save("Replay", "StartMark", mark.Format());
+            Save("Replay", "Start", (replay.Start = ReplayStart.Mark).ToString());
+            Notify("start marked.");
+        }
+
+        void GoToStart()
+        {
+            string why = replay.GoToMark();
+            if (why != null)
+            {
+                Notify(why);
+            }
+        }
 
         void SetCarCamera(bool on)
         {
