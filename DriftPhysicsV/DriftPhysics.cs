@@ -488,6 +488,8 @@ namespace DriftPhysics
             m.AddChoice("Test tilt", "Dash cam and rear bumper cam's tilt, deg; up is positive. Not saved.", TestTilts.Select(TiltChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
             m.AddAction(() => "Dash cam height", "Shows the dash cam's height in the current car.", ShowDashMount, false);
+            m.AddAction(() => "Wiper state", "Shows the wipers' mode, speed factor, stroke time, and place in their sweep.",
+                () => Notify(shaderBridge.WiperReport()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
@@ -638,6 +640,9 @@ namespace DriftPhysics
                 Enum.GetNames(typeof(DashGlass)), () => (int)shaderBridge.Glass, i => Save("DashCam", "Glass", (shaderBridge.Glass = (DashGlass)i).ToString()));
             shotMenu.AddChoice("Wipers", "Wipers on the dash cam's glass, with rain on glass. Auto sets their speed from the rain and your speed.",
                 Enum.GetNames(typeof(WiperSetting)), () => (int)shaderBridge.Wipers, i => SetWipers((WiperSetting)i));
+            shotMenu.AddChoice("Wiper side", "Which way the wipers sweep. Auto: mirrored for a car with its driver on the right.",
+                Enum.GetNames(typeof(WiperSide)), () => (int)shaderBridge.WiperSide,
+                i => Save("DashCam", "WiperSide", (shaderBridge.WiperSide = (WiperSide)i).ToString()));
             shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
                 {

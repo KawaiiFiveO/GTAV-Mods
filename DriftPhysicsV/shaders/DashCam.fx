@@ -16,6 +16,7 @@ namespace DashCam
     static const int FlagEffects = 16;
     static const int FlagRain = 32;
     static const int FlagPlainGlass = 64;
+    static const int FlagWipersMirrored = 128;
     // After the magic block: version, flags, and the drops' softness, then two-byte fields, high byte first.
     static const int ByteVersion = 0;
     static const int ByteFlags = 1;
@@ -788,6 +789,14 @@ namespace DashCam
         return reach > 0.002;
     }
 
+    // Place on the glass for the wipers, as GlassPoint's, mirrored left to right for a car with them the other way.
+    bool WiperPoint(float2 uv, out float2 q, out float facing)
+    {
+        bool hit = GlassPoint(uv, q, facing);
+        q.x = (Flags() & FlagWipersMirrored) != 0 ? -q.x : q.x;
+        return hit;
+    }
+
     // Wiper blade's angle, rad, at a place in its sweep.
     float WiperAngle(float position)
     {
@@ -818,7 +827,7 @@ namespace DashCam
     {
         float facing;
         pivot = WiperPivotA;
-        if (!GlassPoint(uv, q, facing))
+        if (!WiperPoint(uv, q, facing))
         {
             return false;
         }
@@ -857,7 +866,7 @@ namespace DashCam
                 float2 uv = (float2(cell) + (float2(s % 4, s / 4) + 0.5) / 4.0) / float2(CellsX, CellsY);
                 float2 q;
                 float facing;
-                if (!GlassPoint(uv, q, facing))
+                if (!WiperPoint(uv, q, facing))
                 {
                     continue;
                 }
@@ -1445,7 +1454,7 @@ namespace DashCam
         // the water it gathers ahead of it, growing over the stroke up and small on the way down.
         float2 q;
         float facing;
-        if (GlassPoint(uv, q, facing))
+        if (WiperPoint(uv, q, facing))
         {
             float4 clock = tex2Dfetch(Clock, int2(0, 0));
             float sweepTo = WiperAngle(clock.y);
@@ -1460,7 +1469,9 @@ namespace DashCam
                 float h = max(beadA, beadB);
                 if (h > 0.0)
                 {
-                    float3 seen = DropSeen(uv, beadA >= beadB ? acrossA : acrossB, h, 0.0, soft);
+                    float2 across = beadA >= beadB ? acrossA : acrossB;
+                    across.x = (Flags() & FlagWipersMirrored) != 0 ? -across.x : across.x;
+                    float3 seen = DropSeen(uv, across, h, 0.0, soft);
                     color = lerp(color, saturate(seen), saturate(h * 4.0) * saturate(water * 3.0) * lerp(1.0, 0.8, soft));
                 }
             }

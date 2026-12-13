@@ -5,6 +5,9 @@ namespace DriftPhysics
     /// <summary>Dash cam wipers: Auto picks a mode from rain and speed.</summary>
     enum WiperSetting { Auto, Off, Intermittent, Low, High }
 
+    /// <summary>Wiper layout: Auto mirrors it for a car with its driver on the right.</summary>
+    enum WiperSide { Auto, Normal, Mirrored }
+
     /// <summary>
     /// Dash cam wipers' blade position, in game time: strokes up and back with a pause between, by mode. A mode change
     /// waits for the blade to park, as a car's wipers do. No game calls.
@@ -20,6 +23,10 @@ namespace DriftPhysics
         public WiperSetting Running { get; private set; } = WiperSetting.Off;
         /// <summary>Blade's place in its sweep: 0 parked, 1 at the top.</summary>
         public float Position { get; private set; }
+        /// <summary>Factor on the strokes' speed; the pauses between them stay.</summary>
+        public float Speed = 1f;
+        /// <summary>One way of the running mode's stroke, s, at Speed.</summary>
+        public float StrokeSeconds => StrokeTime(Running) / Speed;
 
         /// <summary>Time into the stroke, s; negative while parked.</summary>
         float stroke = -1f;
@@ -39,7 +46,7 @@ namespace DriftPhysics
             if (stroke >= 0f)
             {
                 stroke += dt;
-                float u = stroke / StrokeTime(Running);
+                float u = stroke * Speed / StrokeTime(Running);
                 if (u < 2f)
                 {
                     Position = Ease(u < 1f ? u : 2f - u);
@@ -66,6 +73,9 @@ namespace DriftPhysics
             }
         }
 
+        /// <summary>Whether the wipers are mirrored, for the setting and the car's driver's side.</summary>
+        internal static bool Mirrored(WiperSide side, bool driverOnRight) => side == WiperSide.Mirrored || (side == WiperSide.Auto && driverOnRight);
+
         internal static WiperSetting AutoMode(float rain, float speed)
         {
             int step = rain >= AutoHigh ? 3 : rain >= AutoLow ? 2 : rain >= AutoIntermittent ? 1 : 0;
@@ -82,6 +92,6 @@ namespace DriftPhysics
             mode == WiperSetting.High ? HighPause : mode == WiperSetting.Low ? LowPause : IntermittentPause;
 
         /// <summary>Slow to start and to stop at each end of the sweep, with no jolt.</summary>
-        static float Ease(float u) => u * u * u * (u * (u * 6f - 15f) + 10f);
+        static float Ease(float u) => Math.Min(1f, Math.Max(0f, u * u * u * (u * (u * 6f - 15f) + 10f)));
     }
 }

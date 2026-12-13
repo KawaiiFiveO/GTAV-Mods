@@ -2,6 +2,7 @@
 
 using System;
 using System.Drawing;
+using System.Globalization;
 using GTA;
 using GTA.Math;
 using GTA.Native;
@@ -47,12 +48,15 @@ namespace DriftPhysics
         public float RainAmount = 1f, DropFocus = 0.5f;
         public DashGlass Glass = DashGlass.Repellent;
         public WiperSetting Wipers = WiperSetting.Auto;
+        public WiperSide WiperSide = WiperSide.Auto;
 
         readonly WiperClock wipers = new WiperClock();
 
         readonly GlassMotion motion = new GlassMotion();
         int shelterFrame;
         bool sheltered;
+        int driverCar;
+        bool driverRight;
 
         /// <summary>The dash cam renders for the fisheye.</summary>
         public bool FisheyeOn => On && Lens == DashLens.Fisheye;
@@ -72,6 +76,9 @@ namespace DriftPhysics
                 ? glass : DashGlass.Repellent;
             Wipers = Enum.TryParse(ini.GetValue("DashCam", "Wipers", "Auto").Trim(), true, out WiperSetting wiper) && Enum.IsDefined(typeof(WiperSetting), wiper)
                 ? wiper : WiperSetting.Auto;
+            wipers.Speed = CarShots.Clamp(ini.GetValue("DashCam", "WiperSpeed", 1f), 0.1f, 2f);
+            WiperSide = Enum.TryParse(ini.GetValue("DashCam", "WiperSide", "Auto").Trim(), true, out WiperSide side) && Enum.IsDefined(typeof(WiperSide), side)
+                ? side : WiperSide.Auto;
         }
 
         /// <summary>
@@ -145,12 +152,32 @@ namespace DriftPhysics
                 {
                     data.Flags |= BridgeFlags.PlainGlass;
                 }
+                if (WiperClock.Mirrored(WiperSide, DriverOnRight(car)))
+                {
+                    data.Flags |= BridgeFlags.WipersMirrored;
+                }
             }
             else
             {
                 wipers.Reset();
             }
             Draw(data.Encode());
+        }
+
+        /// <summary>Debug: the wipers' setting, mode running, speed factor, one stroke's time, s, and place in the sweep.</summary>
+        public string WiperReport() => string.Format(CultureInfo.InvariantCulture, "wipers {0}, running {1}, speed x{2:0.00}, stroke {3:0.00} s, at {4:0.00}",
+            Wipers, wipers.Running, wipers.Speed, wipers.StrokeSeconds, wipers.Position);
+
+        /// <summary>Whether the car's driver sits on the right, from its driver's seat; once for each car.</summary>
+        bool DriverOnRight(Vehicle car)
+        {
+            if (car.Handle != driverCar)
+            {
+                driverCar = car.Handle;
+                EntityBone seat = car.Bones["seat_dside_f"];
+                driverRight = seat.IsValid && car.GetPositionOffset(seat.Position).X > 0f;
+            }
+            return driverRight;
         }
 
         /// <summary>The game's rain level, 0 to 1; 0 under a roof, bridge, or tunnel, checked every few frames.</summary>

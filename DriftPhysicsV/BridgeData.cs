@@ -17,6 +17,8 @@ namespace DriftPhysics
         Rain = 32,
         /// <summary>Plain glass: water stays where it lands, stuttering at speed, cleared by the wipers.</summary>
         PlainGlass = 64,
+        /// <summary>Wipers mirrored left to right, for a car with them the other way.</summary>
+        WipersMirrored = 128,
     }
 
     /// <summary>

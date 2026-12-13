@@ -56,6 +56,26 @@ namespace DriftPhysics.Tests
             Assert.Equal(0, Run(c, WiperSetting.Off, 0f, 0f, 5f).strokes);
         }
 
+        [Fact]
+        public void SpeedSlowsTheSweepAndKeepsThePause()
+        {
+            var c = new WiperClock { Speed = 0.5f };
+            var (strokes, top) = Run(c, WiperSetting.High, 0f, 0f, 10f);
+            float period = 2f * WiperClock.HighStroke / 0.5f + WiperClock.HighPause;
+            Assert.InRange(strokes, (int)(10f / period) - 1, (int)(10f / period) + 1);
+            Assert.True(top > 0.99f, $"top {top}");
+        }
+
+        [Theory]
+        [InlineData((int)WiperSide.Auto, false, false)]
+        [InlineData((int)WiperSide.Auto, true, true)]
+        [InlineData((int)WiperSide.Normal, true, false)]
+        [InlineData((int)WiperSide.Mirrored, false, true)]
+        public void MirroredBySettingAndDriversSide(int side, bool driverOnRight, bool mirrored)
+        {
+            Assert.Equal(mirrored, WiperClock.Mirrored((WiperSide)side, driverOnRight));
+        }
+
         [Theory]
         [InlineData(0f, 0f, (int)WiperSetting.Off)]
         [InlineData(WiperClock.AutoIntermittent, 0f, (int)WiperSetting.Intermittent)]
