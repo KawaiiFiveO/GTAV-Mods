@@ -31,7 +31,7 @@ namespace DriftPhysics
             Clear();
             missing = false;
             Look.Look = Parse(ini.GetValue("DashCam", "NightLook", "Off"), NightLookChoice.Off);
-            Look.CoronasOff = string.Equals(ini.GetValue("DashCam", "Coronas", "Normal").Trim(), "Off", StringComparison.OrdinalIgnoreCase);
+            Look.Coronas = Parse(ini.GetValue("DashCam", "Coronas", "Normal"), CoronaChoice.Normal);
             Look.DuskStart = Hour(ini, "DuskStart", 19f);
             Look.DuskEnd = Hour(ini, "DuskEnd", 21f);
             Look.DawnStart = Hour(ini, "DawnStart", 5f);

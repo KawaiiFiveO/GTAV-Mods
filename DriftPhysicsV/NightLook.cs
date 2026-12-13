@@ -13,6 +13,14 @@ namespace DriftPhysics
         Overexposed,
     }
 
+    /// <summary>Coronas: the game's; off on near lights, distant ones kept; or AllOff, distant ones hidden too.</summary>
+    enum CoronaChoice
+    {
+        Normal,
+        Off,
+        AllOff,
+    }
+
     /// <summary>
     /// Views that count as dash cams, for the night look, coronas, and stamp, from [DashCam] Cameras: Car Camera's shots by
     /// name, CarCamera for every shot, and All for every view, the game's too; DashCam alone when none of them is read.
@@ -68,7 +76,7 @@ namespace DriftPhysics
         const float FadeRate = 2f;
 
         public NightLookChoice Look;
-        public bool CoronasOff;
+        public CoronaChoice Coronas;
         /// <summary>Game hours, 0 to 24: darkness grows from DuskStart to DuskEnd and fades from DawnStart to DawnEnd.</summary>
         public float DuskStart = 19f, DuskEnd = 21f, DawnStart = 5f, DawnEnd = 7f;
 
@@ -83,18 +91,19 @@ namespace DriftPhysics
         public void Update(bool on, float hour, float dt)
         {
             blend = on ? Math.Min(1f, blend + FadeRate * dt) : Math.Max(0f, blend - FadeRate * dt);
-            Modifier = Name(Look, CoronasOff);
+            Modifier = Name(Look, Coronas);
             float night = Look == NightLookChoice.Off ? 1f : Math.Max(MinStrength, Darkness(hour));
             Strength = Modifier == null ? 0f : night * blend;
         }
 
-        public static string Name(NightLookChoice look, bool coronasOff)
+        public static string Name(NightLookChoice look, CoronaChoice coronas)
         {
+            string corona = coronas.ToString().ToLowerInvariant();
             if (look == NightLookChoice.Off)
             {
-                return coronasOff ? "dpv_coronas_off" : null;
+                return coronas == CoronaChoice.Normal ? null : "dpv_coronas_" + corona;
             }
-            return "dpv_" + look.ToString().ToLowerInvariant() + (coronasOff ? "_off" : "_normal");
+            return "dpv_" + look.ToString().ToLowerInvariant() + "_" + corona;
         }
 
         /// <summary>Night's share at hour: 0 by day, 1 at night, eased over dusk and dawn; spans can cross midnight.</summary>

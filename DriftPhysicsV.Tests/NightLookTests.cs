@@ -7,14 +7,15 @@ namespace DriftPhysics.Tests
         const float Dt = 1f / 60f;
 
         [Theory]
-        [InlineData(0, false, null)]
-        [InlineData(0, true, "dpv_coronas_off")]
-        [InlineData(1, false, "dpv_dark_normal")]
-        [InlineData(2, true, "dpv_contrast_off")]
-        [InlineData(3, false, "dpv_overexposed_normal")]
-        public void NamesMatchTheDlcpack(int look, bool coronasOff, string expected)
+        [InlineData(0, (int)CoronaChoice.Normal, null)]
+        [InlineData(0, (int)CoronaChoice.Off, "dpv_coronas_off")]
+        [InlineData(0, (int)CoronaChoice.AllOff, "dpv_coronas_alloff")]
+        [InlineData(1, (int)CoronaChoice.Normal, "dpv_dark_normal")]
+        [InlineData(2, (int)CoronaChoice.Off, "dpv_contrast_off")]
+        [InlineData(3, (int)CoronaChoice.AllOff, "dpv_overexposed_alloff")]
+        public void NamesMatchTheDlcpack(int look, int coronas, string expected)
         {
-            Assert.Equal(expected, NightLook.Name((NightLookChoice)look, coronasOff));
+            Assert.Equal(expected, NightLook.Name((NightLookChoice)look, (CoronaChoice)coronas));
         }
 
         [Fact]
@@ -54,7 +55,7 @@ namespace DriftPhysics.Tests
         [Fact]
         public void ByDayALookHoldsItsFloorSoCoronasStayOff()
         {
-            var night = new NightLook { Look = NightLookChoice.Dark, CoronasOff = true };
+            var night = new NightLook { Look = NightLookChoice.Dark, Coronas = CoronaChoice.Off };
             for (int n = 0; n < 60; n++)
             {
                 night.Update(true, 12f, Dt);
@@ -86,7 +87,7 @@ namespace DriftPhysics.Tests
         [Fact]
         public void CoronasAloneAtFullStrengthByDay()
         {
-            var night = new NightLook { CoronasOff = true };
+            var night = new NightLook { Coronas = CoronaChoice.Off };
             for (int n = 0; n < 60; n++)
             {
                 night.Update(true, 12f, Dt);

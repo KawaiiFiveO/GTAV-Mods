@@ -636,11 +636,11 @@ namespace DriftPhysics
                 new[] { "Off", "Burned in", "Exported", "Both" }, () => (int)stamp.Mode, i => Save("Stamp", "Stamp", (stamp.Mode = (StampMode)i).ToString()));
             shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. The fisheye always uses the strip.",
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
-            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off needs DriftPhysicsV's dlcpack.",
-                new[] { "Normal", "Off" }, () => nightLook.Look.CoronasOff ? 1 : 0, i =>
+            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
+                new[] { "Normal", "Off", "All off" }, () => (int)nightLook.Look.Coronas, i =>
                 {
                     nightLook.Retry();
-                    Save("DashCam", "Coronas", (nightLook.Look.CoronasOff = i == 1) ? "Off" : "Normal");
+                    Save("DashCam", "Coronas", (nightLook.Look.Coronas = (CoronaChoice)i).ToString());
                 });
             DriftMenu reshadeMenu = m.AddMenu("ReShade", "Dash cam effects drawn by ReShade with DashCam.fx: the fisheye, glare, rain on the glass, and wipers.");
             reshadeMenu.AddToggle("ReShade effects", "Overexposed taillights and glare at night, and the fisheye lens. Needs ReShade with DashCam.fx.",
