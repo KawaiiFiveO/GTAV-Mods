@@ -76,30 +76,23 @@ namespace DriftPhysics
                 ? glass : DashGlass.Repellent;
             Wipers = Enum.TryParse(ini.GetValue("DashCam", "Wipers", "Auto").Trim(), true, out WiperSetting wiper) && Enum.IsDefined(typeof(WiperSetting), wiper)
                 ? wiper : WiperSetting.Auto;
-            wipers.Speed = CarShots.Clamp(ini.GetValue("DashCam", "WiperSpeed", 1f), 0.1f, 2f);
+            wipers.Speed = CarShots.Clamp(ini.GetValue("DashCam", "WiperSpeed", 0.7f), 0.1f, 2f);
             WiperSide = Enum.TryParse(ini.GetValue("DashCam", "WiperSide", "Auto").Trim(), true, out WiperSide side) && Enum.IsDefined(typeof(WiperSide), side)
                 ? side : WiperSide.Auto;
         }
 
         /// <summary>
-        /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, lookView the night look's
-        /// views, tests Render test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's strip,
+        /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, for the rain; lensFisheye the
+        /// fisheye of the shot showing, deg across the screen, 0 for none; lookView the night look's views, tests Render
+        /// test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's strip,
         /// kept flat under the fisheye; car the car the camera shows, for the drops; testRain Render test's rain level, 0 to
         /// 1, or negative for off.
         /// </summary>
-        public void Update(bool dashCam, bool lookView, float darkness, BridgeFlags tests, float testFisheye, RectangleF stampArea,
-            Vehicle car, float testRain)
+        public void Update(bool dashCam, float lensFisheye, bool lookView, float darkness, BridgeFlags tests, float testFisheye,
+            RectangleF stampArea, Vehicle car, float testRain)
         {
             BridgeFlags flags = tests | (dashCam ? BridgeFlags.DashCam : BridgeFlags.None);
-            float fisheye = 0f;
-            if (testFisheye > 0f)
-            {
-                fisheye = testFisheye;
-            }
-            else if (FisheyeOn && dashCam)
-            {
-                fisheye = FisheyeFov;
-            }
+            float fisheye = testFisheye > 0f ? testFisheye : FisheyeOn ? lensFisheye : 0f;
             if (fisheye > 0f)
             {
                 flags |= BridgeFlags.Fisheye;
