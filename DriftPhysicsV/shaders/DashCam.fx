@@ -9,7 +9,7 @@ namespace DashCam
 {
     // Width and height of a bridge block, px; and the bridge's version.
     static const int Block = 4;
-    static const int Version = 3;
+    static const int Version = 4;
     static const int FlagTestBridge = 2;
     static const int FlagTestDrop = 4;
     static const int FlagFisheye = 8;
@@ -38,7 +38,9 @@ namespace DashCam
     static const int FieldFrameTime = 12;
     static const int FieldStampX = 13;
     static const int FieldCameraPitch = 17;
-    static const int Fields = 18;
+    // Night look's strength, 0 to 1; 0 with it off.
+    static const int FieldNightLook = 18;
+    static const int Fields = 19;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
 
@@ -248,6 +250,17 @@ namespace DashCam
     // MaxRadius, with a blue line to where it moves in a quarter second; the left wiper red and the right blue, by
     // cover, each arm darker; and the blades' smear yellow.
     uniform bool DebugWater < ui_label = "Water debug"; > = false;
+    // Night sky: darkened by SkyDarken with the night look at full strength; and what's far away by FarDarken, from
+    // FarFrom to FarTo in ReShade's linearized depth, as unlit hills. Parts brighter than SkyKeepFrom kept more, and from
+    // SkyKeepTo, as the moon and lights, kept whole. Sky debug tints the sky magenta and the far darkening blue, or the
+    // whole frame red where the depth buffer reads as sky at the screen's bottom edge and the darkening is off.
+    uniform float SkyDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky darkening"; > = 0.85;
+    uniform float FarDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening"; > = 0.8;
+    uniform float FarFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening from depth"; > = 0.6;
+    uniform float FarTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening full at depth"; > = 0.85;
+    uniform float SkyKeepFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky: keep brighter than"; > = 0.3;
+    uniform float SkyKeepTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky: keep whole from"; > = 0.7;
+    uniform bool DebugSky < ui_label = "Sky debug"; > = false;
 
     float3 BlockColor(int i)
     {
@@ -314,6 +327,64 @@ namespace DashCam
     }
 
     // Frame with the bridge painted over by the row below it.
+    // The sky is the only thing at the depth buffer's far end; terrain 10 km away still reads below it.
+    bool IsSky(float2 uv)
+    {
+        return ReShade::GetLinearizedDepth(uv) > 0.9999;
+    }
+
+    // Sky's cover at a pixel, 0 to 1: its share over 5x5 pixels, sampled 2 px apart, doubled, so pixels next to the sky,
+    // which anti-aliasing blends with it, are darkened with it.
+    float SkyCover(float2 uv)
+    {
+        float cover = 0.0;
+        [unroll]
+        for (int y = -1; y <= 1; y++)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; x++)
+            {
+                cover += IsSky(uv + float2(x, y) * 2.0 * BUFFER_PIXEL_SIZE) ? 1.0 : 0.0;
+            }
+        }
+        return saturate(cover / 9.0 * 2.0);
+    }
+
+    // Whether the depth buffer works: the bottom edge, the car or the road, isn't sky.
+    bool DepthWorks()
+    {
+        return !IsSky(float2(0.2, 0.97)) && !IsSky(float2(0.5, 0.97)) && !IsSky(float2(0.8, 0.97));
+    }
+
+    // The night sky and what's far away darkened, in the night look's views, with their bright parts kept.
+    float3 DarkSky(float2 uv, float3 color)
+    {
+        if (!Present() || (Flags() & FlagEffects) == 0)
+        {
+            return color;
+        }
+        if (!DepthWorks())
+        {
+            return DebugSky ? lerp(color, float3(1.0, 0.0, 0.0), 0.3) : color;
+        }
+        float cover = SkyCover(uv);
+        float far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(uv));
+        float amount = max(SkyDarken * cover, FarDarken * far);
+        if (amount <= 0.0)
+        {
+            return color;
+        }
+        float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+        float keep = smoothstep(SkyKeepFrom, max(SkyKeepTo, SkyKeepFrom + 0.01), luma);
+        color *= 1.0 - amount * Share(FieldNightLook) * (1.0 - keep);
+        if (DebugSky)
+        {
+            color = lerp(color, float3(0.0, 0.3, 1.0), 0.5 * far * (1.0 - cover));
+            color = lerp(color, float3(1.0, 0.0, 1.0), 0.5 * cover);
+        }
+        return color;
+    }
+
     float4 PS_Clean(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         int2 p = int2(pos.xy);
@@ -321,7 +392,8 @@ namespace DashCam
         {
             return tex2Dfetch(ReShade::BackBuffer, int2(p.x, Block));
         }
-        return tex2Dfetch(ReShade::BackBuffer, p);
+        float4 color = tex2Dfetch(ReShade::BackBuffer, p);
+        return float4(DarkSky(uv, color.rgb), color.a);
     }
 
     // Place in the rectilinear frame, rendered at renderFov vertically, for a place in an equidistant fisheye of

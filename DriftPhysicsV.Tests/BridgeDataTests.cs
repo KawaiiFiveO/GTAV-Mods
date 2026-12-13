@@ -62,10 +62,11 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
-        public void CameraPitchIsLast()
+        public void CameraPitchThenNightLookLast()
         {
-            byte[] bytes = new BridgeData { CameraPitch = -4.5f }.Encode();
-            Assert.Equal(32768 - 450, Field(bytes, BridgeData.Fields - 1));
+            byte[] bytes = new BridgeData { CameraPitch = -4.5f, NightLook = 0.5f }.Encode();
+            Assert.Equal(32768 - 450, Field(bytes, BridgeData.Fields - 2));
+            Assert.InRange(Field(bytes, BridgeData.Fields - 1), 32767, 32768);
         }
 
         [Theory]

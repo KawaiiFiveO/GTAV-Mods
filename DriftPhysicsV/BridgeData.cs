@@ -29,11 +29,11 @@ namespace DriftPhysics
     {
         /// <summary>Width and height of a block, px.</summary>
         public const int BlockPixels = 4;
-        public const byte Version = 3;
+        public const byte Version = 4;
         /// <summary>Colors that mark the bridge; rare in a frame.</summary>
         public static readonly byte[] Magic = { 0xD1, 0x7E, 0x29 };
         /// <summary>Two-byte fields after the header, in Encode's order.</summary>
-        public const int Fields = 18;
+        public const int Fields = 19;
 
         public BridgeFlags Flags;
         /// <summary>Drops' softness, 0 for sharp to 1 for a dashcam focused far away; in the header's spare byte.</summary>
@@ -53,6 +53,8 @@ namespace DriftPhysics
         public float StampX, StampY, StampWidth, StampHeight;
         /// <summary>Camera's pitch from the car's, deg, up positive.</summary>
         public float CameraPitch;
+        /// <summary>Night look's strength, 0 to 1; 0 with the night look off.</summary>
+        public float NightLook;
 
         /// <summary>
         /// Magic; version, flags, and DropFocus in 255ths; Fields values of two bytes, high first: FOVs in hundredths of a degree,
@@ -81,6 +83,7 @@ namespace DriftPhysics
             Add(bytes, StampWidth * 65535f);
             Add(bytes, StampHeight * 65535f);
             Add(bytes, 32768f + CameraPitch * 100f);
+            Add(bytes, NightLook * 65535f);
             if ((Flags & BridgeFlags.TestBridge) != 0)
             {
                 for (int i = 0; i < 256; i++)

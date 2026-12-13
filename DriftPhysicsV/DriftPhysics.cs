@@ -265,7 +265,8 @@ namespace DriftPhysics
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
             bool lookView = nightLook.InView(carCamera.Active, shown);
             stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
-            shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area,
+            float lookStrength = nightLook.Look.Look == NightLookChoice.Off ? 0f : nightLook.Look.Strength;
+            shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, lookStrength, renderTest.Tests, renderTest.Fisheye, stamp.Area,
                 carCamera.Subject ?? state.Vehicle, renderTest.Rain);
             // The fisheye would curve the overlay with the picture.
             bool overlayHidden = carCamera.HidesOverlay || lensFisheye > 0f;
