@@ -34,10 +34,10 @@ namespace DriftPhysics.Tests
             Culture.Run(culture, () =>
             {
                 string row = StampExport.CsvRow(new DateTime(2025, 6, 29, 21, 38, 22, 500), 1.5, new DateTime(2025, 6, 29, 9, 0, 0),
-                    10f, 315f, 100f, -50f, 9.5f);
+                    10f, 315f, 100f, -50f, 9.5f, new StampDrive(3, 0.8125f, 1f, 0.25f, 0.5f, -1.25f));
                 Assert.Equal(StampExport.CsvHeader.Split(',').Length, row.Split(',').Length);
                 Assert.StartsWith("2025-06-29T21:38:22.500,1.500,2025-06-29,09:00:00,36.00,22.37,45.0,NE,", row);
-                Assert.EndsWith(",34.20", row);
+                Assert.EndsWith(",34.20,3,0.813,1.00,0.25,0.50,-1.25", row);
             });
         }
     }

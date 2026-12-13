@@ -31,6 +31,8 @@ namespace DriftPhysics
         public StampStyle Style;
         public readonly StampFormat Format = new StampFormat();
         readonly StampClock clock = new StampClock();
+        readonly GMeter gMeter = new GMeter();
+        int gCar;
         /// <summary>Cap height, share of the screen's height; side margin, share of its width.</summary>
         float size = 0.015f, margin = 0.025f;
         float stripOpacity = 1f, shadow = 0.5f;
@@ -115,8 +117,16 @@ namespace DriftPhysics
             shown = true;
             Format.Mph = mph;
             Vector3 position = car.Position;
-            float speed = car.Velocity.Length();
+            Vector3 velocity = car.Velocity;
+            float speed = velocity.Length();
             clock.Update(speed, Game.LastFrameTime);
+            if (car.Handle != gCar)
+            {
+                gCar = car.Handle;
+                gMeter.Reset();
+            }
+            Vector3 forward = car.ForwardVector, right = car.RightVector;
+            gMeter.Update(velocity.X, velocity.Y, velocity.Z, forward.X, forward.Y, forward.Z, right.X, right.Y, right.Z, Game.LastFrameTime);
             if (clock.Ticked)
             {
                 heldHeading = car.Heading;
@@ -139,7 +149,8 @@ namespace DriftPhysics
             }
             if (csv != null)
             {
-                Export(now, speed, car.Heading, position);
+                Export(now, speed, car.Heading, position,
+                    new StampDrive(car.CurrentGear, car.CurrentRPM, car.ThrottlePower, car.BrakePower, gMeter.Long, gMeter.Lat));
             }
             if (BurnedIn)
             {
@@ -152,6 +163,7 @@ namespace DriftPhysics
         {
             Close();
             clock.Restart();
+            gMeter.Reset();
             start = StampTime.At(startDate ?? DateTime.Today, Function.Call<int>(Hash.GET_CLOCK_HOURS),
                 Function.Call<int>(Hash.GET_CLOCK_MINUTES), Function.Call<int>(Hash.GET_CLOCK_SECONDS), 0f);
             if (Exported && !exportFailed)
@@ -274,7 +286,7 @@ namespace DriftPhysics
             }
         }
 
-        void Export(DateTime now, float speed, float heading, Vector3 position)
+        void Export(DateTime now, float speed, float heading, Vector3 position, StampDrive drive)
         {
             if (csv == null)
             {
@@ -283,7 +295,7 @@ namespace DriftPhysics
             try
             {
                 double t = watch.Elapsed.TotalSeconds;
-                csv.WriteLine(StampExport.CsvRow(DateTime.Now, t, now, speed, heading, position.X, position.Y, clock.Speed));
+                csv.WriteLine(StampExport.CsvRow(DateTime.Now, t, now, speed, heading, position.X, position.Y, clock.Speed, drive));
                 string text = StampExport.Text(lines);
                 if (text != cueText)
                 {

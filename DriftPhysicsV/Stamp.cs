@@ -202,13 +202,91 @@ namespace DriftPhysics
             => date.Date.AddHours(hour).AddMinutes(minute).AddSeconds(second + Math.Floor(Math.Max(0f, elapsed)));
     }
 
+    /// <summary>
+    /// The car's drive for the export, for overlays made in editing: gear, 0 for reverse; revs, the game's share of the
+    /// rev limit, 0.2 at idle; throttle and brake, 0 to 1; and g-forces, along the car, positive speeding up, and across
+    /// it, positive turning right.
+    /// </summary>
+    readonly struct StampDrive
+    {
+        public readonly int Gear;
+        public readonly float Revs, Throttle, Brake, GLong, GLat;
+
+        public StampDrive(int gear, float revs, float throttle, float brake, float gLong, float gLat)
+        {
+            Gear = gear;
+            Revs = revs;
+            Throttle = throttle;
+            Brake = brake;
+            GLong = gLong;
+            GLat = gLat;
+        }
+    }
+
+    /// <summary>
+    /// G-forces along and across the car, from its velocity's change, smoothed as a g-meter's; gravity left out. A change
+    /// past Jump, as a teleport or a replay's skip, starts it again.
+    /// </summary>
+    sealed class GMeter
+    {
+        /// <summary>Smoothing's time constant, s; and the largest believable change, g.</summary>
+        public const float SmoothTime = 0.15f, Jump = 6f;
+        const float G = 9.81f;
+
+        public float Long { get; private set; }
+        public float Lat { get; private set; }
+
+        bool hasLast;
+        float lastX, lastY, lastZ;
+
+        public void Reset()
+        {
+            hasLast = false;
+            Long = 0f;
+            Lat = 0f;
+        }
+
+        /// <summary>One frame: the car's velocity, m/s, its forward and right directions, unit length, and the frame's length, s.</summary>
+        public void Update(float vx, float vy, float vz, float fx, float fy, float fz, float rx, float ry, float rz, float dt)
+        {
+            if (dt <= 0f)
+            {
+                return;
+            }
+            if (!hasLast)
+            {
+                hasLast = true;
+                lastX = vx;
+                lastY = vy;
+                lastZ = vz;
+                return;
+            }
+            float ax = (vx - lastX) / dt, ay = (vy - lastY) / dt, az = (vz - lastZ) / dt;
+            lastX = vx;
+            lastY = vy;
+            lastZ = vz;
+            float along = (ax * fx + ay * fy + az * fz) / G, across = (ax * rx + ay * ry + az * rz) / G;
+            if (Math.Abs(along) > Jump || Math.Abs(across) > Jump || float.IsNaN(along) || float.IsNaN(across))
+            {
+                Long = 0f;
+                Lat = 0f;
+                return;
+            }
+            float k = 1f - (float)Math.Exp(-dt / SmoothTime);
+            Long += (along - Long) * k;
+            Lat += (across - Lat) * k;
+        }
+    }
+
     /// <summary>Lines of the stamp's exported CSV and SRT files.</summary>
     static class StampExport
     {
-        public const string CsvHeader = "wall_clock,t_s,stamp_date,stamp_time,speed_kmh,speed_mph,heading_deg,compass,lat,lon,stamp_speed_kmh";
+        public const string CsvHeader = "wall_clock,t_s,stamp_date,stamp_time,speed_kmh,speed_mph,heading_deg,compass,lat,lon,stamp_speed_kmh,"
+            + "gear,revs,throttle,brake,g_long,g_lat";
 
-        /// <summary>One frame: values unlagged, with the stamp's lagged speed beside them.</summary>
-        public static string CsvRow(DateTime wallClock, double t, DateTime stamp, float speed, float heading, float x, float y, float stampSpeed)
+        /// <summary>One frame: values unlagged, with the stamp's lagged speed beside them, and the car's drive.</summary>
+        public static string CsvRow(DateTime wallClock, double t, DateTime stamp, float speed, float heading, float x, float y, float stampSpeed,
+            StampDrive drive)
         {
             CultureInfo c = CultureInfo.InvariantCulture;
             StampFormat.LatLon(x, y, out double lat, out double lon);
@@ -225,7 +303,13 @@ namespace DriftPhysics
                 compass.Substring(0, compass.IndexOf(' ')),
                 lat.ToString("0.000000", c),
                 lon.ToString("0.000000", c),
-                (stampSpeed * 3.6f).ToString("0.00", c));
+                (stampSpeed * 3.6f).ToString("0.00", c),
+                drive.Gear.ToString(c),
+                drive.Revs.ToString("0.000", c),
+                drive.Throttle.ToString("0.00", c),
+                drive.Brake.ToString("0.00", c),
+                drive.GLong.ToString("0.00", c),
+                drive.GLat.ToString("0.00", c));
         }
 
         /// <summary>A subtitle cue, with CRLF line ends: its number from 1, start and end times, s, and text.</summary>
