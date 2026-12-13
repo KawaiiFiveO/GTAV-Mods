@@ -75,6 +75,11 @@ namespace DriftPhysics
         public float Nitro = 1f, Total = 1f;
         /// <summary>Torque multiplier added by an Adaptive mode kick; set by the script each frame.</summary>
         public float Kick;
+        /// <summary>
+        /// Realistic power's torque share, which multiplies the rest, its boost, and the degrees added to the slide angles;
+        /// set by the script each frame.
+        /// </summary>
+        public float Power = 1f, Boost, SlideDeadZone;
 
         public void Load(IniFile ini)
         {
@@ -133,8 +138,8 @@ namespace DriftPhysics
             if (On && (s.Enabled || sd.Enabled))
             {
                 // Grip and drift settings, blended by the drift blend.
-                SlidePowerResult grip = s.Enabled ? Compute(s, state.LocalVelocity) : new SlidePowerResult { Multiplier = 1f };
-                SlidePowerResult drift = sd.Enabled ? Compute(sd, state.LocalVelocity) : new SlidePowerResult { Multiplier = 1f };
+                SlidePowerResult grip = s.Enabled ? Compute(s, state.LocalVelocity, SlideDeadZone) : new SlidePowerResult { Multiplier = 1f };
+                SlidePowerResult drift = sd.Enabled ? Compute(sd, state.LocalVelocity, SlideDeadZone) : new SlidePowerResult { Multiplier = 1f };
                 Player = b >= 0.5f ? drift : grip;
                 Player.Multiplier = 1f + (grip.Multiplier - 1f + (drift.Multiplier - grip.Multiplier) * b) * PowerScale;
             }
@@ -142,7 +147,7 @@ namespace DriftPhysics
             {
                 Player.Multiplier = 1f;
             }
-            Total = Math.Min(MaxTorqueMultiplier, 1f + (Nitro - 1f) + (Player.Multiplier - 1f) + Kick * PowerScale);
+            Total = Math.Min(MaxTorqueMultiplier, Power * (1f + (Nitro - 1f) + (Player.Multiplier - 1f) + Kick * PowerScale));
             if (Total != 1f)
             {
                 state.Vehicle.EngineTorqueMultiplier = Total;
@@ -188,7 +193,7 @@ namespace DriftPhysics
                     continue;
                 }
                 Vector3 local = Function.Call<Vector3>(Hash.GET_ENTITY_SPEED_VECTOR, v, true);
-                SlidePowerResult r = Compute(s, local);
+                SlidePowerResult r = Compute(s, local, 0f);
                 if (r.Multiplier != 1f)
                 {
                     v.EngineTorqueMultiplier = Math.Min(MaxTorqueMultiplier, 1f + (r.Multiplier - 1f) * ScaleFor(h));
@@ -196,7 +201,8 @@ namespace DriftPhysics
             }
         }
 
-        static SlidePowerResult Compute(SlidePowerSettings s, Vector3 local)
+        /// <summary>One car's slide power; dead is degrees added to the settings' angles.</summary>
+        internal static SlidePowerResult Compute(SlidePowerSettings s, Vector3 local, float dead)
         {
             var r = new SlidePowerResult { Multiplier = 1f };
             float speed = local.Length();
@@ -204,9 +210,10 @@ namespace DriftPhysics
             r.Angle = flat < 0.1f ? 0f : (float)(Math.Atan2(Math.Abs(local.X), local.Y) * 180.0 / Math.PI);
 
             r.SpeedFactor = Clamp(Map(speed, s.SpeedStart, s.SpeedEnd, s.SpeedStartTorqueMod, 0f), 0f, s.SpeedStartTorqueMod);
-            r.AngleFactor = Clamp(Map(r.Angle, s.AngleStart, s.AngleEnd, s.AngleStartTorqueMod, s.AngleEndTorqueMod),
+            float angle = r.Angle - dead;
+            r.AngleFactor = Clamp(Map(angle, s.AngleStart, s.AngleEnd, s.AngleStartTorqueMod, s.AngleEndTorqueMod),
                 Math.Min(s.AngleStartTorqueMod, s.AngleEndTorqueMod), Math.Max(s.AngleStartTorqueMod, s.AngleEndTorqueMod));
-            if (r.Angle > s.AngleStart)
+            if (angle > s.AngleStart)
             {
                 r.Multiplier = 1f + r.SpeedFactor * r.AngleFactor;
             }

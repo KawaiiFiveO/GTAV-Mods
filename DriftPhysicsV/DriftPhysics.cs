@@ -54,6 +54,7 @@ namespace DriftPhysics
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
         readonly Weight weight = new Weight();
+        readonly RealisticPower realisticPower = new RealisticPower();
         readonly NightLookFx nightLook = new NightLookFx();
         readonly ShaderBridge shaderBridge = new ShaderBridge();
         readonly StampFx stamp;
@@ -164,6 +165,7 @@ namespace DriftPhysics
             stamp.Load(config.Ini);
             replay.Load(config.Ini);
             weight.Load(config.Ini);
+            realisticPower.Load(config.Ini);
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
             replay.BasePalette = driftFx.PaletteIndex;
@@ -222,6 +224,7 @@ namespace DriftPhysics
             nitro.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, config);
             slidePower.NitroInput = nitro.Multiplier;
             slidePower.NitroInDrift = nitro.InDrift;
+            realisticPower.Update(state, slidePower, physics && state.Vehicle.Driver == Game.Player.Character);
             slidePower.UpdatePlayer(state, physics);
             if (!physics && nitro.Firing)
             {
@@ -454,7 +457,7 @@ namespace DriftPhysics
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
-            AddPhysicsItems(m.AddMenu("Physics", "Preset, and switches for each part of the driving physics. The switches aren't saved: all are on when the game starts."));
+            AddPhysicsItems(m.AddMenu("Physics", "Preset, power, and switches for each part of the driving physics. The switches aren't saved: all are on when the game starts."));
             if (config.Debug)
             {
                 AddDebugItems(m.AddMenu("Debug", "Logs, handling dumps and edits, and tests."));
@@ -541,6 +544,8 @@ namespace DriftPhysics
         {
             m.AddChoice("Preset", "Heavy: gentler brakes and slower shifts, for every car with your car's handling.", Enum.GetNames(typeof(WeightPreset)),
                 () => (int)weight.Preset, i => Save("Weight", "Preset", (weight.Preset = (WeightPreset)i).ToString()));
+            m.AddChoice("Power", "Realistic: engines pull by revs, and turbos build boost.", new[] { "Normal", "Realistic" },
+                () => realisticPower.On ? 1 : 0, i => Save("Power", "Realistic", realisticPower.On = i == 1));
             m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
             m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
             m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
