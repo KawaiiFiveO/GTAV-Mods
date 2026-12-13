@@ -81,6 +81,16 @@ namespace DriftPhysics
         /// <summary>Speed of the driven wheels' rims, m/s.</summary>
         public float WheelSpeed;
         public bool InAir;
+        /// <summary>
+        /// Car's own top speed, m/s, as trainers set it: -1 when unset; NaN where its offset is unknown, as on Enhanced.
+        /// </summary>
+        public float TopSpeedLimit;
+        /// <summary>Game's estimate of the car's top speed, m/s.</summary>
+        public float EstimatedMaxSpeed;
+
+        /// <summary>CVehicle offset of the car's own top speed, m/s, in Legacy build 3725.</summary>
+        const int TopSpeedLimitOffset = 0x360;
+        static readonly bool Legacy = Game.FileVersion.Major == 1;
 
         public readonly WheelState[] Wheels = new WheelState[4];
 
@@ -145,6 +155,8 @@ namespace DriftPhysics
             Turbo = vehicle.Turbo;
             WheelSpeed = vehicle.WheelSpeed;
             InAir = vehicle.IsInAir;
+            TopSpeedLimit = ReadTopSpeedLimit(vehicle);
+            EstimatedMaxSpeed = Function.Call<float>(Hash.GET_VEHICLE_ESTIMATED_MAX_SPEED, vehicle);
 
             double steer = SteeringAngle * Math.PI / 180.0;
             for (int i = 0; i < 4; i++)
@@ -204,5 +216,11 @@ namespace DriftPhysics
         }
 
         static float Deg(double radians) => (float)(radians * 180.0 / Math.PI);
+
+        public static float ReadTopSpeedLimit(Vehicle vehicle)
+        {
+            byte[] b = Legacy ? Memory.TryRead(vehicle.MemoryAddress + TopSpeedLimitOffset, 4) : null;
+            return b == null ? float.NaN : BitConverter.ToSingle(b, 0);
+        }
     }
 }

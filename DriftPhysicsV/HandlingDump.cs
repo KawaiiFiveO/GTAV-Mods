@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text;
 using GTA;
 using GTA.Math;
+using GTA.Native;
 
 namespace DriftPhysics
 {
@@ -82,6 +83,9 @@ namespace DriftPhysics
                     sb.AppendLine(p.Name + " = ?");
                 }
             }
+            sb.AppendLine("top_speed_limit = " + VehicleState.ReadTopSpeedLimit(s.Vehicle).ToString("R", Inv) + " m/s");
+            sb.AppendLine("estimated_max_speed = "
+                + Function.Call<float>(Hash.GET_VEHICLE_ESTIMATED_MAX_SPEED, s.Vehicle).ToString("R", Inv) + " m/s");
             var copies = new List<string>();
             AppendMatches(sb, copies, s.Vehicle.MemoryAddress, VehicleScanSize, "v", "steering_lock_rad", lockRad);
             AppendMatches(sb, copies, s.Vehicle.MemoryAddress, VehicleScanSize, "v", "steering_lock_deg", lockRad / MathUtil.Rad);

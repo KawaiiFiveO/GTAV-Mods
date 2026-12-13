@@ -114,6 +114,10 @@ namespace DriftPhysics
                 text.Add($"In  thr {s.ThrottleInput:F2} brk {s.BrakeInput:F2} hb {(s.HandbrakeInput ? 1 : 0)}");
                 text.Add($"Car thr {s.Throttle:F2} brk {s.Brake:F2} gear {s.Gear} rpm {s.Rpm:F2}  turbo {(s.TurboInstalled ? s.Turbo.ToString("F2", Inv) : "none")}");
                 text.Add($"Drive wheels {s.WheelSpeed * 3.6f,6:F1} km/h  spin {(s.WheelSpeed - s.LocalVelocity.Y) * 3.6f,6:F1}");
+                // A trainer's top speed stays on the car through handling changes.
+                string limit = float.IsNaN(s.TopSpeedLimit) ? "?" : s.TopSpeedLimit < 0f ? "none"
+                    : $"~y~{s.TopSpeedLimit * 3.6f:F0} km/h~w~";
+                text.Add($"Top speed  estimate {s.EstimatedMaxSpeed * 3.6f:F0} km/h  car's own {limit}");
                 text.Add((power.On ? "Slide power" : "Slide power ~y~off~w~")
                     + $"  angle {p.Angle:F1}  speed x{p.SpeedFactor:F2}  angle x{p.AngleFactor:F2}  = {p.Multiplier:F2}");
                 text.Add($"Torque  nitro {power.Nitro:F2}  total {power.Total:F2}");
@@ -234,6 +238,7 @@ namespace DriftPhysics
                 "native_pitch_rate", "native_roll_rate", "native_yaw_rate", "in_air",
                 "steer_in", "throttle_in", "brake_in", "handbrake_in",
                 "steer_angle", "throttle", "brake", "gear", "rpm", "turbo_installed", "turbo", "wheel_speed",
+                "top_speed_limit", "est_max_speed",
                 "slide_angle", "slide_speed_factor", "slide_angle_factor", "slide_multiplier", "nitro_multiplier", "torque_multiplier", "nitro_level", "nitro_firing", "nitro_charges", "nitro_ready", "nitro_ring",
                 "yaw_on", "yaw_assist", "yaw_c", "yaw_rollpitch_c", "yaw_damp_rate", "yaw_align_accel", "yaw_rate_world",
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
@@ -288,6 +293,7 @@ namespace DriftPhysics
             Add(Deg(s.NativeSpin.X)); Add(Deg(s.NativeSpin.Y)); Add(Deg(s.NativeSpin.Z)); Add(s.InAir ? 1 : 0);
             Add(s.SteerInput); Add(s.ThrottleInput); Add(s.BrakeInput); Add(s.HandbrakeInput ? 1 : 0);
             Add(s.SteeringAngle); Add(s.Throttle); Add(s.Brake); Add(s.Gear); Add(s.Rpm); Add(s.TurboInstalled ? 1 : 0); Add(s.Turbo); Add(s.WheelSpeed);
+            Add(s.TopSpeedLimit); Add(s.EstimatedMaxSpeed);
             SlidePowerResult p = power.Player;
             Add(p.Angle); Add(p.SpeedFactor); Add(p.AngleFactor); Add(p.Multiplier); Add(power.Nitro); Add(power.Total); Add(nitro.Level); Add(nitro.Firing ? 1 : 0);
             Add(nitro.Charges); Add(nitro.Ready); Add(nitro.Ring);
