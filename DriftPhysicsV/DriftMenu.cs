@@ -225,12 +225,21 @@ namespace DriftPhysics
             {
                 // The names first: the index can be one only the new names have.
                 string[] now = names?.Invoke();
+                if (now != null && now.Length == 0)
+                {
+                    now = new[] { "None" };
+                }
                 if (now != null && !now.SequenceEqual(item.Items))
                 {
-                    // Replaced whole, so the shown name changes too; runs while syncing, so no change is set.
-                    int selected = item.SelectedIndex;
+                    // Replaced whole, so the shown name changes too; runs while syncing, so no change is set. LemonUI checks
+                    // the selected index against the new names as they're set, so it's moved into their range first.
+                    int selected = Math.Max(0, Math.Min(item.SelectedIndex, now.Length - 1));
+                    if (item.SelectedIndex != selected)
+                    {
+                        item.SelectedIndex = selected;
+                    }
                     item.Items = new List<string>(now);
-                    item.SelectedIndex = Math.Min(selected, now.Length - 1);
+                    item.SelectedIndex = selected;
                 }
                 int i = get();
                 if (i >= 0 && i < item.Items.Count && item.SelectedIndex != i)
