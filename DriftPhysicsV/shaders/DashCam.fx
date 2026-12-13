@@ -15,6 +15,7 @@ namespace DashCam
     static const int FlagFisheye = 8;
     static const int FlagEffects = 16;
     static const int FlagRain = 32;
+    static const int FlagPlainGlass = 64;
     // After the magic block: version, flags, and the drops' softness, then two-byte fields, high byte first.
     static const int ByteVersion = 0;
     static const int ByteFlags = 1;
@@ -29,6 +30,7 @@ namespace DashCam
     static const int FieldAccelForward = 7;
     static const int FieldAccelSide = 8;
     static const int FieldRain = 9;
+    static const int FieldWiperPhase = 10;
     static const int FieldFrameTime = 12;
     static const int FieldStampX = 13;
     static const int FieldCameraPitch = 17;
@@ -87,6 +89,32 @@ namespace DashCam
     static const float AirSpeed = 0.6;
     static const float AirHold = 0.003;
     static const float AirRadius = 0.006;
+    // Plain glass: the airflow's push on drops and specks, and specks landing, times Repellent's.
+    static const float PlainAir = 0.3;
+    static const float PlainSpecks = 2.0;
+    // Wipers: two blades side by side on the glass, each turning about a pivot near its base, in the glass model's
+    // place: pivots, m, across and up the glass from the point straight ahead of the camera; angles parked and at the top
+    // of the sweep, deg, counterclockwise from pointing right; the blade's reach from its pivot, from and to, m; and the
+    // blade's and the arm's half-widths, m.
+    static const float2 WiperPivotA = float2(-0.6, -1.0);
+    static const float2 WiperPivotB = float2(0.35, -1.1);
+    static const float WiperParked = -10.0;
+    static const float WiperTop = 105.0;
+    static const float BladeFrom = 0.4;
+    static const float BladeTo = 1.35;
+    static const float BladeHalf = 0.015;
+    static const float ArmHalf = 0.011;
+    // Blade's and arm's height off the glass, m, which shows as width where the glass is seen at a low angle; and the
+    // lens's aperture, m, for the blur of the blade out of focus, at DropFocus 0 and 1.
+    static const float BladeHeight = 0.03;
+    static const float ArmHeight = 0.022;
+    static const float BladeApertureSharp = 0.0005;
+    static const float BladeApertureSoft = 0.003;
+    // Exposure's share of the frame by day and at night, for the blade's motion blur.
+    static const float ShutterDay = 0.3;
+    static const float ShutterNight = 1.0;
+    static const float3 BladeColor = float3(0.02, 0.02, 0.022);
+    static const float BladeShade = 0.92;
     // Gusts: speed they start at and are full at, km/h; the airflow's strength varied by up to this share, and pushed
     // sideways by up to this share of its speed.
     static const float GustFrom = 50.0;
@@ -174,10 +202,10 @@ namespace DashCam
     sampler Specks { Texture = SpecksTex; MagFilter = POINT; MinFilter = POINT; };
     texture SpecksLastTex { Width = SpecksX; Height = SpecksY; Format = RGBA32F; };
     sampler SpecksLast { Texture = SpecksLastTex; MagFilter = POINT; MinFilter = POINT; };
-    // Game time, s, for the gusts.
-    texture ClockTex { Width = 1; Height = 1; Format = R32F; };
+    // Game time, s, for the gusts; and the wipers' place in their sweep, 0 parked to 1 at the top.
+    texture ClockTex { Width = 1; Height = 1; Format = RG32F; };
     sampler Clock { Texture = ClockTex; MagFilter = POINT; MinFilter = POINT; };
-    texture ClockLastTex { Width = 1; Height = 1; Format = R32F; };
+    texture ClockLastTex { Width = 1; Height = 1; Format = RG32F; };
     sampler ClockLast { Texture = ClockLastTex; MagFilter = POINT; MinFilter = POINT; };
     texture FilmTex { Width = FilmX; Height = FilmY; Format = R16F; };
     sampler Film { Texture = FilmTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
@@ -195,7 +223,8 @@ namespace DashCam
     uniform int FrameCount < source = "framecount"; >;
     // In ReShade's settings for the effect: specks tinted red, large drops green, places where a drop past the search
     // around a pixel would reach magenta, and the drops' grid cyan; each drop's middle from yellow when small to red at
-    // MaxRadius, with a blue line to where it moves in a quarter second.
+    // MaxRadius, with a blue line to where it moves in a quarter second; the left wiper red and the right blue, by
+    // cover, each arm darker.
     uniform bool DebugWater < ui_label = "Water debug"; > = false;
 
     float3 BlockColor(int i)
@@ -495,10 +524,17 @@ namespace DashCam
         return most > TailMost ? tail * (TailMost / most) : tail;
     }
 
-    // Stick and slip: 0.15 to 2 times the speed by place on the glass, as a small drop catches and lets go.
+    bool Plain()
+    {
+        return (Flags() & FlagPlainGlass) != 0;
+    }
+
+    // Stick and slip: 0.15 to 2 times the speed by place on the glass, as a small drop catches and lets go. On plain
+    // glass, held in most places and moving in short bursts.
     float Jerk(float2 place, float seed)
     {
-        return 0.15 + 1.85 * smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(place.x * 53.0 + place.y * 71.0 + seed * 40.0));
+        float wave = 0.5 + 0.5 * sin(place.x * 53.0 + place.y * 71.0 + seed * 40.0);
+        return Plain() ? 2.5 * smoothstep(0.55, 0.62, wave) : 0.15 + 1.85 * smoothstep(0.35, 0.75, wave);
     }
 
     // Random number from -1 to 1 for a whole number.
@@ -541,7 +577,7 @@ namespace DashCam
     // A speck's velocity in airflow.
     float2 SpeckVelocity(float4 speck, float air, float side)
     {
-        float2 v = air * AirAt(speck.xy) + float2(side, 0.0);
+        float2 v = (air * AirAt(speck.xy) + float2(side, 0.0)) * (Plain() ? PlainAir : 1.0);
         return v * SpeckAir * (0.7 + 0.6 * speck.w) * Jerk(speck.xy, speck.w) * smoothstep(SpeckMin, SpeckMax, speck.z);
     }
 
@@ -583,7 +619,8 @@ namespace DashCam
     float4 PS_Clock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         float t = tex2Dfetch(ClockLast, int2(0, 0)).x + GameDt();
-        return float4(t >= 10000.0 ? t - 10000.0 : t, 0.0, 0.0, 0.0);
+        float wiper = (Flags() & FlagRain) != 0 ? saturate(Share(FieldWiperPhase)) : 0.0;
+        return float4(t >= 10000.0 ? t - 10000.0 : t, wiper, 0.0, 0.0);
     }
 
     // Copies this frame's rain state to last frame's.
@@ -703,6 +740,89 @@ namespace DashCam
         return float2(dot(v, g.axis) / g.size.x, dot(v, float2(-g.axis.y, g.axis.x)) / g.size.y);
     }
 
+    // Place on the glass seen at a place on the screen, m, across and up the glass from the point straight ahead of the
+    // camera, and the cosine of the angle the view meets the glass at; false where the view passes below the glass.
+    bool GlassPoint(float2 uv, out float2 q, out float facing)
+    {
+        float renderFov = Hundredths(FieldRenderFov);
+        float fisheyeFov = Hundredths(FieldFisheyeFov);
+        bool fisheye = (Flags() & FlagFisheye) != 0 && fisheyeFov > 1.0;
+        float tilt = radians(Signed(FieldCameraPitch, 100.0));
+        float rake = radians(GlassRake);
+        float3 ray = ToCar(normalize(LensRay((uv - 0.5) * float2(Aspect, 1.0), fisheye, renderFov, fisheyeFov)), tilt);
+        float a = GlassWrap * ray.x * ray.x;
+        float b = ray.z + ray.y * tan(rake);
+        float reach = b + sqrt(max(b * b + 4.0 * a * GlassDistance, 0.0));
+        float3 hit = ray * (2.0 * GlassDistance / max(reach, 0.002));
+        q = float2(hit.x, hit.y / cos(rake));
+        facing = max(abs(dot(ray, float3(0.0, sin(rake), cos(rake)))), 0.02);
+        return reach > 0.002;
+    }
+
+    // Wiper blade's angle, rad, at a place in its sweep.
+    float WiperAngle(float position)
+    {
+        return radians(lerp(WiperParked, WiperTop, position));
+    }
+
+    // Whether a blade turning about pivot from angle a to b, rad, passed over q on the glass, m, with a margin, m.
+    bool SweptBy(float2 q, float2 pivot, float a, float b, float margin)
+    {
+        if (abs(b - a) < 1e-5)
+        {
+            return false;
+        }
+        float2 d = q - pivot;
+        float r = length(d);
+        if (r < BladeFrom - margin || r > BladeTo + margin)
+        {
+            return false;
+        }
+        float angle = atan2(d.y, d.x);
+        float slack = (BladeHalf + margin) / r;
+        return angle >= min(a, b) - slack && angle <= max(a, b) + slack;
+    }
+
+    // Whether either blade passed over a place on the screen since last frame.
+    bool Wiped(float2 uv)
+    {
+        float2 q;
+        float facing;
+        if (!GlassPoint(uv, q, facing))
+        {
+            return false;
+        }
+        float a = WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y);
+        float b = WiperAngle(tex2Dfetch(Clock, int2(0, 0)).y);
+        return SweptBy(q, WiperPivotA, a, b, 0.005) || SweptBy(q, WiperPivotB, a, b, 0.005);
+    }
+
+    // A blade's cover at q on the glass, m, seen at facing, turning from angle a to b, rad, over the exposure: the share
+    // of it the blade spends over q, with its edge, m, out of focus.
+    float BladeCover(float2 q, float facing, float2 pivot, float a, float b, float edge)
+    {
+        float2 d = q - pivot;
+        float r = length(d);
+        if (r > BladeTo + edge || r < 0.01)
+        {
+            return 0.0;
+        }
+        // Height off the glass hides the glass behind it, farther along the line of sight, which runs out across the
+        // glass from the point nearest the camera; most where the glass is seen at a low angle.
+        float mid = 0.5 * (a + b);
+        float2 sight = normalize(q - float2(0.0, GlassDistance * sin(radians(GlassRake))) + 1e-5);
+        float toward = dot(float2(-sin(mid), cos(mid)), sight);
+        float shadow = min(sqrt(1.0 - facing * facing) / facing * abs(toward), 3.0) * (r > BladeFrom ? BladeHeight : ArmHeight);
+        float spread = ((r > BladeFrom ? BladeHalf : ArmHalf) + 0.5 * shadow) / r;
+        float angle = atan2(d.y, d.x) - sign(toward) * 0.5 * shadow / r;
+        // The share of the exposure the blade spends over q; its motion taken as at least its edge out of focus, so a
+        // still blade has a soft edge and a moving one a blur, with one formula.
+        float reach = max(abs(b - a), edge / r);
+        float lo = mid - 0.5 * reach, hi = mid + 0.5 * reach;
+        float cover = (clamp(angle + spread, lo, hi) - clamp(angle - spread, lo, hi)) / reach;
+        return cover * saturate((BladeTo + edge - r) / edge);
+    }
+
     // A drop's velocity this frame: running down once heavy, pushed up and out by airflow, against the car's
     // acceleration once big enough, and still otherwise.
     float2 DropVelocity(float4 drop, float4 motion, float air, float side, float2 inertia, float dt)
@@ -718,7 +838,7 @@ namespace DashCam
         float2 target = float2(0.0, RunSpeed * run * surge * pow(r / RunRadius, 2.0));
         float wander = frac(drop.w * 13.7);
         target.x += RunSpeed * run * Meander * wander * wander * sin(drop.y * 35.0 + phase * 1.7);
-        float blown = smoothstep(AirHold, AirRadius, r) * Jerk(drop.xy, drop.w);
+        float blown = smoothstep(AirHold, AirRadius, r) * Jerk(drop.xy, drop.w) * (Plain() ? PlainAir : 1.0);
         target += air * blown * AirAt(drop.xy);
         target.x += side * blown;
         float hold = InertiaRadius * clamp(drop.w, 0.6, 1.4);
@@ -845,7 +965,7 @@ namespace DashCam
                 r = min(pow(r * r * r + size * size * size, 1.0 / 3.0), MaxRadius);
             }
         }
-        if (any(place < -0.05) || any(place > 1.05))
+        if (any(place < -0.05) || any(place > 1.05) || (r > 0.0 && Wiped(place)))
         {
             r = 0.0;
         }
@@ -948,7 +1068,7 @@ namespace DashCam
                 }
             }
         }
-        if (Random(cell, 11) < SpeckRate * rain * Impact(uv) * dt)
+        if (Random(cell, 11) < SpeckRate * (Plain() ? PlainSpecks : 1.0) * rain * Impact(uv) * dt)
         {
             float2 at = (float2(cell) + float2(Random(cell, 12), Random(cell, 13))) / grid;
             float size = lerp(SpeckMin, SpeckMax, Random(cell, 14) * Random(cell, 15)) * lerp(LightSize, 1.0, sqrt(rain));
@@ -963,7 +1083,7 @@ namespace DashCam
                 r = pow(r * r * r + size * size * size, 1.0 / 3.0);
             }
         }
-        if (any(place < -0.05) || any(place > 1.05))
+        if (any(place < -0.05) || any(place > 1.05) || (r > 0.0 && Wiped(place)))
         {
             r = 0.0;
         }
@@ -982,6 +1102,10 @@ namespace DashCam
         }
         float dt = GameDt();
         trail *= exp(-dt / lerp(FilmDry, FilmDryAir, Airflow()));
+        if (Wiped(uv))
+        {
+            trail = 0.0;
+        }
         float2 aspect = float2(Aspect, 1.0);
         int2 cell = int2(uv * float2(CellsX, CellsY));
         for (int y = -1; y <= 1; y++)
@@ -1167,6 +1291,27 @@ namespace DashCam
         if (trail > 0.01)
         {
             color = lerp(color, tex2D(SceneBlur, uv).rgb * 1.05, saturate(trail) * 0.35);
+        }
+        // Wiper blades on the glass, blurred over their motion in the exposure, longer at night.
+        float2 q;
+        float facing;
+        if (GlassPoint(uv, q, facing))
+        {
+            float sweepTo = WiperAngle(tex2Dfetch(Clock, int2(0, 0)).y);
+            float last = WiperAngle(tex2Dfetch(ClockLast, int2(0, 0)).y);
+            float sweepFrom = lerp(sweepTo, last, lerp(ShutterDay, ShutterNight, Share(FieldDarkness)));
+            float bladeEdge = lerp(BladeApertureSharp, BladeApertureSoft, soft) / facing;
+            float bladeA = BladeCover(q, facing, WiperPivotA, sweepFrom, sweepTo, bladeEdge);
+            float bladeB = BladeCover(q, facing, WiperPivotB, sweepFrom, sweepTo, bladeEdge);
+            color = lerp(color, BladeColor, max(bladeA, bladeB) * BladeShade);
+            if (DebugWater)
+            {
+                // Left blade red, right blade blue, each by its cover; the arm, inside BladeFrom, darker.
+                float armA = length(q - WiperPivotA) < BladeFrom ? 0.5 : 1.0;
+                float armB = length(q - WiperPivotB) < BladeFrom ? 0.5 : 1.0;
+                color = lerp(color, float3(armA, 0.0, 0.0), bladeA * 0.8);
+                color = lerp(color, float3(0.0, 0.2 * armB, armB), bladeB * 0.8);
+            }
         }
         if (DebugWater)
         {
