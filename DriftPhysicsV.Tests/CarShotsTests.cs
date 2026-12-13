@@ -101,6 +101,65 @@ namespace DriftPhysics.Tests
             Assert.Equal(70f, shots.Compute(CarShot.DashCam, car, ShotOffsets.None, 1f / 60f).Fov, 3);
         }
 
+        [Fact]
+        public void DoorMountSitsBehindTheHingeOutsideTheDoorAtTheWindow()
+        {
+            var min = new Vector3(-0.95f, -2.2f, -0.5f);
+            var max = new Vector3(0.95f, 2.2f, 0.8f);
+            Vector3 left = CarShots.DoorMountPoint(new Vector3(-0.85f, 0.6f, 0.1f), new Vector3(-0.8f, 0f, 0.45f), min, max, false,
+                0.9f, 0.15f, 0.05f, out float leftSide);
+            Assert.Equal(-1f, leftSide);
+            Assert.Equal(-1.0f, left.X, 3);
+            Assert.Equal(-0.3f, left.Y, 3);
+            Assert.Equal(0.5f, left.Z, 3);
+            // The passenger's door, mirrored.
+            Vector3 right = CarShots.DoorMountPoint(new Vector3(0.85f, 0.6f, 0.1f), new Vector3(0.8f, 0f, 0.45f), min, max, true,
+                0.9f, 0.15f, 0.05f, out float rightSide);
+            Assert.Equal(1f, rightSide);
+            Assert.Equal(-left.X, right.X, 3);
+            Assert.Equal(left.Y, right.Y, 3);
+            Assert.Equal(left.Z, right.Z, 3);
+        }
+
+        [Fact]
+        public void DoorMountFollowsTheHingesSideAndFallsBackToTheBox()
+        {
+            var min = new Vector3(-0.95f, -2.2f, -0.5f);
+            var max = new Vector3(0.95f, 2.2f, 0.8f);
+            // A right-hand-drive car's driver's door is on the right.
+            CarShots.DoorMountPoint(new Vector3(0.85f, 0.6f, 0.1f), null, min, max, false, 0.9f, 0.15f, 0f, out float side);
+            Assert.Equal(1f, side);
+            Vector3 box = CarShots.DoorMountPoint(null, null, min, max, false, 0.9f, 0.15f, 0f, out side);
+            Assert.Equal(-1f, side);
+            Assert.Equal(min.X, box.X, 3);
+            Assert.InRange(box.Z, min.Z, max.Z);
+            CarShots.DoorMountPoint(null, null, min, max, true, 0.9f, 0.15f, 0f, out side);
+            Assert.Equal(1f, side);
+        }
+
+        [Theory]
+        [InlineData(-1f)]
+        [InlineData(1f)]
+        public void DoorCamAimsOutFromItsSideWithItsTiltAndLens(float side)
+        {
+            var car = new CarPose { Up = Vector3.WorldUp, Heading = 30f, Min = new Vector3(-0.9f, -2.2f, -0.5f), Max = new Vector3(0.9f, 2.2f, 0.8f),
+                DoorMount = new Vector3(side, 0f, 0.5f), DoorOut = side };
+            var shots = new CarShots { DashMotion = DashMotion.Spring };
+            ShotPose pose = shots.Compute(CarShot.DoorCam, car, ShotOffsets.None, 1f / 60f);
+            // Heading turns left with positive degrees.
+            Assert.Equal(30f - side * shots.DoorYaw, pose.Heading, 3);
+            Assert.Equal(shots.DoorTilt, pose.Pitch, 3);
+            Assert.Equal(shots.DoorFov, pose.Fov, 3);
+            Assert.True(pose.Inside);
+            Assert.Equal(car.DoorMount, pose.Position);
+            var fisheye = new CarShots { DashMotion = DashMotion.Spring, Fisheye = true };
+            float fill = CarShots.FisheyeFill(fisheye.DoorFisheyeFov, fisheye.Aspect);
+            // 120 deg across at 16:9 needs a frame past MaxFov, or its corners show black.
+            Assert.True(fill > CarShots.MaxFov, $"fill {fill}");
+            Assert.Equal(fill, fisheye.Compute(CarShot.DoorCam, car, ShotOffsets.None, 1f / 60f).Fov, 3);
+            Assert.Equal(1f, fisheye.ClampZoom(CarShot.DoorCam, 1f, 0.5f, 2f), 3);
+        }
+
         /// <summary>DashCam.fx's fisheye on a frame of FisheyeFill: the corner's place in the frame, 1 at its corner.</summary>
         [Theory]
         [InlineData(16f / 9f, 115f)]
@@ -115,9 +174,9 @@ namespace DriftPhysics.Tests
             double theta = corner / aspect * fisheyeFov * Math.PI / 180.0;
             double Reach(float fov) => Math.Tan(theta) * 0.5 / Math.Tan(fov * Math.PI / 360.0) / corner;
             float fill = CarShots.FisheyeFill(fisheyeFov, aspect);
-            if (fill >= CarShots.MaxFov)
+            if (fill >= CarShots.MaxFisheyeRender)
             {
-                Assert.Equal(CarShots.MaxFov, fill, 3);
+                Assert.Equal(CarShots.MaxFisheyeRender, fill, 3);
                 return;
             }
             Assert.True(Reach(fill) <= 1.0, $"{Reach(fill)} at {fill} deg");

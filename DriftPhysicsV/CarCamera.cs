@@ -78,13 +78,20 @@ namespace DriftPhysics
         /// <summary>Rate a reset eases the moves and zoom back, 1/s.</summary>
         const float ResetRate = 5f;
 
-        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Pole cam", "Drone", "Front drone", "Manual drone", "Automatic" };
+        public static readonly string[] ShotNames = { "Free", "Locked", "Chase", "Low chase", "Front", "Side", "Orbit", "High", "Dash cam", "Rear bumper cam", "Pole cam", "Door cam", "Drone", "Front drone", "Manual drone", "Automatic" };
         static readonly CarShot[] AutomaticShots = { CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High, CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone };
         /// <summary>1.7.0's shot list, with every shot; PoleCam is added to it after RearCam.</summary>
         static readonly CarShot[] ShotsBeforePoleCam =
         {
             CarShot.Free, CarShot.Locked, CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High,
             CarShot.DashCam, CarShot.RearCam, CarShot.Drone, CarShot.FrontDrone, CarShot.ManualDrone, CarShot.Automatic,
+        };
+
+        /// <summary>Shot list with every shot before DoorCam; DoorCam is added to it after PoleCam.</summary>
+        static readonly CarShot[] ShotsBeforeDoorCam =
+        {
+            CarShot.Free, CarShot.Locked, CarShot.Chase, CarShot.LowChase, CarShot.Front, CarShot.Side, CarShot.Orbit, CarShot.High,
+            CarShot.DashCam, CarShot.RearCam, CarShot.PoleCam, CarShot.Drone, CarShot.FrontDrone, CarShot.ManualDrone, CarShot.Automatic,
         };
 
         static readonly Control[] Disabled =
@@ -153,6 +160,16 @@ namespace DriftPhysics
         /// </summary>
         Vector3 rearMount;
         float rearUp = 0.25f, rearForward = 0.1f;
+        /// <summary>
+        /// Door cam's place in the car's frame, and the way out from its door, -1 left, 1 right; its door, and how far
+        /// behind the door's hinge, out from it, and above the window's middle it is, m; Side, Back, Out, and Up.
+        /// </summary>
+        Vector3 doorMount;
+        float doorOut = -1f;
+        DoorSide doorSide = DoorSide.Driver;
+        float doorBack = 0.9f, doorOutward = 0.15f, doorUp;
+        /// <summary>Door cam's near clip, m, so the door and glass at the frame's edge aren't cut.</summary>
+        const float DoorNearClip = 0.05f;
         readonly TextElement label = new TextElement("", new PointF(640f, 640f), 0.5f, Color.White, GTA.UI.Font.ChaletLondon, Alignment.Center) { Shadow = true, Outline = true };
 
         /// <summary>Distance the collision rays allow, eased back out; negative to take it at once.</summary>
@@ -248,6 +265,19 @@ namespace DriftPhysics
             get => motion.FisheyeFov;
             set => motion.FisheyeFov = value;
         }
+        /// <summary>Fisheye across the screen of the shot showing, deg: the dash cam's or the door cam's; 0 for none.</summary>
+        public float ShownFisheyeFov => !Active || !Fisheye ? 0f
+            : ShownShot == CarShot.DashCam ? motion.FisheyeFov : ShownShot == CarShot.DoorCam ? motion.DoorFisheyeFov : 0f;
+        /// <summary>Door the door cam is on; the mount is found again for it.</summary>
+        public DoorSide DoorSide
+        {
+            get => doorSide;
+            set
+            {
+                doorSide = value;
+                dimsHandle = 0;
+            }
+        }
         /// <summary>Debug test on every shot: the camera's motion blur, 0 to 1; NaN for off.</summary>
         public float TestMotionBlur = float.NaN;
         /// <summary>Camera's motion blur by day and at night, 0 to 1, as a longer exposure at night.</summary>
@@ -318,6 +348,14 @@ namespace DriftPhysics
             motion.FisheyeTilt = Clamp(ini.GetValue("DashCam", "FisheyeTilt", 7f), -30f, 30f);
             rearUp = Clamp(ini.GetValue("CarCamera", "RearUp", 0.25f), -1f, 1.5f);
             rearForward = Clamp(ini.GetValue("CarCamera", "RearForward", 0.1f), -1f, 1.5f);
+            doorSide = Parse(ini.GetValue("DoorCam", "Side", "Driver"), DoorSide.Driver);
+            doorBack = Clamp(ini.GetValue("DoorCam", "Back", 0.9f), -1f, 3f);
+            doorOutward = Clamp(ini.GetValue("DoorCam", "Out", 0.15f), -0.5f, 1f);
+            doorUp = Clamp(ini.GetValue("DoorCam", "Up", 0f), -1f, 1f);
+            motion.DoorYaw = Clamp(ini.GetValue("DoorCam", "Yaw", 5f), -45f, 45f);
+            motion.DoorTilt = Clamp(ini.GetValue("DoorCam", "Tilt", -5f), -30f, 30f);
+            motion.DoorFov = Clamp(ini.GetValue("DoorCam", "Fov", 75f), 30f, 120f);
+            motion.DoorFisheyeFov = Clamp(ini.GetValue("DoorCam", "FisheyeFov", 120f), 60f, 170f);
             // The mount is found again for the new numbers.
             dimsHandle = 0;
             motion.DroneBank = Clamp(ini.GetValue("CarCamera", "DroneBank", 1f), 0f, 3f) * 0.6f;
@@ -371,6 +409,10 @@ namespace DriftPhysics
             else if (SameShots(shots, ShotsBeforePoleCam))
             {
                 shots.Insert(shots.IndexOf(CarShot.RearCam) + 1, CarShot.PoleCam);
+            }
+            if (SameShots(shots, ShotsBeforeDoorCam))
+            {
+                shots.Insert(shots.IndexOf(CarShot.PoleCam) + 1, CarShot.DoorCam);
             }
             CarShot shot = Parse(ini.GetValue("CarCamera", "Shot", shots[0].ToString()), shots[0]);
             SetShot(shots.Contains(shot) ? shot : shots[0], false);
@@ -933,6 +975,7 @@ namespace DriftPhysics
                 rearMount = bumper.IsValid
                     ? new Vector3(0f, carMin.Y, car.GetPositionOffset(bumper.Position).Z) + new Vector3(0f, rearForward, rearUp)
                     : new Vector3(0f, carMin.Y + rearForward, carMin.Z + 0.5f + rearUp);
+                doorMount = DoorMountPoint(car, out doorOut, out _);
             }
             Vector3 rotation = Function.Call<Vector3>(Hash.GET_ENTITY_ROTATION, car, 2);
             var pose = new CarPose
@@ -947,6 +990,8 @@ namespace DriftPhysics
                 Max = carMax,
                 Mount = car.GetOffsetPosition(dashMount),
                 RearMount = car.GetOffsetPosition(rearMount),
+                DoorMount = car.GetOffsetPosition(doorMount),
+                DoorOut = doorOut,
                 Wheelbase = wheelbase,
                 TrackWidth = trackWidth,
             };
@@ -958,7 +1003,7 @@ namespace DriftPhysics
             bool automatic = Shot == CarShot.Automatic;
             CarShot current = automatic ? autoShot : Shot;
             if (current == CarShot.PoleCam
-                || (current == CarShot.DashCam || current == CarShot.RearCam) && motion.DashMotion != DashMotion.Spring)
+                || (current == CarShot.DashCam || current == CarShot.RearCam || current == CarShot.DoorCam) && motion.DashMotion != DashMotion.Spring)
             {
                 WheelContact(car, out pose.Contact, out pose.Rough);
             }
@@ -971,7 +1016,7 @@ namespace DriftPhysics
                 shot.Pivot += slide;
                 shot.Position += slide;
             }
-            NearClip(shot.Inside ? TestNearClip : 0f);
+            NearClip(!shot.Inside ? 0f : TestNearClip > 0f ? TestNearClip : current == CarShot.DoorCam ? DoorNearClip : 0f);
             if (shot.Inside)
             {
                 distance = -1f;
@@ -1024,6 +1069,31 @@ namespace DriftPhysics
             roof = max.Z - 0.12f;
             mount.Z = Math.Min(mount.Z, roof);
             return mount;
+        }
+
+        /// <summary>Door cam's place in the car's frame, the way out, -1 left, 1 right, and what it was found from.</summary>
+        Vector3 DoorMountPoint(Vehicle car, out float side, out string from)
+        {
+            bool passenger = doorSide == DoorSide.Passenger;
+            EntityBone hinge = car.Bones[passenger ? "door_pside_f" : "door_dside_f"];
+            Vector3? door = hinge.IsValid ? car.GetPositionOffset(hinge.Position) : (Vector3?)null;
+            // The window on the door's side, by where the door is.
+            bool left = door.HasValue ? door.Value.X < 0f : !passenger;
+            EntityBone glass = car.Bones[left ? "window_lf" : "window_rf"];
+            Vector3? window = glass.IsValid ? car.GetPositionOffset(glass.Position) : (Vector3?)null;
+            from = (door.HasValue ? "door" : "box") + (window.HasValue ? " and window" : "");
+            return CarShots.DoorMountPoint(door, window, carMin, carMax, passenger, doorBack, doorOutward, doorUp, out side);
+        }
+
+        /// <summary>Debug: the door cam's place in the car, m, from its origin, and what it was found from.</summary>
+        public string DoorMountReport(Vehicle car)
+        {
+            car.Model.GetDimensions(out carMin, out carMax);
+            dimsHandle = 0;
+            Vector3 mount = DoorMountPoint(car, out float side, out string from);
+            return string.Format(CultureInfo.InvariantCulture,
+                "door cam from the {0}, {1} side: {2:0.00} m across, {3:0.00} ahead, {4:0.00} up; box {5:0.00} to {6:0.00} across",
+                from, side < 0f ? "left" : "right", mount.X, mount.Y, mount.Z, carMin.X, carMax.X);
         }
 
         /// <summary>Debug: the dash cam's height in the car, m, against the roof's limit, and above the ground.</summary>

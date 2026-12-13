@@ -5,12 +5,15 @@ using GTA.Math;
 
 namespace DriftPhysics
 {
-    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, DashCam, RearCam, PoleCam, Drone, FrontDrone, ManualDrone, Automatic }
+    enum CarShot { Free, Locked, Chase, LowChase, Front, Side, Orbit, High, DashCam, RearCam, PoleCam, DoorCam, Drone, FrontDrone, ManualDrone, Automatic }
 
     /// <summary>Locked shot: Level keeps the horizon level; Fixed tilts with the car; Damped tilts through a spring.</summary>
     enum LockedTilt { Level, Fixed, Damped }
 
     enum ShotSide { Left, Right }
+
+    /// <summary>Door the door cam is on: the driver's, or the passenger's.</summary>
+    enum DoorSide { Driver, Passenger }
 
     /// <summary>Lens on every shot: Wide and Narrow scale its field of view by the INI's factors.</summary>
     enum CameraLens { Normal, Wide, Narrow }
@@ -29,8 +32,10 @@ namespace DriftPhysics
         public float Heading, Pitch, Roll;
         /// <summary>Model's bounding box, from its origin.</summary>
         public Vector3 Min, Max;
-        /// <summary>Dash cam's place on the car, near the top of the windshield, and the rear bumper cam's, in the world.</summary>
-        public Vector3 Mount, RearMount;
+        /// <summary>Dash cam's place on the car, near the top of the windshield, and the rear bumper cam's and door cam's, in the world.</summary>
+        public Vector3 Mount, RearMount, DoorMount;
+        /// <summary>Way out from the door cam's door, across the car: -1 to its left, 1 to its right.</summary>
+        public float DoorOut;
         /// <summary>Share of wheels touching the ground, and on rough ground, 0 to 1; for the dash cam's Mount motion.</summary>
         public float Contact, Rough;
         /// <summary>Between front and rear wheels, and left and right, m; 0 when unknown.</summary>
@@ -82,8 +87,11 @@ namespace DriftPhysics
         /// </summary>
         public float Lens = 1f;
         public bool KeepFraming = true;
-        /// <summary>Field of view limits of every Car Camera view, deg.</summary>
-        public const float MinFov = 8f, MaxFov = 100f;
+        /// <summary>
+        /// Field of view limits of every Car Camera view, deg; and the widest frame a fisheye renders from, the game camera's
+        /// limit, deg.
+        /// </summary>
+        public const float MinFov = 8f, MaxFov = 100f, MaxFisheyeRender = 130f;
         public ShotSide Side = ShotSide.Left;
         /// <summary>Orbit's turn rate, deg/s; Damped's rate toward the car's tilt, 1/s; and the drone's spring rate, 1/s.</summary>
         public float OrbitSpeed = 12f, DampRate = 3f, DroneRate = 3.5f;
@@ -116,6 +124,11 @@ namespace DriftPhysics
         /// </summary>
         public bool Fisheye;
         public float FisheyeRenderFov = 95f, FisheyeTilt = 7f, FisheyeFov = 115f, Aspect = 16f / 9f;
+        /// <summary>
+        /// Door cam: field of view, deg; with the fisheye, the fisheye's across the screen, deg, rendered at its fit; aim out
+        /// from the car's heading, deg; and tilt, deg, up positive.
+        /// </summary>
+        public float DoorFov = 75f, DoorFisheyeFov = 120f, DoorYaw = 5f, DoorTilt = -5f;
         /// <summary>Field of view added to the fisheye's fit, deg; more than the bridge's rounding to hundredths.</summary>
         const float FillMargin = 0.05f;
 
@@ -124,7 +137,7 @@ namespace DriftPhysics
 
         /// <summary>
         /// Smallest vertical field of view, deg, of a frame that DashCam.fx's equidistant fisheye, fisheyeFov across the
-        /// screen, deg, fills to the corners at aspect, width over height; with FillMargin, at most MaxFov.
+        /// screen, deg, fills to the corners at aspect, width over height; with FillMargin, at most MaxFisheyeRender.
         /// </summary>
         public static float FisheyeFill(float fisheyeFov, float aspect)
         {
@@ -134,10 +147,36 @@ namespace DriftPhysics
             // The shader shows black past 89 deg.
             if (theta >= 89.0 * Math.PI / 180.0)
             {
-                return MaxFov;
+                return MaxFisheyeRender;
             }
             double half = Math.Atan(0.5 * Math.Tan(theta) / corner);
-            return (float)Math.Min(MaxFov, half * 360.0 / Math.PI + FillMargin);
+            return (float)Math.Min(MaxFisheyeRender, half * 360.0 / Math.PI + FillMargin);
+        }
+
+        /// <summary>The shot renders a frame for DashCam.fx's fisheye, which can be wider than MaxFov.</summary>
+        bool RendersFisheye(CarShot shot) => Fisheye && (shot == CarShot.DoorCam || (shot == CarShot.DashCam && TestFov <= 0f));
+
+        /// <summary>Widest field of view of the shot, deg.</summary>
+        float MostFov(CarShot shot) => RendersFisheye(shot) ? MaxFisheyeRender : MaxFov;
+
+        float DoorFovFor() => Fisheye ? FisheyeFill(DoorFisheyeFov, Aspect) : DoorFov;
+
+        /// <summary>
+        /// Door cam's place in the car's frame: Back behind its door's hinge, Out outward, and Up above its window's middle,
+        /// m; from the car's box where it has no door bone, with the driver on the left; and the way out, -1 left, 1 right.
+        /// </summary>
+        public static Vector3 DoorMountPoint(Vector3? hinge, Vector3? window, Vector3 min, Vector3 max, bool passenger,
+            float back, float outward, float up, out float side)
+        {
+            if (hinge is Vector3 door)
+            {
+                side = door.X < 0f ? -1f : 1f;
+                float height = window is Vector3 w ? w.Z : door.Z + 0.45f;
+                return new Vector3(door.X + side * outward, door.Y - back, height + up);
+            }
+            side = passenger ? 1f : -1f;
+            float across = side < 0f ? min.X : max.X;
+            return new Vector3(across, max.Y * 0.25f - back, (window?.Z ?? max.Z - 0.35f) + up);
         }
 
         float DashTiltFor(bool rear) => !float.IsNaN(TestTilt) ? TestTilt : Fisheye && !rear ? FisheyeTilt : DashTilt;
@@ -277,30 +316,34 @@ namespace DriftPhysics
                     break;
                 case CarShot.DashCam:
                 case CarShot.RearCam:
-                    bool rear = shot == CarShot.RearCam;
+                case CarShot.DoorCam:
+                    bool rear = shot == CarShot.RearCam, door = shot == CarShot.DoorCam;
+                    // Heading turns left with positive degrees; the door cam aims out from its side.
+                    float turn = rear ? 180f : door ? (car.DoorOut < 0f ? DoorYaw : -DoorYaw) : 0f;
+                    float tilt = door ? DoorTilt : DashTiltFor(rear);
                     pose.Inside = true;
-                    pose.Position = rear ? car.RearMount : car.Mount;
+                    pose.Position = rear ? car.RearMount : door ? car.DoorMount : car.Mount;
                     if (DashMotion == DashMotion.Spring)
                     {
                         // Fixed to the car, with its view following the car's turn and tilt through springs. Looking back,
                         // the car's pitch and roll show reversed.
-                        float facing = rear ? car.Heading + 180f : car.Heading, sign = rear ? -1f : 1f;
+                        float facing = car.Heading + turn, sign = rear ? -1f : 1f;
                         dashHeading = fresh ? facing : ApproachAngle(dashHeading, facing, DashTurnRate, dt);
                         dashPitch = fresh ? car.Pitch * sign : ApproachAngle(dashPitch, car.Pitch * sign, DashRate, dt);
                         dashRoll = fresh ? car.Roll * sign : ApproachAngle(dashRoll, car.Roll * sign, DashRate, dt);
                         pose.Heading = dashHeading + o.Yaw;
-                        pose.Pitch = dashPitch + DashTiltFor(rear) + o.Pitch;
+                        pose.Pitch = dashPitch + tilt + o.Pitch;
                         pose.Roll = dashRoll;
                     }
                     else
                     {
                         Mount.Preset = DashMotion == DashMotion.Track ? TrackPreset : RoadPreset;
-                        Mount.Pose(car, (rear ? 180f : 0f) + o.Yaw, DashTiltFor(rear) + o.Pitch, car.Rough, car.Contact, dt,
+                        Mount.Pose(car, turn + o.Yaw, tilt + o.Pitch, car.Rough, car.Contact, dt,
                             out pose.Heading, out pose.Pitch, out pose.Roll);
                         pose.Position += car.Up * Mount.Rise;
                     }
                     pose.Pivot = pose.Position + Forward(pose.Heading, pose.Pitch);
-                    pose.Fov = DashFovFor(rear) * o.Zoom;
+                    pose.Fov = (door ? DoorFovFor() : DashFovFor(rear)) * o.Zoom;
                     break;
                 case CarShot.PoleCam:
                     pose = PoleCam(car, length, o, dt);
@@ -315,7 +358,7 @@ namespace DriftPhysics
             {
                 pose.Distance *= Framing(pose.Fov);
             }
-            pose.Fov = Clamp(pose.Fov * Lens, MinFov, MaxFov);
+            pose.Fov = Clamp(pose.Fov * Lens, MinFov, MostFov(shot));
             pose.Heading = Wrap(pose.Heading);
             float pitch = Clamp(pose.Pitch, MinPitch, MaxPitch);
             PitchExcess = pose.Pitch - pitch;
@@ -330,11 +373,11 @@ namespace DriftPhysics
         public float ClampZoom(CarShot shot, float zoom, float min, float max)
         {
             float fov = shot == CarShot.DashCam || shot == CarShot.RearCam ? DashFovFor(shot == CarShot.RearCam) : shot == CarShot.High ? HighFov
-                : shot == CarShot.PoleCam ? PoleFov : 0f;
+                : shot == CarShot.PoleCam ? PoleFov : shot == CarShot.DoorCam ? DoorFovFor() : 0f;
             if (fov > 0f)
             {
                 min = Math.Max(min, MinFov / (fov * Lens));
-                max = Math.Max(min, Math.Min(max, MaxFov / (fov * Lens)));
+                max = Math.Max(min, Math.Min(max, MostFov(shot) / (fov * Lens)));
             }
             return Clamp(zoom, min, max);
         }

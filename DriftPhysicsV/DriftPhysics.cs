@@ -257,15 +257,16 @@ namespace DriftPhysics
             carCamera.FisheyeFov = shaderBridge.FisheyeFov;
             carCamera.Update(state.Vehicle, MenuOpen);
             bool dashCam = carCamera.Active && carCamera.ShownShot == CarShot.DashCam;
+            float lensFisheye = carCamera.ShownFisheyeFov;
             nightLook.Update(dashCam, carCamera.Active);
             carCamera.Darkness = nightLook.Darkness;
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
             bool lookView = nightLook.InView(dashCam, carCamera.Active);
-            stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, shaderBridge.FisheyeOn && dashCam, config.SpeedMph, replay.Playing);
-            shaderBridge.Update(dashCam, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area,
+            stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
+            shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, renderTest.Tests, renderTest.Fisheye, stamp.Area,
                 carCamera.Subject ?? state.Vehicle, renderTest.Rain);
             // The fisheye would curve the overlay with the picture.
-            bool overlayHidden = carCamera.HidesOverlay || (shaderBridge.FisheyeOn && dashCam);
+            bool overlayHidden = carCamera.HidesOverlay || lensFisheye > 0f;
             telemetry.Hidden = overlayHidden;
             nitroFx.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
@@ -488,6 +489,7 @@ namespace DriftPhysics
             m.AddChoice("Test tilt", "Dash cam and rear bumper cam's tilt, deg; up is positive. Not saved.", TestTilts.Select(TiltChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTilts, carCamera.TestTilt)), i => carCamera.TestTilt = TestTilts[i]);
             m.AddAction(() => "Dash cam height", "Shows the dash cam's height in the current car.", ShowDashMount, false);
+            m.AddAction(() => "Door cam place", "Shows where the door cam is on the current car.", ShowDoorMount, false);
             m.AddAction(() => "Wiper state", "Shows the wipers' mode, speed factor, stroke time, and place in their sweep.",
                 () => Notify(shaderBridge.WiperReport()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
@@ -588,7 +590,7 @@ namespace DriftPhysics
                 huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
             m.AddToggle("Shot names", "Shows the shot's name when it changes, and the replay time while paused or scrubbing.",
                 () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
-            DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, drone, and dash cam shots.");
+            DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, drone, dash cam, and door cam shots.");
             shotMenu.AddChoice("Locked tilt", "How the Locked shot follows the car's tilt. Level keeps the horizon level, Fixed tilts with the car, and Damped follows it smoothly.",
                 Enum.GetNames(typeof(LockedTilt)), () => (int)carCamera.Tilt, i => Save("CarCamera", "LockedTilt", (carCamera.Tilt = (LockedTilt)i).ToString()));
             shotMenu.AddChoice("Side", "Which side of the car the Side shot shows.", Enum.GetNames(typeof(ShotSide)), () => (int)carCamera.Side,
@@ -618,7 +620,9 @@ namespace DriftPhysics
                         Save("CarCamera", "DroneCameraStyle", (carCamera.CameraStyle = cameraStyles[i]).ToString());
                     }
                 });
-            shotMenu.AddChoice("Dash cam motion", "How the dash cam and rear bumper cam move. Spring follows the car's tilt smoothly. Road and Track are fixed to the car and vibrate with the road; Track shakes more.",
+            shotMenu.AddChoice("Door cam side", "Which door the door cam is on.", Enum.GetNames(typeof(DoorSide)), () => (int)carCamera.DoorSide,
+                i => Save("DoorCam", "Side", (carCamera.DoorSide = (DoorSide)i).ToString()));
+            shotMenu.AddChoice("Dash cam motion", "How the dash cam, rear bumper cam, and door cam move. Spring follows the car's tilt smoothly. Road and Track are fixed to the car and vibrate with the road; Track shakes more.",
                 Enum.GetNames(typeof(DashMotion)), () => (int)carCamera.DashMotion, i => Save("DashCam", "Motion", (carCamera.DashMotion = (DashMotion)i).ToString()));
             shotMenu.AddChoice("Night look", "The dash cam's night: darker surroundings, with lights kept bright. Needs DriftPhysicsV's dlcpack.",
                 Enum.GetNames(typeof(NightLookChoice)), () => (int)nightLook.Look.Look, i =>
@@ -1048,6 +1052,14 @@ namespace DriftPhysics
             if (RequireCar())
             {
                 Notify(carCamera.DashMountReport(state.Vehicle));
+            }
+        }
+
+        void ShowDoorMount()
+        {
+            if (RequireCar())
+            {
+                Notify(carCamera.DoorMountReport(state.Vehicle));
             }
         }
 
