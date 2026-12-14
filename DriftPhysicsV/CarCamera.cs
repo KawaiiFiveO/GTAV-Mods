@@ -641,8 +641,13 @@ namespace DriftPhysics
             Ped player = Game.Player.Character;
             bool allowed = car != null && car.Exists() && !car.IsDead && player.IsInVehicle(car) && !player.IsDead
                 && !Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE) && !Function.Call<bool>(Hash.IS_PLAYER_SWITCH_IN_PROGRESS);
+            CameraStopTrace.Check(null, cam, fadingCam, car);
             if (!allowed)
             {
+                if (Active)
+                {
+                    CameraStopTrace.Check("stop: not allowed", cam, fadingCam, car);
+                }
                 Stop(true);
                 GiveButtonBack();
                 return;
@@ -657,12 +662,14 @@ namespace DriftPhysics
                 {
                     if (!held)
                     {
+                        CameraStopTrace.Check("stop: button", cam, fadingCam, car);
                         Stop(true);
                     }
                 }
                 else
                 {
                     Start(car);
+                    CameraStopTrace.Check("start", cam, fadingCam, car);
                 }
             }
             if (!Active)
@@ -673,6 +680,7 @@ namespace DriftPhysics
             int rendering = Function.Call<int>(Hash.GET_RENDERING_CAM);
             if (rendering != cam && rendering != fadingCam && rendering != -1 && Function.Call<bool>(Hash.DOES_CAM_EXIST, rendering))
             {
+                CameraStopTrace.Check("stop: other camera", cam, fadingCam, car);
                 Stop(false);
                 return;
             }

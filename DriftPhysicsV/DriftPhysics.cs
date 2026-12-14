@@ -121,6 +121,7 @@ namespace DriftPhysics
             telemetry.Dispose();
             TrailTrace.Stop();
             CameraTrace.Stop();
+            CameraStopTrace.Stop();
             steeringAssist.Restore();
             driftAssist.Restore();
             stabilityAssist.Restore();
@@ -485,6 +486,7 @@ namespace DriftPhysics
             m.AddAction(() => "Drift effects test", "Drift effect settings to try while driving, until the settings are reloaded.", () => testMenu.Visible = true, true);
             m.AddAction(() => TrailTrace.On ? "Stop light trail trace" : "Start light trail trace", "Records the light trails and replay moves to a file each frame.", ToggleTrailTrace, false);
             m.AddAction(() => CameraTrace.On ? "Stop camera trace" : "Start camera trace", "Records Car Camera's outside shots to a CSV file each frame.", ToggleCameraTrace, false);
+            m.AddAction(() => CameraStopTrace.On ? "Stop camera stop trace" : "Start camera stop trace", "Records what turns Car Camera off to a CSV file.", ToggleCameraStopTrace, false);
             m.AddChoice("Test FOV", "Dash cam and rear bumper cam's field of view, deg. Not saved.", TestFovs.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFovs, carCamera.TestFov)), i => carCamera.TestFov = TestFovs[i]);
             m.AddChoice("Test near clip", "Dash cam and rear bumper cam's near clip, m. Not saved.", TestNearClips.Select(Choice).ToArray(),
@@ -1078,6 +1080,19 @@ namespace DriftPhysics
             {
                 CameraTrace.Start(Path.Combine(dataDir, "logs"));
                 Notify("tracing the camera.");
+            }
+        }
+
+        void ToggleCameraStopTrace()
+        {
+            if (CameraStopTrace.On)
+            {
+                Notify("trace saved to ~y~" + Relative(CameraStopTrace.Stop()));
+            }
+            else
+            {
+                CameraStopTrace.Start(Path.Combine(dataDir, "logs"));
+                Notify("tracing Car Camera stops.");
             }
         }
 
