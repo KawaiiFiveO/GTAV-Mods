@@ -122,6 +122,7 @@ namespace DriftPhysics
             TrailTrace.Stop();
             CameraTrace.Stop();
             CameraStopTrace.Stop();
+            CameraSwitchTrace.Stop();
             steeringAssist.Restore();
             driftAssist.Restore();
             stabilityAssist.Restore();
@@ -269,6 +270,7 @@ namespace DriftPhysics
             float lookStrength = nightLook.Look.Look == NightLookChoice.Off ? 0f : nightLook.Look.Strength;
             shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, lookStrength, renderTest.Tests, renderTest.Fisheye, stamp.Area,
                 carCamera.Subject ?? state.Vehicle, renderTest.Rain);
+            CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, lookView, lookStrength, lensFisheye, shaderBridge.On);
             // The fisheye would curve the overlay with the picture.
             bool overlayHidden = carCamera.HidesOverlay || lensFisheye > 0f;
             telemetry.Hidden = overlayHidden;
@@ -487,6 +489,8 @@ namespace DriftPhysics
             m.AddAction(() => TrailTrace.On ? "Stop light trail trace" : "Start light trail trace", "Records the light trails and replay moves to a file each frame.", ToggleTrailTrace, false);
             m.AddAction(() => CameraTrace.On ? "Stop camera trace" : "Start camera trace", "Records Car Camera's outside shots to a CSV file each frame.", ToggleCameraTrace, false);
             m.AddAction(() => CameraStopTrace.On ? "Stop camera stop trace" : "Start camera stop trace", "Records what turns Car Camera off to a CSV file.", ToggleCameraStopTrace, false);
+            m.AddAction(() => CameraSwitchTrace.On ? "Stop camera switch trace" : "Start camera switch trace",
+                "Records the camera, screen effects, and timecycle modifiers to a CSV file each frame.", ToggleCameraSwitchTrace, false);
             m.AddChoice("Test FOV", "Dash cam and rear bumper cam's field of view, deg. Not saved.", TestFovs.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFovs, carCamera.TestFov)), i => carCamera.TestFov = TestFovs[i]);
             m.AddChoice("Test near clip", "Dash cam and rear bumper cam's near clip, m. Not saved.", TestNearClips.Select(Choice).ToArray(),
@@ -1093,6 +1097,19 @@ namespace DriftPhysics
             {
                 CameraStopTrace.Start(Path.Combine(dataDir, "logs"));
                 Notify("tracing Car Camera stops.");
+            }
+        }
+
+        void ToggleCameraSwitchTrace()
+        {
+            if (CameraSwitchTrace.On)
+            {
+                Notify("trace saved to ~y~" + Relative(CameraSwitchTrace.Stop()));
+            }
+            else
+            {
+                CameraSwitchTrace.Start(Path.Combine(dataDir, "logs"), new[] { nitroFx.ScreenEffect, nitroFx.ScreenEffectOut });
+                Notify("tracing camera switches.");
             }
         }
 
