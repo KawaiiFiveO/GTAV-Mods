@@ -25,6 +25,14 @@ namespace DriftPhysics
     sealed class CarCamera
     {
         const int BlendMs = 300;
+        /// <summary>How long after the camera stops the game's push-in flash is stopped, ms.</summary>
+        const int PushInStopMs = 1500;
+        const Hash AnimPostFxIsRunning = (Hash)0x36AD3E690DA5ACEB;
+        /// <summary>
+        /// Screen effects the game plays on a cut into first person, as when the view goes back to a first-person game camera;
+        /// DISABLE_FIRST_PERSON_FLASH_EFFECT_THIS_UPDATE doesn't hold them off there.
+        /// </summary>
+        static readonly string[] PushInEffects = { "CamPushInNeutral", "CamPushInMichael", "CamPushInFranklin", "CamPushInTrevor" };
         /// <summary>How long the shot's name shows after a change, ms.</summary>
         const int LabelMs = 1500;
         const float MinOffsetPitch = -70f, MaxOffsetPitch = 60f, MinZoom = 0.25f, MaxZoom = 3f;
@@ -137,7 +145,7 @@ namespace DriftPhysics
         CarShot autoShot = CarShot.Chase;
         int autoEnd;
 
-        int cam, fadingCam, fadingEnd, labelEnd;
+        int cam, fadingCam, fadingEnd, labelEnd, pushInStopEnd;
         /// <summary>Motion blur was put on the camera, and goes back to 0 when it ends.</summary>
         bool blurSet;
         bool buttonTaken;
@@ -633,6 +641,7 @@ namespace DriftPhysics
             {
                 DestroyCam(ref fadingCam);
             }
+            StopPushIn();
             if (!On && !forced)
             {
                 return;
@@ -857,6 +866,7 @@ namespace DriftPhysics
                 return;
             }
             Function.Call(Hash.RENDER_SCRIPT_CAMS, false, blend, BlendMs, true, false, 0);
+            pushInStopEnd = Game.GameTime + PushInStopMs;
             if (blend)
             {
                 DestroyCam(ref fadingCam);
@@ -869,6 +879,29 @@ namespace DriftPhysics
                 DestroyCam(ref cam);
             }
         }
+
+        /// <summary>Stops the game's push-in flash, for a while after the camera stops.</summary>
+        void StopPushIn()
+        {
+            PushInStopped = false;
+            if (Game.GameTime >= pushInStopEnd)
+            {
+                return;
+            }
+            foreach (string effect in PushInEffects)
+            {
+                if (Function.Call<bool>(AnimPostFxIsRunning, effect))
+                {
+                    Function.Call(Hash.ANIMPOSTFX_STOP, effect);
+                    PushInStopped = true;
+                }
+            }
+        }
+
+        /// <summary>For the camera switch trace: the push-in flash was stopped this frame.</summary>
+        public bool PushInStopped { get; private set; }
+        public int CamHandle => cam;
+        public int FadingCamHandle => fadingCam;
 
         /// <summary>Cuts to another of Automatic's shots from the shot list, for a random time.</summary>
         void PickAutomatic()
