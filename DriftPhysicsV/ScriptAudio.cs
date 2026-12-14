@@ -167,7 +167,7 @@ namespace DriftPhysics
         {
             lastTick = Environment.TickCount;
             gameMuted = Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE) || Game.IsPaused
-                || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT) || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE);
+                || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT) || Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING);
             if (writeError != 0 && !writeErrorReported)
             {
                 writeErrorReported = true;

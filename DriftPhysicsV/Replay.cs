@@ -885,7 +885,7 @@ namespace DriftPhysics
         bool UpdateLayered(VehicleState state)
         {
             Ped player = Game.Player.Character;
-            if (layerOwn == null || !layerOwn.Exists() || !player.IsInVehicle(layerOwn) || player.IsDead || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE))
+            if (layerOwn == null || !layerOwn.Exists() || !player.IsInVehicle(layerOwn) || player.IsDead || Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING))
             {
                 if (recording != null && recording.Count > 1)
                 {
@@ -1676,7 +1676,7 @@ namespace DriftPhysics
         {
             Ped player = Game.Player.Character;
             return car != null && car.Exists() && !car.IsDead && player.IsInVehicle(car) && !player.IsDead
-                && !Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE);
+                && !Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING);
         }
 
         void HoldWorld()

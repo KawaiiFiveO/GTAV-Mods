@@ -291,7 +291,7 @@ namespace DriftPhysics
         static bool IsHudHidden()
         {
             return Function.Call<bool>(Hash.IS_HUD_HIDDEN) || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE)
-                || Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE) || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT);
+                || Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING) || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT);
         }
 
         static float Clamp01(float x) => x < 0f ? 0f : x > 1f ? 1f : x;

@@ -639,8 +639,9 @@ namespace DriftPhysics
             }
             motion.Aspect = GTA.UI.Screen.AspectRatio;
             Ped player = Game.Player.Character;
+            // Playing, not active: a mission's trigger loads its cutscene while the player is near, well before it plays.
             bool allowed = car != null && car.Exists() && !car.IsDead && player.IsInVehicle(car) && !player.IsDead
-                && !Function.Call<bool>(Hash.IS_CUTSCENE_ACTIVE) && !Function.Call<bool>(Hash.IS_PLAYER_SWITCH_IN_PROGRESS);
+                && !Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING) && !Function.Call<bool>(Hash.IS_PLAYER_SWITCH_IN_PROGRESS);
             CameraStopTrace.Check(null, cam, fadingCam, car);
             if (!allowed)
             {
