@@ -1444,7 +1444,7 @@ namespace DriftPhysics
                 return;
             }
             ReplayFrame f = Sample(time);
-            KeepGear(car, f, "player");
+            KeepGear(car, f.Gear, "player");
             // The game drives the car from its controls; their steering is -1 for full left, and the frame's positive left.
             Function.Call(Hash.SET_CONTROL_VALUE_NEXT_FRAME, 0, (int)Control.VehicleMoveLeftRight, -f.Steer);
             Function.Call(Hash.SET_CONTROL_VALUE_NEXT_FRAME, 0, (int)Control.VehicleAccelerate, f.Throttle);
@@ -1620,16 +1620,16 @@ namespace DriftPhysics
         void MoveTo(ReplayFrame f) => MoveTo(car, f);
 
         /// <summary>
-        /// Puts a car going forward back in its recorded gear, or first, when the game's gearbox shows reverse: a car moved at
+        /// Puts a car going forward back in gear, at least first, when the game's gearbox shows reverse: a car moved at
         /// once can keep it for a minute.
         /// </summary>
-        internal static void KeepGear(Vehicle car, ReplayFrame f, string name)
+        internal static void KeepGear(Vehicle car, int gear, string name)
         {
-            if (f.Gear == 0 || car.CurrentGear != 0 || Vector3.Dot(car.Velocity, car.ForwardVector) < 2f)
+            if (gear == 0 || car.CurrentGear != 0 || Vector3.Dot(car.Velocity, car.ForwardVector) < 2f)
             {
                 return;
             }
-            int gear = Math.Max(1, f.Gear);
+            gear = Math.Max(1, gear);
             car.CurrentGear = gear;
             car.NextGear = gear;
             if (TrailTrace.On)

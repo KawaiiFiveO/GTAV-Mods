@@ -184,6 +184,7 @@ namespace DriftPhysics
                 applyPending = false;
                 ApplyHandling();
             }
+            VehicleRespawn.Update();
             bool hasCar = state.Update(Game.Player.Character.CurrentVehicle, config.MinSlipSpeed);
             if (hasCar && state.Vehicle.Driver == Game.Player.Character && layer.EnsureApplied(state.Vehicle))
             {

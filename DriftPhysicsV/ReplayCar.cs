@@ -310,7 +310,7 @@ namespace DriftPhysics
             ReplayFrame f = Replay.Sample(take, t, ref index);
             KeepClean();
             Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Car, true, true, false);
-            Replay.KeepGear(Car, f, "replay car " + Car.Handle);
+            Replay.KeepGear(Car, f.Gear, "replay car " + Car.Handle);
             // Brake while rolling backward was the reverse pedal.
             bool reversing = Vector3.Dot(Car.Velocity, Car.ForwardVector) < -0.5f;
             Car.SteeringAngle = f.SteerAngle;

@@ -10,12 +10,34 @@ namespace DriftPhysics
     /// </summary>
     static class VehicleRespawn
     {
+        /// <summary>Time after a respawn when the car's gear is kept, ms.</summary>
+        const int KeepGearTime = 2000;
+
+        static Vehicle respawned;
+        static int gear, keepGearUntil;
+
+        /// <summary>Each frame: a car respawned while moving starts in reverse, and can stay in it for seconds.</summary>
+        public static void Update()
+        {
+            if (respawned == null)
+            {
+                return;
+            }
+            if (Game.GameTime >= keepGearUntil || !respawned.Exists())
+            {
+                respawned = null;
+                return;
+            }
+            Replay.KeepGear(respawned, gear, "respawned car");
+        }
+
         public static Vehicle Respawn(Vehicle old)
         {
             Model model = old.Model;
             Vector3 position = old.Position;
             float heading = old.Heading;
             Vector3 velocity = old.Velocity;
+            int oldGear = old.CurrentGear;
             VehicleModCollection from = old.Mods;
 
             // Read everything before the old car is gone.
@@ -86,6 +108,11 @@ namespace DriftPhysics
             to.LicensePlateStyle = plateStyle;
             car.IsEngineRunning = true;
             car.Velocity = velocity;
+            respawned = car;
+            // The new handling can have fewer gears.
+            gear = Math.Min(oldGear, car.HandlingData.InitialDriveGears);
+            keepGearUntil = Game.GameTime + KeepGearTime;
+            Update();
             return car;
         }
     }
