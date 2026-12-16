@@ -7,8 +7,8 @@ Run from the repo root after building:
     dotnet build DriftPhysicsV -c Release
 
 Writes DriftPhysicsV-<version>.zip for Legacy and DriftPhysicsV-Enhanced-<version>.zip, with the same DriftPhysicsV, INI,
-LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, and licenses. Each has its edition's install guide, and gauge
-and DriftFX textures, when present. {version} in the guide is replaced with the version.
+LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, dlcpack, ReShade shader, and licenses. Each has its edition's
+install guide, and gauge textures, DriftFX textures, and brake lights, when present. {version} in the guide is replaced with the version.
 """
 import argparse
 import glob
@@ -18,15 +18,16 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-# Zip name, install guide, and folder of the textures of each edition. The textures' format differs between editions.
+# Zip name, install guide, and folder of each edition's own files.
 EDITIONS = [
     ("DriftPhysicsV", "release/readme.txt", ""),
     ("DriftPhysicsV-Enhanced", "release/readme-enhanced.txt", "enhanced/"),
 ]
-# Optional textures: place in the zip, folder in the repo, and name.
-TEXTURES = [
+# Optional files that differ between editions: place in the zip, folder in the repo, and name.
+EDITION_FILES = [
     ("Optional/Gauge/", "DriftPhysicsV/gauge/", "driftgauge.ytd"),
     ("Optional/DriftFX/", "DriftPhysicsV/driftfx/", "driftfx.ytd"),
+    ("Optional/Brake lights/", "DriftPhysicsV/visualsettings/", "visualsettings.dat"),
 ]
 
 
@@ -41,6 +42,8 @@ def main():
         "scripts/DriftPhysicsV.ini": "DriftPhysicsV/DriftPhysicsV.ini",
         "scripts/LemonUI.SHVDN3.dll": "DriftPhysicsV/bin/Release/LemonUI.SHVDN3.dll",
         "Optional/Surface grip/materials.dat": "DriftPhysicsV/materials/materials.dat",
+        "Optional/Dlcpack/driftphysicsv/dlc.rpf": "DriftPhysicsV/dlcpack/dlc.rpf",
+        "Optional/ReShade/DashCam.fx": "DriftPhysicsV/shaders/DashCam.fx",
         "Licenses/DriftPhysicsV.txt": "LICENSE.txt",
         "Licenses/LemonUI.txt": "release/licenses/LemonUI.txt",
     }
@@ -54,10 +57,10 @@ def main():
     for edition, guide, folder in EDITIONS:
         name = f"{edition}-{version}"
         files = dict(shared)
-        for dest, source, texture in TEXTURES:
-            path = source + folder + texture
+        for dest, source, file in EDITION_FILES:
+            path = source + folder + file
             if os.path.isfile(os.path.join(ROOT, path)):
-                files[dest + texture] = path
+                files[dest + file] = path
             else:
                 print(f"warning: {path} not found; {name}.zip is without it")
         with open(os.path.join(ROOT, guide), encoding="utf-8") as f:

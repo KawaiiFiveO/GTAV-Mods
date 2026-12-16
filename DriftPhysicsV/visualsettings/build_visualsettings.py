@@ -1,4 +1,4 @@
-"""Writes a test visualsettings.dat from the game's vanilla file, with brake lights brighter.
+"""Writes a visualsettings.dat from the game's vanilla file, with brake lights brighter.
 
 usage: build_visualsettings.py <vanilla visualsettings.dat> <output visualsettings.dat> [taillight scale] [brake light scale]
 
@@ -9,6 +9,9 @@ the taillight's emissive to the brake light's when braking.
 The vanilla file is common/data/visualsettings.dat in mods/update/update.rpf:
 
     python tools/rpf.py extract "<game>/mods/update/update.rpf" <out_dir> common/data/visualsettings.dat
+
+In an update.rpf where it's encrypted, export it with an RPF editor. Each edition has its own, packaged into the release
+from visualsettings.dat next to this script for Legacy, and enhanced/visualsettings.dat.
 """
 import re
 import sys
