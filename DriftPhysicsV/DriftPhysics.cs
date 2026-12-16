@@ -42,6 +42,7 @@ namespace DriftPhysics
         float driftBlend;
         readonly HandlingLayer layer = new HandlingLayer();
         readonly AirControl airControl = new AirControl();
+        readonly PoliceBumpFix policeBumpFix = new PoliceBumpFix();
         readonly DriftDetector driftDetector = new DriftDetector();
         readonly NearMissDetector nearMissDetector = new NearMissDetector();
         readonly AirDetector airDetector = new AirDetector();
@@ -127,6 +128,7 @@ namespace DriftPhysics
             driftAssist.Restore();
             stabilityAssist.Restore();
             driftSet.Restore();
+            policeBumpFix.Restore();
             editor.Apply(null, null, "reset");
             layer.RestoreAll();
         }
@@ -150,6 +152,7 @@ namespace DriftPhysics
             steeringAssist.Load(config.Ini);
             driftAssist.Load(config.Ini, !loaded);
             airControl.Load(config.Ini);
+            policeBumpFix.Load(config.Ini);
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
@@ -214,6 +217,7 @@ namespace DriftPhysics
             }
             bool vanilla = mode == DriveMode.Vanilla;
             bool physics = hasCar && !vanilla;
+            policeBumpFix.Update(!vanilla);
             audio.Update();
             UpdateBlend(hasCar);
             state.DriftBlend = driftBlend;
@@ -277,6 +281,7 @@ namespace DriftPhysics
             telemetry.Hidden = overlayHidden;
             nitroFx.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
+            telemetry.PoliceBumpFix = policeBumpFix.Active;
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
             // Before the nitro flames, which are particles on the car too.
@@ -502,6 +507,8 @@ namespace DriftPhysics
             m.AddAction(() => "Door cam place", "Shows where the door cam is on the current car.", ShowDoorMount, false);
             m.AddAction(() => "Wiper state", "Shows the wipers' mode, speed factor, stroke time, and place in their sweep.",
                 () => Notify(shaderBridge.WiperReport()), false);
+            m.AddAction(() => "Police bump state", "Shows whether police bump fix is active, and the game code it found.",
+                () => Notify("police bump fix " + policeBumpFix.Report()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
@@ -570,6 +577,7 @@ namespace DriftPhysics
             m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
             m.AddToggle("Edge of grip", "With grip settings, the rear steps out at the cornering limit, held below a drift.", () => stabilityAssist.EdgeOn, SetEdge);
             m.AddToggle("Air control limit", "Limits rotating the car in the air.", () => airControl.On, SetAirControl);
+            m.AddToggle("Police bump fix", "Police bumping your car doesn't turn its front wheels.", () => policeBumpFix.On && !policeBumpFix.Unsupported, SetPoliceBumpFix);
         }
 
         void AddNitroItems(DriftMenu m)
@@ -1028,6 +1036,12 @@ namespace DriftPhysics
         {
             airControl.On = on;
             Notify("air control limit " + OnOff(on));
+        }
+
+        void SetPoliceBumpFix(bool on)
+        {
+            policeBumpFix.On = on;
+            Notify("police bump fix " + (on && policeBumpFix.Unsupported ? "~r~not supported~w~ in this game version" : OnOff(on)));
         }
 
         static string OnOff(bool on) => on ? "~g~on" : "~r~off";

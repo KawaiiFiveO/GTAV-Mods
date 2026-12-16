@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace DriftPhysics
 {
-    /// <summary>Reads game memory without crashing on unreadable addresses.</summary>
+    /// <summary>Reads game memory without crashing on unreadable addresses, and writes game code.</summary>
     static class Memory
     {
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -12,6 +12,14 @@ namespace DriftPhysics
 
         [DllImport("kernel32.dll")]
         static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool VirtualProtect(IntPtr address, UIntPtr size, uint protection, out uint previous);
+
+        [DllImport("kernel32.dll")]
+        static extern bool FlushInstructionCache(IntPtr process, IntPtr address, UIntPtr size);
+
+        const uint PageExecuteReadWrite = 0x40;
 
         static readonly IntPtr Self = GetCurrentProcess();
 
@@ -47,9 +55,28 @@ namespace DriftPhysics
             return b != null;
         }
 
+        /// <summary>Writes over the game's code; false when it can't be made writable.</summary>
+        public static bool TryWriteCode(IntPtr address, byte[] bytes)
+        {
+            var size = (UIntPtr)(uint)bytes.Length;
+            if (!VirtualProtect(address, size, PageExecuteReadWrite, out uint previous))
+            {
+                return false;
+            }
+            Marshal.Copy(bytes, 0, address, bytes.Length);
+            VirtualProtect(address, size, previous, out _);
+            FlushInstructionCache(Self, address, size);
+            return true;
+        }
+
         public static long ModuleBase
         {
             get { InitModule(); return moduleStart; }
+        }
+
+        public static long ModuleEnd
+        {
+            get { InitModule(); return moduleEnd; }
         }
 
         /// <summary>True when the address is inside the game executable's image, where vtables live.</summary>
