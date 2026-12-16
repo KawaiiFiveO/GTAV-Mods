@@ -32,6 +32,7 @@ namespace DriftPhysics
             missing = false;
             Look.Look = Parse(ini.GetValue("DashCam", "NightLook", "Off"), NightLookChoice.Off);
             Look.Coronas = Parse(ini.GetValue("DashCam", "Coronas", "Normal"), CoronaChoice.Normal);
+            Look.EveryViewCoronas = Parse(ini.GetValue("LightTrails", "Coronas", "Normal"), CoronaChoice.Normal);
             Look.DuskStart = Hour(ini, "DuskStart", 19f);
             Look.DuskEnd = Hour(ini, "DuskEnd", 21f);
             Look.DawnStart = Hour(ini, "DawnStart", 5f);
@@ -46,7 +47,7 @@ namespace DriftPhysics
             float hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             Darkness = Look.Darkness(hour);
             Look.Update(on && !missing, hour, Game.LastFrameTime);
-            string name = Look.Strength > 0f ? Look.Modifier : null;
+            string name = !missing && Look.Strength > 0f ? Look.Modifier : null;
             int current = Function.Call<int>(GetTimecycleModifierIndex);
             if (applied != null && current != appliedIndex)
             {

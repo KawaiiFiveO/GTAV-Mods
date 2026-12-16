@@ -272,7 +272,7 @@ namespace DriftPhysics
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
             bool lookView = nightLook.InView(carCamera.Active, shown);
             stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
-            float lookStrength = nightLook.Look.Look == NightLookChoice.Off ? 0f : nightLook.Look.Strength;
+            float lookStrength = nightLook.Look.LookStrength;
             shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, lookStrength, renderTest.Tests, renderTest.Fisheye, stamp.Area,
                 carCamera.Subject ?? state.Vehicle, renderTest.Rain);
             CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, lookView, lookStrength, lensFisheye, shaderBridge.On);
@@ -471,7 +471,7 @@ namespace DriftPhysics
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, and wings, and their colors.", () => driftFx.On));
-            AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake));
+            AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights, taillight glow, and coronas.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake));
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
@@ -652,7 +652,7 @@ namespace DriftPhysics
                 new[] { "Off", "Burned in", "Exported", "Both" }, () => (int)stamp.Mode, i => Save("Stamp", "Stamp", (stamp.Mode = (StampMode)i).ToString()));
             shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. The fisheye always uses the strip.",
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
-            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
+            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam, if Light trails > Coronas doesn't hide it in every view. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off", "All off" }, () => (int)nightLook.Look.Coronas, i =>
                 {
                     nightLook.Retry();
@@ -695,6 +695,12 @@ namespace DriftPhysics
                 on => Save("LightTrails", "Glow", driftFx.Glow.On = on));
             m.AddChoice("Glow on", "Which cars get the taillight glow. Other cars: not the car the camera is on.", new[] { "All cars", "Other cars" },
                 () => (int)driftFx.Glow.Cars, i => Save("LightTrails", "GlowCars", (driftFx.Glow.Cars = (GlowCars)i).ToString()));
+            m.AddChoice("Coronas", "Glow around every light, such as taillights and street lights, in every view. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
+                new[] { "Normal", "Off", "All off" }, () => (int)nightLook.Look.EveryViewCoronas, i =>
+                {
+                    nightLook.Retry();
+                    Save("LightTrails", "Coronas", (nightLook.Look.EveryViewCoronas = (CoronaChoice)i).ToString());
+                });
         }
 
         /// <summary>Light trails on traffic; not on the player's car or replay cars, which have their own.</summary>

@@ -96,6 +96,35 @@ namespace DriftPhysics.Tests
             Assert.Equal(1f, night.Strength, 4);
         }
 
+        [Theory]
+        [InlineData(false, 0, 1, 0, "dpv_coronas_off")]
+        [InlineData(false, 1, 2, 1, "dpv_coronas_alloff")]
+        [InlineData(true, 0, 1, 0, "dpv_coronas_off")]
+        [InlineData(true, 1, 1, 2, "dpv_dark_alloff")]
+        [InlineData(true, 1, 2, 1, "dpv_dark_alloff")]
+        public void EveryViewCoronasAddToTheDashCams(bool dashCam, int look, int everyView, int coronas, string expected)
+        {
+            var night = new NightLook { Look = (NightLookChoice)look, EveryViewCoronas = (CoronaChoice)everyView, Coronas = (CoronaChoice)coronas };
+            night.Update(dashCam, 0f, Dt);
+            Assert.Equal(expected, night.Modifier);
+            Assert.Equal(dashCam && look != 0 ? 1f : 0f, night.LookStrength);
+        }
+
+        [Fact]
+        public void EveryViewCoronasStayOffAsTheDashCamTurnsOnAndOff()
+        {
+            foreach (float hour in new[] { 0f, 12f })
+            {
+                var night = new NightLook { Look = NightLookChoice.Dark, EveryViewCoronas = CoronaChoice.Off };
+                for (int n = 0; n < 90; n++)
+                {
+                    night.Update(n >= 30 && n < 60, hour, Dt);
+                    Assert.EndsWith("_off", night.Modifier);
+                    Assert.True(night.Strength >= NightLook.MinStrength, $"{night.Strength} at {hour} h, frame {n}");
+                }
+            }
+        }
+
         [Fact]
         public void NothingAppliesWithLookOffAndCoronasNormal()
         {
