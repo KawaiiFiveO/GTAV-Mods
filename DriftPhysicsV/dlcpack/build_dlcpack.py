@@ -1,14 +1,14 @@
 """Writes DriftPhysicsV's dlcpack: the dash cam's timecycle modifiers, from the game's vanilla modifiers.
 
-usage: build_dlcpack.py <vanilla timecycle folder> <output folder>
+usage: build_dlcpack.py <vanilla timecycle folder> [output folder]
 
 The vanilla folder has timecycle_mods_1.xml to timecycle_mods_4.xml, from common/data/timecycle/ in
 mods/update/update.rpf:
 
     python tools/rpf.py extract "<game>/mods/update/update.rpf" <out_dir> timecycle_mods_
 
-The output folder has content.xml, setup2.xml, and data/timecycle_mods_driftphysicsv.xml, packed by the player into
-mods/update/x64/dlcpacks/driftphysicsv/dlc.rpf, with dlcpacks:/driftphysicsv/ in dlclist.xml.
+Writes dlc.rpf next to this script, for both editions, installed in mods/update/x64/dlcpacks/driftphysicsv/ with
+dlcpacks:/driftphysicsv/ in dlclist.xml. Its files are also written to the output folder.
 
 Modifiers, for each night look and corona choice, and their names in DriftPhysicsV:
 
@@ -25,6 +25,11 @@ import os
 import re
 import sys
 
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import rpf  # noqa: E402
+
+ARCHIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dlc.rpf")
 DEVICE = "driftphysicsv"
 MODS_FILE = "timecycle_mods_driftphysicsv.xml"
 
@@ -122,15 +127,14 @@ def setup2_xml():
 """
 
 
-def write(path, text):
+def write(path, content):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    # The game's own XML has CRLF line endings.
-    with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
-        fh.write(text)
+    with open(path, "wb") as fh:
+        fh.write(content)
 
 
 def main():
-    src, out = sys.argv[1], sys.argv[2]
+    src, out = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
     vanilla = read_vanilla(src)
     missing = [source for _, source in LOOKS if source not in vanilla]
     if missing:
@@ -147,9 +151,13 @@ def main():
             names.append(f"dpv_coronas_{coronas}")
             lines += modifier(names[-1], "0", with_coronas([], values))
     lines.append("</timecycle_modifier_data>")
-    write(os.path.join(out, "data", MODS_FILE), "\n".join(lines) + "\n")
-    write(os.path.join(out, "content.xml"), content_xml())
-    write(os.path.join(out, "setup2.xml"), setup2_xml())
+    texts = {f"data/{MODS_FILE}": "\n".join(lines) + "\n", "content.xml": content_xml(), "setup2.xml": setup2_xml()}
+    # The game's own XML has CRLF line endings.
+    files = {path: text.replace("\n", "\r\n").encode("utf-8") for path, text in texts.items()}
+    write(ARCHIVE, rpf.pack(files))
+    if out:
+        for path, content in files.items():
+            write(os.path.join(out, path), content)
     print(f"{len(names)} modifiers: {', '.join(names)}")
 
 

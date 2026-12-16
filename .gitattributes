@@ -1,2 +1,3 @@
-# The game reads materials.dat with CRLF line endings; store it byte for byte.
+# The game's .dat files have CRLF line endings; store them byte for byte.
 DriftPhysicsV/materials/materials.dat -text
+DriftPhysicsV/visualsettings/**/visualsettings.dat -text

@@ -42,7 +42,9 @@
   </ItemGroup>
 
   <!-- dotnet build -t:Deploy : copies the DLL into scripts/, the sounds into scripts/DriftPhysics/sounds/, and with
-       ReShade installed, the shaders into reshade-shaders/Shaders/DriftPhysicsV/. The INI is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
+       ReShade installed, the shaders into reshade-shaders/Shaders/DriftPhysicsV/. With a mods/ folder, the dlcpack is copied
+       into mods/update/x64/dlcpacks/driftphysicsv/; a running game locks it, so a changed one needs the game closed. The INI
+       is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
        [Handling.*]. -->
   <Import Project="MergeIni.targets" />
   <ItemGroup>
@@ -54,6 +56,8 @@
     <Copy SourceFiles="$(TargetPath);$(TargetDir)LemonUI.SHVDN3.dll" DestinationFolder="$(DeployDir)\scripts" />
     <Copy SourceFiles="@(Sound)" DestinationFolder="$(DeployDir)\scripts\DriftPhysics\sounds" />
     <Copy SourceFiles="@(Shader)" DestinationFolder="$(DeployDir)\reshade-shaders\Shaders\DriftPhysicsV" Condition="Exists('$(DeployDir)\reshade-shaders\Shaders')" />
+    <Copy SourceFiles="dlcpack\dlc.rpf" DestinationFolder="$(DeployDir)\mods\update\x64\dlcpacks\driftphysicsv" SkipUnchangedFiles="true"
+          Retries="0" ContinueOnError="WarnAndContinue" Condition="Exists('$(DeployDir)\mods\update\x64\dlcpacks')" />
     <MergeIni Shipped="DriftPhysicsV.ini" Installed="$(DeployDir)\scripts\DriftPhysicsV.ini"
               SkipPrefixes="Rules.;Handling." />
     <Copy SourceFiles="DriftPhysicsV.ini" DestinationFolder="$(DeployDir)\scripts" Condition="!Exists('$(DeployDir)\scripts\DriftPhysicsV.ini')" />

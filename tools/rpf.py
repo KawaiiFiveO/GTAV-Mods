@@ -1,8 +1,9 @@
-"""Minimal read-only RPF7 reader (OPEN/unencrypted archives only).
+"""Minimal RPF7 reader and writer (OPEN/unencrypted archives only).
 
 usage: rpf.py list <archive>
        rpf.py extract <archive> <out_dir> [substring-filter ...]
-Nested .rpf archives are descended into automatically.
+       rpf.py pack <folder> <archive>
+Nested .rpf archives are descended into automatically. Pack stores plain files only, no resources such as .ytd.
 """
 import os
 import struct
@@ -12,6 +13,8 @@ import zlib
 MAGIC = 0x52504637
 ENC_OPEN = 0x4E45504F
 ENC_NONE = 0
+DIR_MARK = 0x7FFFFF00
+BLOCK = 512
 
 
 def read_archive(data, base=0, prefix=""):
@@ -31,7 +34,7 @@ def read_archive(data, base=0, prefix=""):
     for i in range(count):
         raw = toc[i * 16:(i + 1) * 16]
         w0, w1, w2, w3 = struct.unpack("<IIII", raw)
-        if w1 == 0x7FFFFF00:
+        if w1 == DIR_MARK:
             entries.append(("dir", name_at(w0), w2, w3))
         else:
             q = struct.unpack_from("<Q", raw)[0]
@@ -72,8 +75,71 @@ def read_archive(data, base=0, prefix=""):
     return out
 
 
+def pack(files):
+    """An archive's bytes from {path: content}, with paths in / form; compressed, names in order as the game's."""
+    root = {}
+    for path, content in files.items():
+        *folders, name = path.lower().split("/")
+        if content[:4] == b"RSC7":
+            raise ValueError(f"{path}: a resource; only plain files are supported")
+        node = root
+        for folder in folders:
+            node = node.setdefault(folder, {})
+        node[name] = content
+
+    # A folder's entries are in one run, so the table is filled a folder at a time.
+    entries, queue = [("", root)], [0]
+    first = {}
+    while queue:
+        at = queue.pop(0)
+        first[at] = len(entries)
+        for name, node in sorted(entries[at][1].items()):
+            if isinstance(node, dict):
+                queue.append(len(entries))
+            entries.append((name, node))
+
+    names, offsets = b"", []
+    for name, _ in entries:
+        offsets.append(len(names))
+        names += name.encode() + b"\0"
+    names += bytes(-len(names) % 16)
+    if len(names) > 0xFFFF:
+        raise ValueError("too many names")
+
+    block = -(-(16 + len(entries) * 16 + len(names)) // BLOCK)
+    toc, body = b"", b""
+    for i, (name, node) in enumerate(entries):
+        if isinstance(node, dict):
+            toc += struct.pack("<IIII", offsets[i], DIR_MARK, first[i], len(node))
+            continue
+        deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+        packed = deflate.compress(node) + deflate.flush()
+        toc += struct.pack("<QII", offsets[i] | len(packed) << 16 | (block + len(body) // BLOCK) << 40, len(node), 0)
+        body += packed + bytes(-len(packed) % BLOCK)
+    head = struct.pack("<IIII", MAGIC, len(entries), len(names), ENC_OPEN) + toc + names
+    archive = head + bytes(block * BLOCK - len(head)) + body
+
+    if {full: content for full, _, content in read_archive(archive)} != {p.lower(): c for p, c in files.items()}:
+        raise ValueError("packed files don't read back the same")
+    return archive
+
+
+def read_folder(folder):
+    files = {}
+    for parent, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(parent, name)
+            files[os.path.relpath(path, folder).replace(os.sep, "/")] = open(path, "rb").read()
+    return files
+
+
 def main():
     cmd, path = sys.argv[1], sys.argv[2]
+    if cmd == "pack":
+        archive = pack(read_folder(path))
+        open(sys.argv[3], "wb").write(archive)
+        print(f"{sys.argv[3]}: {len(archive)} bytes")
+        return
     data = open(path, "rb").read()
     items = read_archive(data)
     if cmd == "list":
