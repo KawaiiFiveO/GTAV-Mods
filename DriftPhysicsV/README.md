@@ -124,6 +124,8 @@ Select a Night look in the DriftPhysicsV menu, under `Car Camera > Shot settings
 
 **Brake lights:** brighter brake lights on every car, in every view, so braking is visible with coronas off.
 
+**Warning:** The install overwrites the game's `visualsettings.dat` and other mods' changes to it. Back up the file first.
+
 To install, in OpenIV, replace `mods/update/update.rpf/common/data/visualsettings.dat` with `Optional/Brake lights/visualsettings.dat`.
 
 **Stamp:** speed, label, and date and time along the bottom of the picture.
