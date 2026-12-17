@@ -8,6 +8,7 @@ Mods for Grand Theft Auto V.
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
 - OpenIV with `OpenIV.asi`, for DriftPhysicsV's optional add-ons
+- ReShade DX10/11/12 full, for Realistic Dashcam
 
 ### Requirements (Enhanced)
 
@@ -15,6 +16,7 @@ Mods for Grand Theft Auto V.
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet Enhanced 1.1.0.6 or later
 - OpenRPF, and an RPF editor for Enhanced such as OpenIV Fix or CodeWalker v30_dev48, for DriftPhysicsV's optional add-ons
+- ReShade DX10/11/12 full, for Realistic Dashcam
 
 ## Installation
 
@@ -49,6 +51,7 @@ Optional features:
 - DriftFX: cartoon-style car effects, inspired by NFS Unbound
 - Light trails for taillights
 - Car Camera: a custom camera that replaces the cinematic camera
+- Realistic Dashcam view with night shaders, raindrops, and wipers
 - Replay system
 
 **Not compatible:** Drive V, InversePower, RealisticNitro, other mods that change handling.

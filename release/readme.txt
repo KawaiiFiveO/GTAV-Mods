@@ -11,7 +11,8 @@ Requirements
 - GTA V Legacy, build 3725 or later
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
-- OpenIV (optional, for NFS Heat Gauge/DriftFX/surface grip)
+- OpenIV (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
+- ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders)
 
 Not compatible: Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
 
@@ -43,7 +44,7 @@ the driving mode and physics switches.
 Handling rules apply to vanilla road cars, SUVs, and emergency vehicles. Add-on cars keep their own handling unless the INI
 has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an example.
 
-Red light trails for the taillights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
+Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
 
 
 Optional: surface grip
@@ -89,7 +90,7 @@ Off by default; turn them on in the DriftPhysicsV menu, under Drift effects. Col
 Optional: Light trails
 ----------------------
 
-Red light trails behind the taillights while braking, and faint ones at speed when lights are on. Off by default; turn them on
+Red light trails behind the tail lights while braking, and faint ones at speed when lights are on. Off by default; turn them on
 in the DriftPhysicsV menu, under Light trails.
 
 
@@ -124,6 +125,52 @@ Off by default; turn it on in the DriftPhysicsV menu, under Car Camera.
     Delete                        LB                   Next car, in a replay with replay cars
 
 
+Optional: Realistic Dashcam
+---------------------------
+
+An upgrade for Car Camera's dashcam view that makes it look like a real dashcam. Each part can be installed separately.
+
+ReShade shaders: fisheye lens, raindrops on the glass, and wipers. Overexposed tail lights, darker sky, and glare at night.
+
+To install:
+
+1. Run ReShade's installer (full add-on support). Select GTA5.exe, DirectX 10/11/12, and Standard effects.
+2. Copy Optional/ReShade/DashCam.fx to reshade-shaders/Shaders/, next to GTA5.exe.
+3. In game, press Home (optionally, rebind the key) to open ReShade. Enable DriftPhysicsV dash cam, and move it to the top of the list.
+   If ReShade doesn't open, rename dxgi.dll, next to GTA5.exe, to dxgi.asi.
+
+Off by default; turn on ReShade effects in the DriftPhysicsV menu, under Car Camera > ReShade. Lens, rain, glass, and
+wipers are set there.
+
+Night look: darker nights with lights kept bright, and an option to hide the glow around lights (coronas).
+
+To install, copy the Optional/Dlcpack/driftphysicsv/ folder to mods/update/x64/dlcpacks/. Then, in OpenIV, edit:
+
+mods/update/update.rpf/common/data/dlclist.xml
+
+and add this line above </Paths>:
+
+    <Item>dlcpacks:/driftphysicsv/</Item>
+
+Off by default; select a Night look in the DriftPhysicsV menu, under Car Camera > Shot settings. Coronas are set there too.
+
+Brake lights: brighter brake lights on every car, in every view, so braking is visible with coronas off.
+
+WARNING: The install replaces the game's visualsettings.dat and other mods' changes to it. Back up the file first.
+
+To install, in OpenIV, replace:
+
+mods/update/update.rpf/common/data/visualsettings.dat
+
+with Optional/Brake lights/visualsettings.dat.
+
+Stamp: speed, label, and date and time along the bottom of the picture.
+
+To install, add driftgauge.ytd, as in NFS Heat Gauge above. Replace the file from 1.7.0 or earlier; it has no stamp.
+
+Off by default; turn on Stamp in the DriftPhysicsV menu, under Car Camera > Shot settings.
+
+
 Replay
 ------
 
@@ -149,6 +196,11 @@ Uninstallation
 To uninstall, delete the files listed above, and the scripts/DriftPhysics/ folder (contains replays and logs).
 To remove surface grip, restore the backed-up materials.dat file.
 To remove the gauge or DriftFX, delete driftgauge.ytd or driftfx.ytd from script_txds.rpf.
+To remove the ReShade shaders, turn off ReShade effects in the DriftPhysicsV menu, then delete DashCam.fx from
+reshade-shaders/Shaders/.
+To remove the night look, delete the dlcpacks:/driftphysicsv/ line from dlclist.xml, then the
+mods/update/x64/dlcpacks/driftphysicsv/ folder.
+To remove the brake lights, restore the backed-up visualsettings.dat file.
 
 RealisticNitro from earlier versions is removed by deleting scripts/RealisticNitro.dll and scripts/RealisticNitro.ini.
 

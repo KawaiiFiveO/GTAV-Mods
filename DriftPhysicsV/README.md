@@ -96,6 +96,42 @@ Select your desired camera shots in `DriftPhysicsV.ini`, for example:
 Shots = Locked, Chase, Front, Side, Orbit, Drone, FrontDrone, DashCam
 ```
 
+### Realistic Dashcam
+
+An upgrade for Car Camera's dashcam view that makes it look like a real dashcam.
+
+**ReShade shaders:** fisheye lens, overexposed taillights and glare at night, raindrops on the glass, and wipers.
+
+To install:
+
+1. Install ReShade with full add-on support.
+2. Copy `Optional/ReShade/DashCam.fx` to `reshade-shaders/Shaders/`, next to the game exe.
+3. In game, press Home (optionally, rebind the key to prevent conflicts) to open ReShade. Enable `DriftPhysicsV dash cam`, and move it to the top of the list.
+
+If ReShade doesn't open, rename `dxgi.dll` to `dxgi.asi`.
+
+Turn on ReShade effects in the DriftPhysicsV menu, under `Car Camera > ReShade`. Lens, rain, glass, and wipers are set there.
+
+**Night look:** darker nights with lights kept bright, and an option to hide the glow around lights (coronas).
+
+To install, copy the `Optional/Dlcpack/driftphysicsv/` folder to `mods/update/x64/dlcpacks/`. Then, in OpenIV, edit `mods/update/update.rpf/common/data/dlclist.xml` and add this line above `</Paths>`:
+
+```xml
+<Item>dlcpacks:/driftphysicsv/</Item>
+```
+
+Select a Night look in the DriftPhysicsV menu, under `Car Camera > Shot settings`. Coronas are set there too.
+
+**Brake lights:** brighter brake lights on every car, in every view, so braking is visible with coronas off.
+
+To install, in OpenIV, replace `mods/update/update.rpf/common/data/visualsettings.dat` with `Optional/Brake lights/visualsettings.dat`.
+
+**Stamp:** speed, label, and date and time along the bottom of the picture.
+
+To install, add `driftgauge.ytd`, as in NFS Heat Gauge above. Replace the file from 1.7.0 or earlier; it has no stamp.
+
+Turn on Stamp in the DriftPhysicsV menu, under `Car Camera > Shot settings`.
+
 ### Replay
 
 Records driving and plays it back under the game's physics, with Car Camera shots. Replay files are saved in `scripts/DriftPhysics/replays/`. Takes and files selected under `Replay cars` in the menu play alongside the car.
