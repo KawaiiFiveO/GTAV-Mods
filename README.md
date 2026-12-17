@@ -49,7 +49,7 @@ Optional features:
 - Nitro system
 - NFS Heat-style gauge
 - DriftFX: cartoon-style car effects, inspired by NFS Unbound
-- Light trails for taillights
+- Light trails for tail lights
 - Car Camera: a custom camera that replaces the cinematic camera
 - Realistic Dashcam view with night shaders, raindrops, and wipers
 - Replay system
