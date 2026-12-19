@@ -349,8 +349,7 @@ namespace DriftPhysics
             hud.Alpha = visibility;
             PointF c = Center(config);
             float k = config.GaugeScale, cx = c.X + sway.X * k, cy = c.Y + sway.Y * k;
-            // The rev limiter, RPM 1.0, is at the start of the red zone.
-            float dial = Math.Max(0f, Math.Min(T.Redline, rpm * T.Redline));
+            float dial = GaugeDial.Of(rpm);
             float dv = Angle(dial);
 
             // Face: tracks, ticks, numbers, red zone, label, and shade.
