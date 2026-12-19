@@ -49,7 +49,7 @@ namespace DriftPhysics
         public int WiperMode;
         /// <summary>Frame's length in game time, ms.</summary>
         public float FrameTime;
-        /// <summary>Stamp's area, in fractions of the screen: left, top, width, and height.</summary>
+        /// <summary>Stamp's area, in fractions of the screen: left, top, width, and height; width 1 for a strip, less for text.</summary>
         public float StampX, StampY, StampWidth, StampHeight;
         /// <summary>Camera's pitch from the car's, deg, up positive.</summary>
         public float CameraPitch;

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Text;
 
@@ -121,6 +122,37 @@ namespace DriftPhysics
                 part.Append("  ");
             }
             part.Append(text());
+        }
+    }
+
+    /// <summary>Where the stamp sits on the screen, for the shader.</summary>
+    static class StampLayout
+    {
+        /// <summary>Room around the text, above its capitals and below its baseline, in cap heights.</summary>
+        const float Above = 0.3f, Below = 0.4f;
+        /// <summary>Widest text area, share of the screen; DashCam.fx takes the full width as a strip.</summary>
+        public const float WidestText = 0.999f;
+
+        /// <summary>
+        /// Area around the text, in shares of the screen, from each line's left edge, the characters' advance, the
+        /// baseline, and the cap height; empty with no text.
+        /// </summary>
+        public static RectangleF TextArea(string[] lines, float[] lefts, float advance, float baseline, float cap)
+        {
+            float left = 1f, right = 0f;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Length > 0)
+                {
+                    left = Math.Min(left, lefts[i]);
+                    right = Math.Max(right, lefts[i] + lines[i].Length * advance);
+                }
+            }
+            left = Math.Max(0f, left);
+            right = Math.Min(1f, right);
+            return right > left
+                ? new RectangleF(left, baseline - (1f + Above) * cap, Math.Min(right - left, WidestText), (1f + Above + Below) * cap)
+                : RectangleF.Empty;
         }
     }
 

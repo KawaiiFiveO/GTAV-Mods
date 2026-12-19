@@ -190,6 +190,12 @@ namespace DashCam
     static const float GlassMin = 0.3;
     static const float GlassMax = 1.5;
     static const float GlassSquash = 3.0;
+    // Stamp's text, found by its contrast: reach to the picture around a stroke, as a share of the area's height; its
+    // color; contrast left out as the picture's grain; and the least contrast counted as full.
+    static const float StampReach = 0.15;
+    static const float StampWhite = 0.94;
+    static const float StampGrain = 0.06;
+    static const float StampContrast = 0.2;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -302,7 +308,8 @@ namespace DashCam
         return (Field(i) - 32768) / scale;
     }
 
-    // Stamp's area: left, top, width, and height in shares of the screen; width 0 for none.
+    // Stamp's area: left, top, width, and height in shares of the screen; width 0 for none, 1 for a strip, and less for
+    // text over the picture.
     float4 StampArea()
     {
         return float4(Share(FieldStampX), Share(FieldStampX + 1), Share(FieldStampX + 2), Share(FieldStampX + 3));
@@ -311,6 +318,11 @@ namespace DashCam
     bool InStamp(float2 uv, float4 stamp)
     {
         return stamp.z > 0.0 && all(uv >= stamp.xy) && all(uv <= stamp.xy + stamp.zw);
+    }
+
+    bool InStrip(float2 uv, float4 stamp)
+    {
+        return stamp.z >= 1.0 && InStamp(uv, stamp);
     }
 
     // 0 with no bridge, or one of another version.
@@ -446,7 +458,7 @@ namespace DashCam
         if ((Flags() & FlagFisheye) != 0 && renderFov > 1.0 && fisheyeFov > 1.0)
         {
             // The stamp's strip, kept flat.
-            if (InStamp(uv, StampArea()))
+            if (InStrip(uv, StampArea()))
             {
                 return tex2Dfetch(Clean, int2(pos.xy));
             }
@@ -454,6 +466,33 @@ namespace DashCam
             return FisheyeSource(uv, renderFov, fisheyeFov, source) ? float4(SharpClean(source), 1.0) : float4(0.0, 0.0, 0.0, 1.0);
         }
         return tex2Dfetch(Clean, int2(pos.xy));
+    }
+
+    // Stamp text's cover at a pixel in its area, 0 to 1: how far the pixel is from the darkest around it toward the text's
+    // color. Strokes are thin and near white, so larger bright parts of the picture are left out.
+    float StampText(int2 p, float4 stamp)
+    {
+        float3 c = tex2Dfetch(Lens, p).rgb;
+        float own = min(c.r, min(c.g, c.b));
+        float dark = own;
+        float reach = stamp.w * BUFFER_HEIGHT * StampReach;
+        [unroll]
+        for (int ring = 1; ring <= 2; ring++)
+        {
+            int d = max(1, int(round(reach * 0.5 * ring)));
+            [unroll]
+            for (int y = -1; y <= 1; y++)
+            {
+                [unroll]
+                for (int x = -1; x <= 1; x++)
+                {
+                    int2 at = clamp(p + int2(x, y) * d, int2(0, 0), int2(BUFFER_WIDTH - 1, BUFFER_HEIGHT - 1));
+                    c = tex2Dfetch(Lens, at).rgb;
+                    dark = min(dark, min(c.r, min(c.g, c.b)));
+                }
+            }
+        }
+        return saturate((own - dark - StampGrain) / max(StampWhite - dark - StampGrain, StampContrast));
     }
 
     // Clipped red: 1 where red is at the top and well above green and blue.
@@ -1408,14 +1447,17 @@ namespace DashCam
 
     // Frame with water on the glass, flat on the screen after the fisheye: specks and large drops, joined into blobs,
     // show a wide view of the scene flipped, with a dark rim and the sky's shine, and large drops a bright crescent at
-    // the bottom; trails a faint smear. The stamp stays clear.
+    // the bottom; trails a faint smear. The stamp's strip stays clear; its text without one is drawn over the water and
+    // the wipers.
     float4 PS_Wet(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         float3 color = tex2Dfetch(Lens, int2(pos.xy)).rgb;
-        if ((Flags() & FlagRain) == 0 || InStamp(uv, StampArea()))
+        float4 stamp = StampArea();
+        if ((Flags() & FlagRain) == 0 || InStrip(uv, stamp))
         {
             return float4(color, 1.0);
         }
+        float3 dry = color;
         Glass g = GlassAt(uv);
         float scale = sqrt(g.size.x * g.size.y);
         float soft = saturate(Byte(ByteDropFocus) / 255.0 * g.soft);
@@ -1567,6 +1609,10 @@ namespace DashCam
                 color = lerp(color, float3(armA, 0.0, 0.0), bladeA * 0.8);
                 color = lerp(color, float3(0.0, 0.2 * armB, armB), bladeB * 0.8);
             }
+        }
+        if (InStamp(uv, stamp))
+        {
+            color = lerp(color, dry, StampText(int2(pos.xy), stamp));
         }
         if (DebugWater)
         {

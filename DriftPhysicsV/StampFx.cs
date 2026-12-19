@@ -54,7 +54,7 @@ namespace DriftPhysics
         string cueText;
         bool exportFailed;
 
-        /// <summary>Strip's area, in shares of the screen: for the shader, which keeps it flat under the fisheye.</summary>
+        /// <summary>Strip's or text's area, in shares of the screen: for the shader, which keeps the stamp above rain and wipers.</summary>
         public RectangleF Area { get; private set; }
 
         public bool BurnedIn => Mode == StampMode.BurnedIn || Mode == StampMode.Both;
@@ -199,6 +199,10 @@ namespace DriftPhysics
                 0.5f - lines[1].Length * advance / 2f,
                 1f - margin - lines[2].Length * advance,
             };
+            if (style == StampStyle.Text)
+            {
+                Area = StampLayout.TextArea(lines, lefts, advance, baseline, capY);
+            }
             if (style == StampStyle.Text && shadow > 0f)
             {
                 for (int i = 0; i < 3; i++)

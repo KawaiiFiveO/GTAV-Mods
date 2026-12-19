@@ -85,8 +85,8 @@ namespace DriftPhysics
         /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, for the rain; lensFisheye the
         /// fisheye of the shot showing, deg across the screen, 0 for none; lookView the night look's views, nightLook its
         /// strength, 0 to 1, 0 with it off, for the night sky's darkening; tests Render
-        /// test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's strip,
-        /// kept flat under the fisheye; car the car the camera shows, for the drops; testRain Render test's rain level, 0 to
+        /// test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's,
+        /// kept above rain and wipers, a strip flat under the fisheye too; car the car the camera shows, for the drops; testRain Render test's rain level, 0 to
         /// 1, or negative for off.
         /// </summary>
         public void Update(bool dashCam, float lensFisheye, bool lookView, float darkness, float nightLook, BridgeFlags tests, float testFisheye,
