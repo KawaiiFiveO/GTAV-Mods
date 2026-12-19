@@ -10,6 +10,9 @@ Writes to out_dir:
   nitro_side.dds  2 x 2 cells: a bundle of spikes to the right, 4 frames; white, with grey
   rings.dds       4 x 2 cells: two circles for the wheels, 4 frames each; white
   wings.dds       2 x 4 cells: the right wing's 5 frames, two opening and three spread; white, with black scratches
+  aura_test.dds   2 x 1 cells, each twice as high as wide, for the aura's render test: a flame tongue and a curtain of
+                  streaks; white, with soft alpha
+  aura_test_core.dds  same cells: their brightest parts, drawn untinted over them
   cells/          each frame of puffs, accents, and wings as a PNG file, to draw over
   preview_*.png   all frames of each, on grey
 
@@ -54,6 +57,7 @@ NITRO_CELL, RING_CELL = 512, 256
 WING_CELL, WING_FRAMES = (1024, 512), 5
 WORKERS = max(1, (os.cpu_count() or 2) // 2)
 WING_ROOT = 0.45  # how far down the cell the top of the wing is
+AURA_CELL = (256, 512)  # width, height
 
 axis = (np.arange(N) + 0.5) / N * 2 - 1
 X, Y = np.meshgrid(axis, axis)  # cell coordinates, -1 to 1, Y down
@@ -800,6 +804,63 @@ def build_wings(cells_dir):
     return out, replaced
 
 
+# Aura test
+
+def streaks(seed, across, along, shape):
+    """Smooth noise, 0 to 1, with about `across` features across the cell and `along` up it; shape is height, width."""
+    h, w = shape
+    rng = np.random.default_rng(seed)
+    g = rng.random((along + 4, across + 4))
+    yy, xx = np.meshgrid((np.arange(h) + 0.5) / h * along + 1.5, (np.arange(w) + 0.5) / w * across + 1.5, indexing="ij")
+    return np.clip(ndimage.map_coordinates(g, [yy, xx], order=3, mode="grid-wrap"), 0, 1)
+
+
+def aura_axes():
+    """Cell coordinates: X -1 to 1 across, Y 0 at the bottom to 1 at the top."""
+    w, h = AURA_CELL
+    return np.meshgrid((np.arange(w) + 0.5) / w * 2 - 1, 1 - (np.arange(h) + 0.5) / h)
+
+
+def aura_tongue():
+    """A flame tongue, widest low and tapering to a bent tip, with faint streaks: alpha, and the core's alpha."""
+    X, Y = aura_axes()
+    bend = 0.18 * np.sin(Y * 3.0 + 0.5) * Y
+    half = 0.45 * (1 - Y) ** 0.6 + 0.03
+    d = np.abs(X - bend) / half
+    grain = 0.7 + 0.3 * streaks(1, 14, 3, X.shape)
+    fade = smooth(0.0, 0.1, Y) * (1 - smooth(0.7, 1.0, Y))
+    alpha = np.clip(1 - d, 0, 1) ** 1.6 * fade * grain
+    core = np.clip(1 - d / 0.4, 0, 1) ** 2 * smooth(0.04, 0.2, Y) * (1 - smooth(0.45, 0.85, Y))
+    return alpha, core
+
+
+def aura_curtain():
+    """A curtain of fine vertical streaks, brightest at the base, with glitter: alpha, and the core's alpha."""
+    X, Y = aura_axes()
+    lines = streaks(2, 48, 4, X.shape) ** 4 * 3
+    base = (1 - Y) ** 2
+    sides = 1 - smooth(0.6, 1.0, np.abs(X))
+    fade = smooth(0.0, 0.04, Y) * (1 - smooth(0.5, 1.0, Y))
+    alpha = np.clip(0.3 * base + lines * (0.35 + 0.65 * (1 - Y)), 0, 1) * sides * fade
+    rng = np.random.default_rng(3)
+    glitter = np.zeros_like(X)
+    for x0, y0 in zip(rng.uniform(-0.7, 0.7, 40), rng.uniform(0.05, 0.8, 40)):
+        glitter += np.exp(-(((X - x0) * 64) ** 2 + ((Y - y0) * 128) ** 2))
+    core = np.clip(lines * base * 1.5 + glitter, 0, 1) * sides * fade
+    return np.clip(alpha + glitter, 0, 1), core
+
+
+def build_aura_test():
+    w, h = AURA_CELL
+    fill = np.zeros((h, w * 2, 4), np.uint8)
+    core = np.zeros_like(fill)
+    for i, cell in enumerate((aura_tongue, aura_curtain)):
+        alpha, bright = cell()
+        fill[:, i * w:(i + 1) * w] = to_rgba(np.ones_like(alpha), alpha)
+        core[:, i * w:(i + 1) * w] = to_rgba(np.ones_like(bright), bright)
+    return fill, core
+
+
 # DDS
 
 def halve(a):
@@ -875,13 +936,16 @@ def main():
     accents, replaced_accents = build_accents(cells_dir)
     nitro, rings = build_nitro_side(), build_rings()
     wings, replaced_wings = build_wings(cells_dir)
-    for name, a in (("puffs", fill), ("puffs_ink", ink), ("accents", accents), ("nitro_side", nitro), ("rings", rings), ("wings", wings)):
+    aura, aura_core = build_aura_test()
+    for name, a in (("puffs", fill), ("puffs_ink", ink), ("accents", accents), ("nitro_side", nitro), ("rings", rings), ("wings", wings),
+                    ("aura_test", aura), ("aura_test_core", aura_core)):
         write_dds(a, os.path.join(out_dir, name + ".dds"))
     on_grey([(ink, INK), (fill, (0x78, 0xC8, 0xF8))], (1280, 2560)).save(os.path.join(out_dir, "preview_frames.png"))
     on_grey([(accents, (255, 255, 255))], (1024, 1024)).save(os.path.join(out_dir, "preview_accents.png"))
     on_grey([(nitro, (0xFF, 0x7A, 0xC0))], (1024, 1024)).save(os.path.join(out_dir, "preview_nitro_side.png"))
     on_grey([(rings, (0xFF, 0x7A, 0xC0))], (1024, 512)).save(os.path.join(out_dir, "preview_rings.png"))
     on_grey([(wings, (0xA8, 0xE4, 0xFF))], (2048, 2048)).save(os.path.join(out_dir, "preview_wings.png"))
+    on_grey([(aura, (0xB8, 0x78, 0xFF)), (aura_core, (255, 255, 255))], (1024, 1024)).save(os.path.join(out_dir, "preview_aura_test.png"))
     print("drawn cells used:", ", ".join(replaced + replaced_accents + replaced_wings) or "none")
 
 

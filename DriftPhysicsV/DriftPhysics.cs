@@ -54,6 +54,7 @@ namespace DriftPhysics
         readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
+        readonly AuraTest auraTest = new AuraTest();
         readonly Weight weight = new Weight();
         readonly RealisticPower realisticPower = new RealisticPower();
         readonly NightLookFx nightLook = new NightLookFx();
@@ -116,6 +117,7 @@ namespace DriftPhysics
             replay.Dispose();
             carCamera.Dispose();
             renderTest.Clear();
+            auraTest.Dispose();
             nightLook.Clear();
             stamp.Dispose();
             audio.Dispose();
@@ -165,6 +167,7 @@ namespace DriftPhysics
             npcTrails.Load(config.Ini);
             carCamera.Load(config.Ini);
             renderTest.Load(config.Ini);
+            auraTest.Load(config.Ini);
             nightLook.Load(config.Ini);
             shaderBridge.Load(config.Ini);
             stamp.Load(config.Ini);
@@ -287,6 +290,8 @@ namespace DriftPhysics
             // Before the nitro flames, which are particles on the car too.
             driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
             replay.UpdateLayerFx();
+            // Last of the triangles, so its depth writing reaches no other effect.
+            auraTest.Update(carCamera.Subject ?? state.Vehicle);
             UpdateNpcTrails();
             nitroFx.Update(nitro, telemetry.GaugeShown);
             saver.Update();
@@ -510,6 +515,7 @@ namespace DriftPhysics
             m.AddAction(() => "Police bump state", "Shows whether police bump fix is active, and the game code it found.",
                 () => Notify("police bump fix " + policeBumpFix.Report()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
+            AddAuraTestItems(m.AddMenu("Aura test", "Tests for drawing the aura. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
@@ -531,6 +537,20 @@ namespace DriftPhysics
             m.AddChoice("Test motion blur", "Car Camera's motion blur.", TestBlurs.Select(BlurChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestBlurs, carCamera.TestMotionBlur)), i => carCamera.TestMotionBlur = TestBlurs[i]);
             m.AddToggle("Test taillight glow", "A red light behind the car, from the INI's TestGlow keys.", () => renderTest.Glow, on => renderTest.Glow = on);
+        }
+
+        void AddAuraTestItems(DriftMenu m)
+        {
+            m.AddChoice("Test aura", "A still aura on the car, from aura_test in driftfx.ytd.", Enum.GetNames(typeof(AuraTestShape)),
+                () => (int)auraTest.Shape, i => auraTest.Shape = (AuraTestShape)i);
+            m.AddToggle("Core pass", "White cores drawn over the colored wisps.", () => auraTest.Core, on => auraTest.Core = on);
+            m.AddChoice("Depth writing", "Whether the wisps write depth. Default: the game's own, not set.", Enum.GetNames(typeof(AuraDepthWriting)),
+                () => (int)auraTest.DepthWriting, i => auraTest.DepthWriting = (AuraDepthWriting)i);
+            m.AddChoice("Paint light", "Purple lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and above, 4 at the sides, front, and rear.",
+                new[] { "Off", "1", "2", "3", "4" }, () => auraTest.Lights, i => auraTest.Lights = i);
+            var alphas = new[] { 0.25f, 0.5f, 0.75f, 1f };
+            m.AddChoice("Alpha", "Opacity of every wisp.", Array.ConvertAll(alphas, a => a * 100f + "%"),
+                () => Math.Max(0, Array.IndexOf(alphas, auraTest.Alpha)), i => auraTest.Alpha = alphas[i]);
         }
 
         void AddWeightTestItems(DriftMenu m)
@@ -1074,6 +1094,7 @@ namespace DriftPhysics
                 {
                     testMenu.Visible = false;
                     driftFx.StopTests();
+                    auraTest.Stop();
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();
