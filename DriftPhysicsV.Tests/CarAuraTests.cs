@@ -177,7 +177,7 @@ namespace DriftPhysics.Tests
         [Fact]
         public void CloudIsSlowerAndSteadierThanAurora()
         {
-            var aura = new CarAura(new Random(1));
+            var aura = new CarAura(new Random(1)) { Style = AuraStyle.Aurora };
             Run(1f, 0.1f, aura);
             AuraWisp aurora = aura.Wisps.First(w => w.Part == AuraPart.Sheet);
             aura.Style = AuraStyle.Cloud;

@@ -53,8 +53,14 @@ namespace DriftPhysics
             Color.FromArgb(0xFF, 0xA0, 0x70), Color.FromArgb(0xB0, 0xFF, 0xA0), Color.FromArgb(0xFF, 0xF0, 0xA0),
         };
 
-        /// <summary>Test: the aura at full level on the car the camera shows.</summary>
+        /// <summary>Test: the aura at full level on the car the camera shows; and the measurements shown at the top of the screen.</summary>
         public bool Test;
+        /// <summary>Extra text shown at the top of the screen with the measurements; null for none.</summary>
+        public string Info;
+        /// <summary>Off hides the measurements and Info, as for recording a video.</summary>
+        public bool Readout = true;
+        /// <summary>A replay car's aura: the texture dictionary stays requested by the player's, which owns it.</summary>
+        readonly bool sharedTextures;
         public AuraColor ColorChoice;
         /// <summary>0 to 1, on the opacity and the lights.</summary>
         public float Strength = 0.75f;
@@ -74,13 +80,33 @@ namespace DriftPhysics
         float lightRange, lightIntensity;
 
         readonly CarAura aura = new CarAura(new Random());
+
+        public AuraFx(bool sharedTextures = false)
+        {
+            this.sharedTextures = sharedTextures;
+        }
+
+        /// <summary>A replay car's aura: the player's choices from the menu.</summary>
+        public void Follow(AuraFx player)
+        {
+            Style = player.Style;
+            ColorChoice = player.ColorChoice;
+            Strength = player.Strength;
+            Core = player.Core;
+            Particles = player.Particles;
+            Lights = player.Lights;
+            lightRange = player.lightRange;
+            lightIntensity = player.lightIntensity;
+        }
         readonly List<AuraWisp> drawn = new List<AuraWisp>();
         int carHandle;
         float level;
 
         readonly InputArgument[] args = new InputArgument[24];
         /// <summary>Each AuraStyle's sheet textures, and their cores.</summary>
-        static readonly string[] SheetTextures = { "aura_aurora", "aura_cloud" };
+        static readonly string[] SheetTextures = { "aura_plasma", "aura_aurora", "aura_cloud" };
+        /// <summary>Each AuraStyle's sheets' opacity, so each looks right at the same strength.</summary>
+        static readonly float[] SheetOpacity = { 1f / 3f, 1f, 1f };
         readonly IntPtr[] sheetNames = Array.ConvertAll(SheetTextures, Marshal.StringToHGlobalAnsi);
         readonly IntPtr[] coreNames = Array.ConvertAll(SheetTextures, t => Marshal.StringToHGlobalAnsi(t + "_core"));
         IntPtr dictName = Marshal.StringToHGlobalAnsi(Dict), glowName = Marshal.StringToHGlobalAnsi("aura_glow");
@@ -102,8 +128,11 @@ namespace DriftPhysics
             lightIntensity = CarShots.Clamp(ini.GetValue("Debug", "TestAuraLightIntensity", 0.25f), 0f, 100f);
         }
 
-        /// <summary>Moves and draws the aura for this frame; car can be null. Call after the other effects draw.</summary>
-        public void Update(Vehicle car, float dt)
+        /// <summary>
+        /// Moves and draws the aura for this frame at target level, 0 to 1, faded to; car can be null. Call after DriftFX draws,
+        /// the player's before replay cars', for the shared triangles.
+        /// </summary>
+        public void Update(Vehicle car, float target, float dt)
         {
             double start = clock.Elapsed.TotalSeconds;
             bool hasCar = car != null && car.Exists();
@@ -113,10 +142,12 @@ namespace DriftPhysics
                 level = 0f;
                 carHandle = hasCar ? car.Handle : 0;
             }
-            float target = hasCar && Test ? 1f : 0f;
+            target = hasCar ? Math.Max(0f, Math.Min(1f, target)) : 0f;
             level = target > level ? Math.Min(target, level + dt / RiseTime) : Math.Max(target, level - dt / FallTime);
             if (!hasCar || (level <= 0f && !aura.Busy) || !LoadTextures())
             {
+                triangles = 0;
+                DrawInfo();
                 return;
             }
 
@@ -125,9 +156,16 @@ namespace DriftPhysics
             DrawLights(car, min, max);
             Draw(car, min, max);
             Measure(start);
-            if (Test)
+            DrawInfo();
+        }
+
+        /// <summary>With the test or Info: the measurements, and Info, at the top of the screen.</summary>
+        void DrawInfo()
+        {
+            if (Readout && (Test || Info != null))
             {
-                text.Caption = $"aura   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles";
+                text.Caption = $"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles"
+                    + (Info != null ? "   " + Info : "");
                 text.Draw();
             }
         }
@@ -148,7 +186,10 @@ namespace DriftPhysics
                 if (!missing && Game.GameTime - requestTime > MissingAfterMs)
                 {
                     missing = true;
-                    GameApi.Notify("~b~DriftPhysicsV~w~: aura textures not found. Install driftfx.ytd.");
+                    if (!sharedTextures)
+                    {
+                        GameApi.Notify("~b~DriftPhysicsV~w~: aura textures not found. Install driftfx.ytd.");
+                    }
                 }
                 return false;
             }
@@ -158,7 +199,7 @@ namespace DriftPhysics
                 checkedTextures = true;
                 checkedStyle = Style;
                 missing = Function.Call<Vector3>(Hash.GET_TEXTURE_RESOLUTION, Dict, SheetTextures[(int)Style]).X <= 4f;
-                if (missing)
+                if (missing && !sharedTextures)
                 {
                     GameApi.Notify("~b~DriftPhysicsV~w~: driftfx.ytd has no aura textures. Install the current one.");
                 }
@@ -249,6 +290,7 @@ namespace DriftPhysics
                         int cell = CarAura.Cell(w), column = cell % Columns, row = cell / Columns;
                         float u0 = (float)column / Columns, v0 = (float)row / CellRows, u1 = u0 + 1f / Columns, v1 = v0 + 1f / CellRows;
                         float height = CarAura.HeightNow(w) * (0.6f + 0.4f * level);
+                        a *= SheetOpacity[(int)Style];
                         Sheet(frame, w, height, max.Z - min.Z, lean, sheetNames[(int)Style], u0, v0, u1, v1, color, a);
                         if (Core)
                         {
@@ -417,7 +459,7 @@ namespace DriftPhysics
 
         public void Dispose()
         {
-            if (requested)
+            if (requested && !sharedTextures)
             {
                 Function.Call(Hash.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED, Dict);
             }

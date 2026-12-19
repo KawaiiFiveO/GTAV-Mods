@@ -1080,7 +1080,73 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>The replay cars' DriftFX and light trails during playback; after the player's, which come first.</summary>
+        /// <summary>The player's car drifts this frame, for tailing; set by the script before UpdateLayerFx.</summary>
+        public bool PlayerDrifting;
+        /// <summary>Gap behind another car within which tailing counts, m; AuraTrigger's.</summary>
+        public float TailGap = 8f;
+
+        /// <summary>
+        /// The tailing level of the player's car, own, drifting or not, behind a drifting replay car: in playback, or while
+        /// recording against them, at half; 0 otherwise.
+        /// </summary>
+        public float TailLevel(Vehicle own, bool drifting)
+        {
+            if (own == null || !own.Exists() || !drifting || !(Playing || layered))
+            {
+                return 0f;
+            }
+            float level = 0f;
+            foreach (ReplayLayer layer in Layers)
+            {
+                Vehicle lead = layer.Vehicle;
+                bool leadDrifting = Playing ? layer.Drifting : layer.TakeDrifting(time, Overlay.DriftAngle, Overlay.DriftSpeed);
+                if (lead != null && lead.Handle != own.Handle && leadDrifting)
+                {
+                    level = Math.Max(level, TailOf(own, lead));
+                }
+            }
+            return layered ? level / 2f : level;
+        }
+
+        /// <summary>A replay car's tailing level, during playback: behind the player's car or another replay car, all drifting.</summary>
+        float LayerTail(int i)
+        {
+            ReplayLayer layer = Layers[i];
+            Vehicle own = layer.Vehicle;
+            if (own == null || !layer.Drifting)
+            {
+                return 0f;
+            }
+            float level = PlayerDrifting && car != null && car.Exists() ? TailOf(own, car) : 0f;
+            for (int j = 0; j < Layers.Count; j++)
+            {
+                Vehicle lead = Layers[j].Vehicle;
+                if (j != i && lead != null && Layers[j].Drifting)
+                {
+                    level = Math.Max(level, TailOf(own, lead));
+                }
+            }
+            return level;
+        }
+
+        /// <summary>A replay car, in playback or while recording against it.</summary>
+        public bool IsReplayCar(Vehicle v) => Layers.Exists(l => l.Vehicle != null && l.Vehicle.Handle == v.Handle);
+
+        /// <summary>The tailing level of own behind lead, by AuraTrigger.TailLevelOf, from their models' sizes, within gap m.</summary>
+        public static float TailOf(Vehicle own, Vehicle lead, float gap)
+        {
+            own.Model.GetDimensions(out Vector3 ownMin, out Vector3 ownMax);
+            lead.Model.GetDimensions(out Vector3 leadMin, out Vector3 leadMax);
+            float reach = (ownMax.Y - ownMin.Y + leadMax.Y - leadMin.Y) / 2f;
+            return AuraTrigger.TailLevelOf(own.Position, lead.Position, lead.Velocity, (leadMax.X - leadMin.X) / 2f, reach, gap);
+        }
+
+        /// <summary>The tailing level of own behind lead, by AuraTrigger.TailLevelOf, from their models' sizes.</summary>
+        float TailOf(Vehicle own, Vehicle lead) => TailOf(own, lead, TailGap);
+
+        /// <summary>
+        /// The replay cars' DriftFX, light trails, and auras during playback; after the player's, which come first.
+        /// </summary>
         public void UpdateLayerFx()
         {
             if (!Playing)
@@ -1091,7 +1157,7 @@ namespace DriftPhysics
             int full = FullLayer;
             if (full >= 0 && full < Layers.Count)
             {
-                Layers[full].UpdateFx(time, scrubbing, true);
+                Layers[full].UpdateFx(time, scrubbing, true, tail: LayerTail(full));
             }
             for (int i = 0; i < Layers.Count; i++)
             {
@@ -1101,7 +1167,7 @@ namespace DriftPhysics
                 }
                 if (OthersFx || OthersTrails)
                 {
-                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails);
+                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails, LayerTail(i));
                 }
                 else
                 {

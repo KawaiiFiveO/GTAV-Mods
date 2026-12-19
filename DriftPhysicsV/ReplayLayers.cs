@@ -130,16 +130,34 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// The car's DriftFX, full or lighter, and light trails, each if shown, at time t; during playback only. No jumps are
-        /// detected while a scrub moves the car.
+        /// The car's DriftFX, full or lighter, light trails, and aura, each if shown, at time t, with its tailing level from
+        /// tail; during playback only. No jumps are detected while a scrub moves the car.
         /// </summary>
-        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true)
+        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true, float tail = 0f)
         {
             if (fx != null && Vehicle != null)
             {
                 fx.SetFull(full);
-                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails);
+                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, tail);
             }
+        }
+
+        /// <summary>The car drifted last frame, by its own detector, during playback.</summary>
+        public bool Drifting => fx != null && fx.Drifting;
+
+        /// <summary>
+        /// The take drifts at time t, by its frame alone, at angle, deg, and speed, m/s, or more, as the path's colors show;
+        /// for recording against it.
+        /// </summary>
+        public bool TakeDrifting(float t, float angle, float speed) => Drifts(Sample(t), angle, speed);
+
+        /// <summary>A frame drifts: moving forward at speed or more, m/s, and sliding at angle or more, deg.</summary>
+        public static bool Drifts(ReplayFrame f, float angle, float speed)
+        {
+            Vector3 forward = f.Rotation * Vector3.RelativeFront, side = f.Rotation * Vector3.RelativeRight;
+            float ahead = Vector3.Dot(f.Velocity, forward), across = Vector3.Dot(f.Velocity, side);
+            float slip = (float)(Math.Atan2(across, ahead) * 180.0 / Math.PI);
+            return ahead > 0f && f.Velocity.Length() >= speed && Math.Abs(slip) >= angle;
         }
 
         /// <summary>No DriftFX or light trails this frame; what was drawn is gone.</summary>
@@ -157,7 +175,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// DriftFX on a replay car, with its own measurement and drift and jump detection, and the take's inputs in place of the
-    /// player's; light trails come with it. Near misses aren't detected.
+    /// player's; light trails and its aura come with it. Near misses aren't detected; its aura has no parked trigger.
     /// </summary>
     sealed class LayerFx
     {
@@ -167,12 +185,21 @@ namespace DriftPhysics
         readonly AirDetector air = new AirDetector();
         readonly NearMissDetector nearMiss = new NearMissDetector();
         readonly DriftFx player;
+        readonly AuraFx aura = new AuraFx(true), playerAura;
+        readonly AuraTrigger trigger = new AuraTrigger(new Random()), playerTrigger;
+        readonly Func<bool> auraOn;
         float minSlipSpeed;
 
-        /// <summary>Lighter than the player's, unless full: the main replay car's; with the player's choices from the menu.</summary>
-        public LayerFx(IniFile ini, DriftFx player, int palette, float minSlipSpeed, bool full)
+        /// <summary>
+        /// Lighter than the player's, unless full: the main replay car's; with the player's choices from the menu, and the
+        /// player's aura and its triggers' switches, shown while auraOn.
+        /// </summary>
+        public LayerFx(IniFile ini, DriftFx player, int palette, float minSlipSpeed, bool full, AuraFx playerAura, AuraTrigger playerTrigger, Func<bool> auraOn)
         {
             this.player = player;
+            this.playerAura = playerAura;
+            this.playerTrigger = playerTrigger;
+            this.auraOn = auraOn;
             fx.Load(ini);
             fx.Trails.Name = "replay" + palette;
             fx.Follow(player);
@@ -183,7 +210,9 @@ namespace DriftPhysics
             this.minSlipSpeed = minSlipSpeed;
         }
 
-        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails)
+        public bool Drifting => drift.Active;
+
+        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, float tail)
         {
             bool has = state.Update(car, minSlipSpeed);
             if (has)
@@ -201,6 +230,11 @@ namespace DriftPhysics
             fx.Follow(player, effects);
             fx.ShowTrails = trails;
             fx.Update(state, has, drift, nearMiss, air, f.Nitro, false);
+            aura.Follow(playerAura);
+            trigger.Follow(playerTrigger);
+            float dt = Game.LastFrameTime;
+            float level = trigger.Update(dt, has, drift.Active, f.Nitro, has ? state.Speed : 0f, false, tail);
+            aura.Update(car, effects && auraOn() ? level : 0f, dt);
         }
 
         public void SetPalette(int palette) => fx.PaletteIndex = Math.Max(0, Math.Min(fx.PaletteNames.Length - 1, palette));
@@ -209,7 +243,11 @@ namespace DriftPhysics
 
         public void Hide() => fx.Trails.Stop();
 
-        public void Dispose() => fx.Dispose();
+        public void Dispose()
+        {
+            fx.Dispose();
+            aura.Dispose();
+        }
     }
 
     /// <summary>
@@ -381,10 +419,7 @@ namespace DriftPhysics
         /// <summary>Gold while drifting; else red braking, blue accelerating, white with little or no input.</summary>
         Color ColorOf(ReplayFrame f)
         {
-            Vector3 forward = f.Rotation * Vector3.RelativeFront, side = f.Rotation * Vector3.RelativeRight;
-            float ahead = Vector3.Dot(f.Velocity, forward), across = Vector3.Dot(f.Velocity, side);
-            float slip = (float)(Math.Atan2(across, ahead) * 180.0 / Math.PI);
-            if (ahead > 0f && f.Velocity.Length() >= DriftSpeed && Math.Abs(slip) >= DriftAngle)
+            if (ReplayLayer.Drifts(f, DriftAngle, DriftSpeed))
             {
                 return Drifting;
             }

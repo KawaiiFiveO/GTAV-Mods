@@ -8,8 +8,11 @@ namespace DriftPhysics
 {
     enum AuraPart { Sheet, Haze, Speck, Feather }
 
-    /// <summary>The sheets' look: Aurora, slowly rising glow with brushed strands; or Cloud, a softer cloud, slower and steadier.</summary>
-    enum AuraStyle { Aurora, Cloud }
+    /// <summary>
+    /// The sheets' look: Plasma, flowing up like a liquid, with highlights that slide along it; Aurora, slowly rising glow
+    /// with brushed strands; or Cloud, a softer cloud, slower and steadier.
+    /// </summary>
+    enum AuraStyle { Plasma, Aurora, Cloud }
 
     /// <summary>Particles among the sheets: white specks that rise, dark feathers that drift around the car, or none.</summary>
     enum AuraParticles { Specks, Feathers, Off }
@@ -56,7 +59,7 @@ namespace DriftPhysics
         /// <summary>Sheet atlas: variants, and frames each, as in build_aura_textures.py.</summary>
         public const int Variants = 1, Frames = 128;
         /// <summary>By AuraStyle: frame rate, as in build_aura_textures.py; and how far a sheet's top sways, m, and how fast, Hz.</summary>
-        public static readonly float[] Fps = { 24f, 12f }, Sway = { 0.12f, 0.03f }, SwayHz = { 0.2f, 0.1f };
+        public static readonly float[] Fps = { 24f, 24f, 12f }, Sway = { 0.08f, 0.12f, 0.03f }, SwayHz = { 0.25f, 0.2f, 0.1f };
         /// <summary>Sheets around the car and over the roof; most haze pieces and specks.</summary>
         public const int Sheets = 16, RoofSheets = 2, MaxHaze = 4, MaxSpecks = 8, MaxFeathers = 8;
         /// <summary>Ring around the car's box, m outside it.</summary>
