@@ -3,6 +3,9 @@
 usage: build_aura_textures.py <out_dir>
 
 Writes to out_dir:
+  aura_plasma.dds          8 x 16 cells of 128 x 256: the Plasma style's sheet, 128 frames; white, with soft alpha. Streaks
+                           flow up through it like a liquid, bent by a swirling flow, into a fade out toward the top
+  aura_plasma_core.dds     same cells: thin highlights that slide up along the streaks, low in the sheet
   aura_aurora.dds          8 x 16 cells of 128 x 256: the Aurora style's sheet of glow, 128 frames; white, with soft
                            alpha. Soft tongues rise through it slowly, in groups that blend across, meandering from side
                            to side, into a flow that fades out toward the top; its sides are soft, for sheets that
@@ -35,9 +38,13 @@ COLUMNS = 8
 # Each style's frame rate, as in CarAura.cs; how far the flow swings from side to side, in cell half widths; whether it
 # has brushed strands; its blur, up and across, in pixels of the cell; and its tongues' widths, in cell half widths.
 STYLES = {
+    "plasma": dict(fps=24, plasma=True),
     "aurora": dict(fps=24, meander=0.12, strands=True, blur=(6, 5), wide=(0.15, 0.32)),
     "cloud": dict(fps=12, meander=0.03, strands=False, blur=(12, 10), wide=(0.25, 0.45)),
 }
+# Plasma: turns of the streak pattern up the sheet a loop, the highlights making one more; and cycles of the flow's
+# bending a loop.
+PLASMA_TURNS, PLASMA_CYCLES = 3, 4
 GLOW = 256
 BLUE, CYAN = (0x40, 0x90, 0xFF), (0x70, 0xE8, 0xFF)  # as AuraFx.cs's Blue and its glow
 
@@ -127,6 +134,61 @@ def sheet(variant, frame, style):
     return alpha, np.clip(core, 0, 1)
 
 
+def wrapped(grid, rows, cols):
+    """Smooth samples of a grid that wraps both ways, at rows and cols in grid cells."""
+    h, w = grid.shape
+    return ndimage.map_coordinates(grid, [rows % h, cols % w], order=3, mode="grid-wrap")
+
+
+def plasma(frame):
+    """
+    A Plasma sheet's alpha and core alpha at a frame, flowing like a liquid: streaks that scroll up one turn of their
+    pattern a loop, bent by a swirling flow that is crossfaded between two staggered copies, so the bending never
+    visibly resets; and thin highlights that scroll up faster, sliding along the streaks. Only the outline stays.
+    """
+    X, Y = axes()
+    t = frame / FRAMES
+    sides = 1 - smooth(0.5, 1.0, np.abs(X))
+    outline = sides * smooth(0.0, 0.12, Y) * (1 - smooth(0.3, 1.0, Y)) ** 1.2
+    rng = np.random.default_rng(300)
+    swirl = rng.random((3, 4))  # the flow's potential, wrapping: 3 cells up the sheet, 4 across
+    streak_grid, broad_grid, light_grid = rng.random((2, 7)), rng.random((2, 3)), rng.random((3, 11))
+    # Swirl from the potential's curl, in sheet heights and half widths, moving up with the flow.
+    rows = ((1 - Y) * 3 + t * 3)
+    cols = (X + 1) / 2 * 4
+    eps = 0.05
+    dpdy = (wrapped(swirl, rows - eps, cols) - wrapped(swirl, rows + eps, cols)) / (2 * eps) * 3
+    dpdx = (wrapped(swirl, rows, cols + eps) - wrapped(swirl, rows, cols - eps)) / (2 * eps) * 2
+    flow_x, flow_y = dpdy * 0.06, -dpdx * 0.03
+
+    def layers(sample):
+        """The pattern bent by the flow: two copies half a cycle apart, each bent more through its cycle, crossfaded."""
+        out = 0.0
+        for shift in (0.0, 0.5):
+            f = (t * PLASMA_CYCLES + shift) % 1.0
+            weight = 1 - abs(2 * f - 1)
+            out = out + weight * sample(X - flow_x * f, Y - flow_y * f)
+        return out
+
+    def streaks(x, y):
+        # Ridged noise stretched up the sheet, scrolling up a whole turn of its pattern a loop.
+        up = (1 - y) * 2 + t * 2 * PLASMA_TURNS
+        ridge = 1 - np.abs(2 * wrapped(streak_grid, up, (x + 1) / 2 * 7) - 1)
+        broad = wrapped(broad_grid, up, (x + 1) / 2 * 3)
+        return ridge ** 2 * (0.35 + 0.65 * broad)
+
+    def highlights(x, y):
+        # Thin bright lines, scrolling up faster than the streaks.
+        up = (1 - y) * 3 + t * 3 * (PLASMA_TURNS + 1)
+        return (1 - np.abs(2 * wrapped(light_grid, up, (x + 1) / 2 * 11) - 1)) ** 8
+
+    flames = layers(streaks)
+    shine = layers(highlights) * flames
+    alpha = np.clip((0.15 + 0.95 * flames) * outline, 0, 1)
+    core = np.clip(1.2 * shine * (1 - smooth(0.1, 0.75, Y)) * outline, 0, 1)
+    return alpha, core
+
+
 def down(a):
     h, w = a.shape
     return a.reshape(h // SS, SS, w // SS, SS).mean(axis=(1, 3))
@@ -138,7 +200,7 @@ def build_sheets(style):
     core = np.zeros_like(fill)
     for v in range(VARIANTS):
         for k in range(FRAMES):
-            a, c = sheet(v, k, style)
+            a, c = plasma(k) if style.get("plasma") else sheet(v, k, style)
             i = v * FRAMES + k
             r, col = i // COLUMNS * CELL_H, i % COLUMNS * CELL_W
             a, c = down(a), down(c)
