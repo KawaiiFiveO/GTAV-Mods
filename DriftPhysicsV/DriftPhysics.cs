@@ -54,7 +54,7 @@ namespace DriftPhysics
         readonly HashSet<int> ownCars = new HashSet<int>();
         readonly CarCamera carCamera = new CarCamera();
         readonly RenderTest renderTest = new RenderTest();
-        readonly AuraTest auraTest = new AuraTest();
+        readonly AuraFx auraFx = new AuraFx();
         readonly Weight weight = new Weight();
         readonly RealisticPower realisticPower = new RealisticPower();
         readonly NightLookFx nightLook = new NightLookFx();
@@ -117,7 +117,7 @@ namespace DriftPhysics
             replay.Dispose();
             carCamera.Dispose();
             renderTest.Clear();
-            auraTest.Dispose();
+            auraFx.Dispose();
             nightLook.Clear();
             stamp.Dispose();
             audio.Dispose();
@@ -167,7 +167,7 @@ namespace DriftPhysics
             npcTrails.Load(config.Ini);
             carCamera.Load(config.Ini);
             renderTest.Load(config.Ini);
-            auraTest.Load(config.Ini);
+            auraFx.Load(config.Ini);
             nightLook.Load(config.Ini);
             shaderBridge.Load(config.Ini);
             stamp.Load(config.Ini);
@@ -290,8 +290,7 @@ namespace DriftPhysics
             // Before the nitro flames, which are particles on the car too.
             driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
             replay.UpdateLayerFx();
-            // Last of the triangles, so its depth writing reaches no other effect.
-            auraTest.Update(carCamera.Subject ?? state.Vehicle);
+            auraFx.Update(carCamera.Subject ?? state.Vehicle, Game.LastFrameTime);
             UpdateNpcTrails();
             nitroFx.Update(nitro, telemetry.GaugeShown);
             saver.Update();
@@ -541,16 +540,22 @@ namespace DriftPhysics
 
         void AddAuraTestItems(DriftMenu m)
         {
-            m.AddChoice("Test aura", "A still aura on the car, from aura_test in driftfx.ytd.", Enum.GetNames(typeof(AuraTestShape)),
-                () => (int)auraTest.Shape, i => auraTest.Shape = (AuraTestShape)i);
-            m.AddToggle("Core pass", "White cores drawn over the colored wisps.", () => auraTest.Core, on => auraTest.Core = on);
-            m.AddChoice("Depth writing", "Whether the wisps write depth. Default: the game's own, not set.", Enum.GetNames(typeof(AuraDepthWriting)),
-                () => (int)auraTest.DepthWriting, i => auraTest.DepthWriting = (AuraDepthWriting)i);
-            m.AddChoice("Paint light", "Purple lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and above, 4 at the sides, front, and rear.",
-                new[] { "Off", "1", "2", "3", "4" }, () => auraTest.Lights, i => auraTest.Lights = i);
-            var alphas = new[] { 0.25f, 0.5f, 0.75f, 1f };
-            m.AddChoice("Alpha", "Opacity of every wisp.", Array.ConvertAll(alphas, a => a * 100f + "%"),
-                () => Math.Max(0, Array.IndexOf(alphas, auraTest.Alpha)), i => auraTest.Alpha = alphas[i]);
+            m.AddToggle("Test aura", "The aura at full level on the car the camera shows.", () => auraFx.Test, on =>
+            {
+                auraFx.Retry();
+                auraFx.Test = on;
+            });
+            m.AddChoice("Style", "Aurora: slowly rising glow with brushed strands. Cloud: a softer cloud, slower and steadier.", Enum.GetNames(typeof(AuraStyle)),
+                () => (int)auraFx.Style, i => auraFx.Style = (AuraStyle)i);
+            m.AddChoice("Color", "The aura's color.", Enum.GetNames(typeof(AuraColor)), () => (int)auraFx.ColorChoice, i => auraFx.ColorChoice = (AuraColor)i);
+            var strengths = new[] { 0.25f, 0.5f, 0.75f, 1f };
+            m.AddChoice("Strength", "Opacity and paint light.", Array.ConvertAll(strengths, a => a * 100f + "%"),
+                () => Math.Max(0, Array.IndexOf(strengths, auraFx.Strength)), i => auraFx.Strength = strengths[i]);
+            m.AddToggle("Core pass", "A lighter glow near the car, over the sheets.", () => auraFx.Core, on => auraFx.Core = on);
+            m.AddChoice("Particles", "White specks that rise, or dark feathers that drift around the car.", Enum.GetNames(typeof(AuraParticles)),
+                () => (int)auraFx.Particles, i => auraFx.Particles = (AuraParticles)i);
+            m.AddChoice("Paint light", "Lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and rear, 4 at the sides, front, and rear.",
+                new[] { "Off", "1", "2", "3", "4" }, () => auraFx.Lights, i => auraFx.Lights = i);
         }
 
         void AddWeightTestItems(DriftMenu m)
@@ -1094,7 +1099,7 @@ namespace DriftPhysics
                 {
                     testMenu.Visible = false;
                     driftFx.StopTests();
-                    auraTest.Stop();
+                    auraFx.Test = false;
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();
