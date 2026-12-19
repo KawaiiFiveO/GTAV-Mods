@@ -606,6 +606,8 @@ namespace DriftPhysics
             var huds = new[] { "Hidden", "Overlay only", "Shown" };
             m.AddChoice("HUD", "What shows on screen while the camera is on. Overlay only hides the game's HUD and radar but keeps DriftPhysicsV's overlay.",
                 huds, () => (int)carCamera.Hud, i => Save("CarCamera", "Hud", (carCamera.Hud = (CarCameraHud)i).ToString()));
+            m.AddToggle("Stay on", "Turns the camera back on after the game turns it off, such as for a cutscene or a new car. Only its button turns it off.",
+                () => carCamera.StayOn, on => Save("CarCamera", "StayOn", carCamera.StayOn = on));
             m.AddToggle("Shot names", "Shows the shot's name when it changes, and the replay time while paused or scrubbing.",
                 () => carCamera.ShotNamesShown, on => Save("CarCamera", "ShotNames", carCamera.ShotNamesShown = on));
             DriftMenu shotMenu = m.AddMenu("Shot settings", "Options for the Locked, Side, Orbit, drone, dash cam, and door cam shots.");

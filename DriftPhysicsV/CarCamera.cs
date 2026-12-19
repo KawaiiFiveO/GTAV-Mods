@@ -128,6 +128,10 @@ namespace DriftPhysics
         public bool PadDistance = true;
         /// <summary>The game's recording, the Rockstar Editor's, is off at all times, with its prompts.</summary>
         public bool BlockGameRecording;
+        /// <summary>The camera turns back on after the game or another script's camera turns it off; only the button turns it off.</summary>
+        public bool StayOn;
+        /// <summary>Turned on with the button and not off since; with StayOn, the camera starts again while it's allowed.</summary>
+        bool keptOn;
         /// <summary>Degrees per unit of mouse movement, and per second at full stick.</summary>
         float mouseSpeed, stickSpeed;
         /// <summary>Closer and farther keys' rate, as the factor per second.</summary>
@@ -327,6 +331,7 @@ namespace DriftPhysics
             ShotNamesShown = ini.GetValue("CarCamera", "ShotNames", true);
             PadDistance = ini.GetValue("CarCamera", "PadDistance", true);
             BlockGameRecording = ini.GetValue("CarCamera", "BlockGameRecording", false);
+            StayOn = ini.GetValue("CarCamera", "StayOn", false);
             mouseSpeed = Clamp(ini.GetValue("CarCamera", "MouseSpeed", 1f), 0.1f, 5f) * 8f;
             stickSpeed = Clamp(ini.GetValue("CarCamera", "StickSpeed", 1f), 0.1f, 5f) * 120f;
             zoomSpeed = Clamp(ini.GetValue("CarCamera", "DistanceSpeed", 1f), 0.1f, 5f) * 1.5f;
@@ -446,6 +451,7 @@ namespace DriftPhysics
         public void SetOn(bool on)
         {
             On = on;
+            keptOn &= on;
             if (on || forced)
             {
                 return;
@@ -658,6 +664,7 @@ namespace DriftPhysics
                 {
                     CameraStopTrace.Check("stop: not allowed", cam, fadingCam, car);
                 }
+                keptOn &= StayOn;
                 Stop(true);
                 GiveButtonBack();
                 return;
@@ -674,23 +681,30 @@ namespace DriftPhysics
                     {
                         CameraStopTrace.Check("stop: button", cam, fadingCam, car);
                         Stop(true);
+                        keptOn = false;
                     }
                 }
                 else
                 {
                     Start(car);
+                    keptOn = Active;
                     CameraStopTrace.Check("start", cam, fadingCam, car);
                 }
+            }
+            else if (!Active && StayOn && keptOn && !OtherCameraShows())
+            {
+                Start(car);
+                CameraStopTrace.Check("start: stay on", cam, fadingCam, car);
             }
             if (!Active)
             {
                 return;
             }
             // Another script's camera, such as a mission's, takes over.
-            int rendering = Function.Call<int>(Hash.GET_RENDERING_CAM);
-            if (rendering != cam && rendering != fadingCam && rendering != -1 && Function.Call<bool>(Hash.DOES_CAM_EXIST, rendering))
+            if (OtherCameraShows())
             {
                 CameraStopTrace.Check("stop: other camera", cam, fadingCam, car);
+                keptOn &= StayOn;
                 Stop(false);
                 return;
             }
@@ -936,6 +950,12 @@ namespace DriftPhysics
             label.Caption = text;
             labelEnd = Game.GameTime + LabelMs;
             noticeShown = true;
+        }
+
+        bool OtherCameraShows()
+        {
+            int rendering = Function.Call<int>(Hash.GET_RENDERING_CAM);
+            return rendering != cam && rendering != fadingCam && rendering != -1 && Function.Call<bool>(Hash.DOES_CAM_EXIST, rendering);
         }
 
         void GiveButtonBack()
