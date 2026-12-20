@@ -326,6 +326,9 @@ namespace DriftPhysics
             telemetry.PoliceBumpFix = policeBumpFix.Active;
             telemetry.ManualGear = manual.Gear;
             telemetry.RevCut = manual.Cutting;
+            telemetry.RevMatch = manual.Matching;
+            telemetry.EngineBrake = manual.EngineBrake;
+            telemetry.GearTop = manual.GearTop;
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
             // Before the nitro flames, which are particles on the car too.
