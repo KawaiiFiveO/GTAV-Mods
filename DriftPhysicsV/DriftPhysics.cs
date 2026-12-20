@@ -1117,6 +1117,8 @@ namespace DriftPhysics
                 }
                 m.AddChoice("Other cars' DriftFX", "DriftFX on the other replay cars.", new[] { "Light", "None" },
                     () => replay.OthersFx ? 0 : 1, i => Save("Replay", "OtherCarEffects", (replay.OthersFx = i == 0) ? "Light" : "None"));
+                m.AddChoice("Other cars' aura", "Aura on the other replay cars. Light: fewer, wider sheets with no lighter glow.", Enum.GetNames(typeof(OtherCarAura)),
+                    () => (int)replay.OthersAura, i => Save("Replay", "OtherCarAura", (replay.OthersAura = (OtherCarAura)i).ToString()));
                 m.AddToggle("Other cars' light trails", "Light trails on the other replay cars.",
                     () => replay.OthersTrails, on => Save("Replay", "OtherCarTrails", replay.OthersTrails = on));
             }

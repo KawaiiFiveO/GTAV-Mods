@@ -62,6 +62,8 @@ namespace DriftPhysics
         public static readonly float[] Fps = { 24f, 24f, 12f }, Sway = { 0.08f, 0.12f, 0.03f }, SwayHz = { 0.25f, 0.2f, 0.1f };
         /// <summary>Sheets around the car and over the roof; most haze pieces and specks.</summary>
         public const int Sheets = 16, RoofSheets = 2, MaxHaze = 4, MaxSpecks = 8, MaxFeathers = 8;
+        /// <summary>Light aura's sheets around the car, wider to cover the same ring; it has none over the roof, and half the haze and particles.</summary>
+        public const int LightSheets = 8;
         /// <summary>Ring around the car's box, m outside it.</summary>
         public const float RingMin = 0.1f, RingMax = 0.3f;
         /// <summary>Sheet's width, m; height over the car's; and roof sheets' share of that.</summary>
@@ -93,7 +95,10 @@ namespace DriftPhysics
         public readonly List<AuraWisp> Wisps = new List<AuraWisp>();
         Vector3 placedMin, placedMax;
         AuraStyle placedStyle;
+        bool placedLight;
         public AuraStyle Style;
+        /// <summary>Fewer, wider sheets, and half the haze and particles, for fewer triangles.</summary>
+        public bool Light;
         public AuraParticles Particles;
 
         public CarAura(Random random)
@@ -112,7 +117,7 @@ namespace DriftPhysics
         {
             Vector3 min = car.Min, max = car.Max;
             level = Math.Max(0f, Math.Min(1f, level));
-            if (min != placedMin || max != placedMax || Style != placedStyle || !Wisps.Exists(w => w.Part == AuraPart.Sheet))
+            if (min != placedMin || max != placedMax || Style != placedStyle || Light != placedLight || !Wisps.Exists(w => w.Part == AuraPart.Sheet))
             {
                 PlaceSheets(min, max);
             }
@@ -126,9 +131,10 @@ namespace DriftPhysics
                     Wisps.RemoveAt(i);
                 }
             }
-            Fill(AuraPart.Haze, level > 0f ? MaxHaze : 0, car);
-            Fill(AuraPart.Speck, Particles == AuraParticles.Specks ? (int)Math.Round(MaxSpecks * level) : 0, car);
-            Fill(AuraPart.Feather, Particles == AuraParticles.Feathers ? (int)Math.Round(MaxFeathers * level) : 0, car);
+            int share = Light ? 2 : 1;
+            Fill(AuraPart.Haze, level > 0f ? MaxHaze / share : 0, car);
+            Fill(AuraPart.Speck, Particles == AuraParticles.Specks ? (int)Math.Round(MaxSpecks / share * level) : 0, car);
+            Fill(AuraPart.Feather, Particles == AuraParticles.Feathers ? (int)Math.Round(MaxFeathers / share * level) : 0, car);
         }
 
         /// <summary>Haze or particles still showing.</summary>
@@ -140,15 +146,17 @@ namespace DriftPhysics
             placedMin = min;
             placedMax = max;
             placedStyle = Style;
+            placedLight = Light;
             Wisps.RemoveAll(w => w.Part == AuraPart.Sheet);
             float carHeight = max.Z - min.Z, around = 2f * (max.X - min.X + max.Y - min.Y);
-            for (int i = 0; i < Sheets + RoofSheets; i++)
+            int sheets = Light ? LightSheets : Sheets, roofSheets = Light ? 0 : RoofSheets;
+            for (int i = 0; i < sheets + roofSheets; i++)
             {
-                bool roof = i >= Sheets;
+                bool roof = i >= sheets;
                 var w = new AuraWisp
                 {
                     Part = AuraPart.Sheet,
-                    Width = SheetWidth,
+                    Width = SheetWidth * Sheets / sheets,
                     Height = Between(TallMin, TallMax) * carHeight * (roof ? RoofTall : 1f),
                     Life = float.PositiveInfinity,
                     Variant = random.Next(Variants),
@@ -165,7 +173,7 @@ namespace DriftPhysics
                 }
                 else
                 {
-                    w.Base = RingPoint(min, max, (i + Between(0f, 0.4f)) / Sheets * around, RingMin, RingMax, out w.Out);
+                    w.Base = RingPoint(min, max, (i + Between(0f, 0.4f)) / sheets * around, RingMin, RingMax, out w.Out);
                 }
                 Wisps.Add(w);
             }

@@ -136,17 +136,17 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// The car's DriftFX, full or lighter, light trails, and aura, each if shown, at time t, with its tailing level from
-        /// tail; during playback only. No jumps are detected while a scrub moves the car.
+        /// The car's DriftFX, full or lighter, light trails, and aura, full, light, or off, each if shown, at time t, with its
+        /// tailing level from tail; during playback only. No jumps are detected while a scrub moves the car.
         /// </summary>
-        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true, float tail = 0f)
+        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true, OtherCarAura aura = OtherCarAura.Full, float tail = 0f)
         {
             if (fx != null && Vehicle != null)
             {
                 fx.SetFull(full);
                 fx.AuraStyle = AuraStyle;
                 fx.AuraColor = AuraColor;
-                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, tail);
+                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, aura, tail);
             }
         }
 
@@ -223,7 +223,7 @@ namespace DriftPhysics
 
         public bool Drifting => drift.Active;
 
-        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, float tail)
+        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, OtherCarAura shown, float tail)
         {
             bool has = state.Update(car, minSlipSpeed);
             if (has)
@@ -242,6 +242,7 @@ namespace DriftPhysics
             fx.ShowTrails = trails;
             fx.Update(state, has, drift, nearMiss, air, f.Nitro, false);
             aura.Follow(playerAura);
+            aura.Light = shown == OtherCarAura.Light;
             if (AuraStyle.HasValue)
             {
                 aura.Style = AuraStyle.Value;
@@ -253,7 +254,7 @@ namespace DriftPhysics
             trigger.Follow(playerTrigger);
             float dt = Game.LastFrameTime;
             float level = trigger.Update(dt, has, drift.Active, f.Nitro, has ? state.Speed : 0f, false, tail);
-            aura.Update(car, effects && auraOn() ? level : 0f, dt);
+            aura.Update(car, shown != OtherCarAura.Off && auraOn() ? level : 0f, dt);
         }
 
         public void SetPalette(int palette) => fx.PaletteIndex = Math.Max(0, Math.Min(fx.PaletteNames.Length - 1, palette));

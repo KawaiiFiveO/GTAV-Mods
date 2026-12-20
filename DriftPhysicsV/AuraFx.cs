@@ -77,6 +77,12 @@ namespace DriftPhysics
             get => aura.Particles;
             set => aura.Particles = value;
         }
+        /// <summary>Fewer pieces and no core pass, for fewer triangles; a replay car's own, not followed.</summary>
+        public bool Light
+        {
+            get => aura.Light;
+            set => aura.Light = value;
+        }
         /// <summary>Paint lights, 0 to 4.</summary>
         public int Lights = 3;
         float lightRange, lightIntensity;
@@ -305,7 +311,7 @@ namespace DriftPhysics
                         float height = CarAura.HeightNow(w) * (0.6f + 0.4f * level);
                         a *= SheetOpacity[(int)Style];
                         Sheet(frame, w, height, max.Z - min.Z, lean, sheetNames[(int)Style], u0, v0, u1, v1, color, a);
-                        if (Core)
+                        if (Core && !Light)
                         {
                             Sheet(frame, w, height, max.Z - min.Z, lean, coreNames[(int)Style], u0, v0, u1, v1, glow, a);
                         }

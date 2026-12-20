@@ -38,6 +38,31 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
+        public void LightHasFewerWiderSheetsAndHalfTheParticles()
+        {
+            CarAura light = Run(1f, 3f, new CarAura(new Random(1)) { Light = true });
+            var sheets = light.Wisps.Where(w => w.Part == AuraPart.Sheet).ToList();
+            Assert.Equal(CarAura.LightSheets, sheets.Count);
+            Assert.All(sheets, w => Assert.NotEqual(Vector3.Zero, w.Out));
+            float around = 2f * (Max.X - Min.X + Max.Y - Min.Y);
+            Assert.True(sheets[0].Width > around / CarAura.LightSheets);
+            Assert.Equal(CarAura.MaxHaze / 2, light.Wisps.Count(w => w.Part == AuraPart.Haze && w.Life - w.Age > CarAura.HazeFade));
+            Assert.Equal(CarAura.MaxSpecks / 2, Live(light, AuraPart.Speck));
+        }
+
+        [Fact]
+        public void SwitchingToLightPlacesTheSheetsAgain()
+        {
+            CarAura aura = Run(1f, 0.5f);
+            aura.Light = true;
+            Run(1f, 0.1f, aura);
+            Assert.Equal(CarAura.LightSheets, aura.Wisps.Count(w => w.Part == AuraPart.Sheet));
+            aura.Light = false;
+            Run(1f, 0.1f, aura);
+            Assert.Equal(CarAura.Sheets + CarAura.RoofSheets, aura.Wisps.Count(w => w.Part == AuraPart.Sheet));
+        }
+
+        [Fact]
         public void LevelSetsHowManySpecks()
         {
             Assert.Equal(CarAura.MaxSpecks, Live(Run(1f, 3f), AuraPart.Speck));

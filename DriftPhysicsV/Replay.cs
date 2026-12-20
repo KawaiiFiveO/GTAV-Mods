@@ -19,6 +19,9 @@ namespace DriftPhysics
 
     enum ReplayTraffic { Cleared, Parked, Thinned, Normal }
 
+    /// <summary>Aura on replay cars other than the main car.</summary>
+    enum OtherCarAura { Full, Light, Off }
+
     /// <summary>One frame of a take: the car's state, measured, and the player's inputs.</summary>
     struct ReplayFrame
     {
@@ -155,6 +158,7 @@ namespace DriftPhysics
         public bool OthersFx = true;
         /// <summary>Replay cars other than the main car have light trails, with or without DriftFX.</summary>
         public bool OthersTrails = true;
+        public OtherCarAura OthersAura = OtherCarAura.Light;
         /// <summary>The layer with full DriftFX now; -1 for none.</summary>
         int FullLayer => MainLayer == MainFollowed ? CameraCar - 1 : MainLayer;
         public Func<int, Color> LayerColor = i => Color.White;
@@ -223,6 +227,7 @@ namespace DriftPhysics
             AutoSave = ini.GetValue("Replay", "AutoSave", false);
             OthersFx = !ini.GetValue("Replay", "OtherCarEffects", "Light").Trim().Equals("None", StringComparison.OrdinalIgnoreCase);
             OthersTrails = ini.GetValue("Replay", "OtherCarTrails", true);
+            OthersAura = Parse(ini.GetValue("Replay", "OtherCarAura", "Light"), OtherCarAura.Light);
             MaxLayers = Math.Max(1, Math.Min(5, ini.GetValue("Replay", "MaxReplayCars", 3)));
             Start = Parse(ini.GetValue("Replay", "Start", "Behind"), ReplayStart.Behind);
             StartMark = ReplayMark.TryParse(ini.GetValue("Replay", "StartMark", ""), out ReplayMark mark) ? mark : (ReplayMark?)null;
@@ -1157,7 +1162,7 @@ namespace DriftPhysics
             int full = FullLayer;
             if (full >= 0 && full < Layers.Count)
             {
-                Layers[full].UpdateFx(time, scrubbing, true, tail: LayerTail(full));
+                Layers[full].UpdateFx(time, scrubbing, true, aura: OtherCarAura.Full, tail: LayerTail(full));
             }
             for (int i = 0; i < Layers.Count; i++)
             {
@@ -1165,9 +1170,9 @@ namespace DriftPhysics
                 {
                     continue;
                 }
-                if (OthersFx || OthersTrails)
+                if (OthersFx || OthersTrails || OthersAura != OtherCarAura.Off)
                 {
-                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails, LayerTail(i));
+                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails, OthersAura, LayerTail(i));
                 }
                 else
                 {
