@@ -19,7 +19,7 @@ namespace DriftPhysics
         /// <summary>Tailing's level: full this close, m, falling to TailLeast at TailGap; and how long it holds after, s.</summary>
         public const float TailClose = 2f, TailLeast = 0.3f, TailHold = 1f;
 
-        public bool Combo = true, Parked = true, Tailing = true, Chase = true, Chains;
+        public bool Combo = true, Parked = true, Tailing = true, Chase = true, Chains = true;
         /// <summary>Full level, whatever the triggers; not saved.</summary>
         public bool Always;
         /// <summary>The player on foot within this distance of their last car, m, keeps its aura and its parked trigger.</summary>
@@ -34,7 +34,7 @@ namespace DriftPhysics
         /// <summary>Time after a drift ends in which nitro still makes a combo, and how long the combo holds after nitro, s.</summary>
         public float ComboWindow = 2f, ComboHold = 1f;
         /// <summary>Wait before the aura shows while parked, and how long it shows, s, each random between the two.</summary>
-        public float ParkedWaitMin = 10f, ParkedWaitMax = 30f, ParkedShowMin = 8f, ParkedShowMax = 15f;
+        public float ParkedWaitMin = 10f, ParkedWaitMax = 30f, ParkedShowMin = 6f, ParkedShowMax = 10f;
         /// <summary>Gap behind another car, m, from its rear to the car's front, within which tailing counts.</summary>
         public float TailGap = 8f;
 
@@ -80,9 +80,9 @@ namespace DriftPhysics
             Reach = Math.Max(0f, ini.GetValue("Aura", "OnFootReach", 15f));
             ParkedWaitMin = Math.Max(0f, ini.GetValue("Aura", "ParkedWaitMin", 10f));
             ParkedWaitMax = Math.Max(ParkedWaitMin, ini.GetValue("Aura", "ParkedWaitMax", 30f));
-            ParkedShowMin = Math.Max(0.5f, ini.GetValue("Aura", "ParkedShowMin", 8f));
-            ParkedShowMax = Math.Max(ParkedShowMin, ini.GetValue("Aura", "ParkedShowMax", 15f));
-            Chains = ini.GetValue("Aura", "DriftChains", false);
+            ParkedShowMin = Math.Max(0.5f, ini.GetValue("Aura", "ParkedShowMin", 6f));
+            ParkedShowMax = Math.Max(ParkedShowMin, ini.GetValue("Aura", "ParkedShowMax", 10f));
+            Chains = ini.GetValue("Aura", "DriftChains", true);
             ChainMin = Math.Max(0f, ini.GetValue("Aura", "ChainMinTime", 4f));
             ChainChance = Math.Max(0f, Math.Min(1f, ini.GetValue("Aura", "ChainChance", 0.35f)));
             ChainShow = Math.Max(0.5f, ini.GetValue("Aura", "ChainShow", 3f));

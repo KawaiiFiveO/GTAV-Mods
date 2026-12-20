@@ -193,9 +193,13 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
-        public void ChainsAreOffByDefault()
+        public void ChainsAreOnByDefault()
         {
             var t = new AuraTrigger(new Random(1)) { ChainChance = 1f };
+            Run(t, t.ChainMin + 1f, drifting: true);
+            Assert.Equal(1f, Run(t, t.ChainBreak + 0.5f));
+            t.Chains = false;
+            Run(t, t.ChainShow + 0.5f);
             Run(t, t.ChainMin + 1f, drifting: true);
             Assert.Equal(0f, Run(t, t.ChainBreak + 0.5f));
         }

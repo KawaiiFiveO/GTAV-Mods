@@ -12,7 +12,7 @@ using GTA.UI;
 
 namespace DriftPhysics
 {
-    enum AuraColor { Purple, Blue, White, Red, Green, Gold }
+    enum AuraColor { Purple, Blue, White, Red, Green, Gold, Pink }
 
     /// <summary>
     /// Draws a car's aura from CarAura's pieces, as textured triangles from driftfx.ytd: sheets of glow in the chosen color
@@ -46,11 +46,13 @@ namespace DriftPhysics
         {
             Color.FromArgb(0xB0, 0x60, 0xFF), Color.FromArgb(0x40, 0x90, 0xFF), Color.FromArgb(0xE8, 0xEC, 0xFF),
             Color.FromArgb(0xFF, 0x40, 0x40), Color.FromArgb(0x50, 0xFF, 0x70), Color.FromArgb(0xFF, 0xC0, 0x40),
+            Color.FromArgb(0xFF, 0x50, 0xC0),
         };
         static readonly Color[] Glows =
         {
             Color.FromArgb(0xE0, 0xA8, 0xFF), Color.FromArgb(0x70, 0xE8, 0xFF), Color.FromArgb(0xFF, 0xFF, 0xFF),
             Color.FromArgb(0xFF, 0xA0, 0x70), Color.FromArgb(0xB0, 0xFF, 0xA0), Color.FromArgb(0xFF, 0xF0, 0xA0),
+            Color.FromArgb(0xFF, 0xB0, 0xE8),
         };
 
         /// <summary>Switch; [Aura] Enabled.</summary>
@@ -166,6 +168,7 @@ namespace DriftPhysics
             if (!hasCar || (level <= 0f && !aura.Busy) || !LoadTextures())
             {
                 triangles = 0;
+                Measure(start);
                 DrawInfo();
                 return;
             }
