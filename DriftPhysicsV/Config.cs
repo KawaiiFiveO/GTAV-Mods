@@ -14,6 +14,8 @@ namespace DriftPhysics
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CarCameraKey, CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
         public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey;
+        /// <summary>Gamepad combinations count only when their last button is pressed last.</summary>
+        public bool PadComboOrder;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
         public Keys NitroKey;
 
@@ -99,6 +101,7 @@ namespace DriftPhysics
             s.MenuPad = GetPad(ini, "MenuPad", "");
             s.NitroPad = GetPad(ini, "NitroPad", "ScriptRT+ScriptRDown");
             s.CarCameraPad = GetPad(ini, "CarCameraPad", "");
+            s.PadComboOrder = ini.GetValue("Keys", "PadComboOrder", false);
 
             // ScriptSettings can't list sections, so read the headers directly.
             if (File.Exists(path))

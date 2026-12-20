@@ -147,6 +147,7 @@ namespace DriftPhysics
             // First, so the file has what the player changed, and is then the only source.
             saver.Flush();
             config = Config.Load(iniPath);
+            PadInput.Reset(config.PadComboOrder);
             saver.On = config.SaveChanges;
             telemetry.Overlay = config.OverlayAtStart;
             HandlingInfo.LoadNames(config, dataDir);
@@ -189,6 +190,7 @@ namespace DriftPhysics
         void OnTick(object sender, EventArgs e)
         {
             DriftFx.NewFrame();
+            PadInput.Update(config.MenuPad, config.NitroPad, config.CarCameraPad);
             if (applyPending)
             {
                 applyPending = false;
@@ -220,6 +222,11 @@ namespace DriftPhysics
             if (replay.Naming)
             {
                 // Shift while typing a take's name.
+                nitro.HeldOverride = false;
+            }
+            else if (MenuOpen && nitro.HeldOverride == null)
+            {
+                // Buttons that navigate a menu.
                 nitro.HeldOverride = false;
             }
             bool vanilla = mode == DriveMode.Vanilla;
@@ -270,6 +277,25 @@ namespace DriftPhysics
             TaillightGlow.CameraCar = (carCamera.Active ? carCamera.Subject ?? state.Vehicle : state.Vehicle)?.Handle ?? 0;
             carCamera.Fisheye = shaderBridge.FisheyeOn;
             carCamera.FisheyeFov = shaderBridge.FisheyeFov;
+            Vehicle driven = PlayerCar();
+            if (driven != null && carCamera.On)
+            {
+                PadActions.Disable(config.CarCameraPad);
+            }
+            if (driven != null && nitro.On && Nitro.IsLand(driven) && !replay.Playing)
+            {
+                PadActions.Disable(config.NitroPad);
+            }
+            if (telemetry.IsLogging)
+            {
+                telemetry.NitroButtons = string.Concat(config.NitroPad.Select(b => GameApi.IsControlHeld(b) ? "1" : "0"));
+                telemetry.NitroPad = PadInput.Counts(config.NitroPad);
+                telemetry.PadLast = Game.LastInputMethod == InputMethod.GamePad;
+                telemetry.AimHeld = GameApi.IsControlHeld(Control.VehicleAim);
+                telemetry.AimGame = Function.Call<bool>(Hash.IS_CONTROL_PRESSED, 0, (int)Control.VehicleAim);
+                telemetry.DriveBy = Function.Call<bool>(Hash.IS_PED_DOING_DRIVEBY, Game.Player.Character);
+            }
+            carCamera.PadTaken = PadActions.HasDpad(config.CarCameraPad) || (nitro.On && !replay.Playing && PadActions.HasDpad(config.NitroPad));
             carCamera.Update(state.Vehicle, MenuOpen);
             CarShot shown = carCamera.ShownShot;
             bool dashCam = carCamera.Active && shown == CarShot.DashCam;
@@ -364,11 +390,7 @@ namespace DriftPhysics
             {
                 return;
             }
-            bool held = true;
-            foreach (Control action in config.MenuPad)
-            {
-                held &= GameApi.IsControlHeld(action);
-            }
+            bool held = PadInput.Counts(config.MenuPad);
             if (held && !menuPadHeld && Game.LastInputMethod == InputMethod.GamePad)
             {
                 ToggleMenu();
@@ -619,6 +641,13 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestClutches, weight.TestClutch)), i => weight.TestClutch = TestClutches[i]);
             m.AddChoice("Test turbo", "The game's turbo boost, held at this value.", TestTurbos.Select(BlurChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTurbos, weight.TestTurbo)), i => weight.TestTurbo = TestTurbos[i]);
+        }
+
+        /// <summary>The player's vehicle while they drive it; else null.</summary>
+        static Vehicle PlayerCar()
+        {
+            Vehicle v = Game.Player.Character.CurrentVehicle;
+            return v != null && v.Driver == Game.Player.Character ? v : null;
         }
 
         void DumpGameCode()

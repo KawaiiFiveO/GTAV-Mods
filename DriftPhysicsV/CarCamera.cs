@@ -126,6 +126,8 @@ namespace DriftPhysics
         public bool ShotNamesShown = true;
         /// <summary>D-pad up and down bring the camera closer and farther, with a gamepad.</summary>
         public bool PadDistance = true;
+        /// <summary>D-pad up or down has another binding, which leaves the distance to the keys; set by the script each frame.</summary>
+        public bool PadTaken;
         /// <summary>The game's recording, the Rockstar Editor's, is off at all times, with its prompts.</summary>
         public bool BlockGameRecording;
         /// <summary>The camera turns back on after the game or another script's camera turns it off; only the button turns it off.</summary>
@@ -994,11 +996,12 @@ namespace DriftPhysics
                 y = Math.Abs(y) < StickDeadZone ? 0f : y;
                 turn = -x * stickSpeed * dt;
                 tilt = -y * stickSpeed * dt;
-                if (PadDistance && GameApi.IsControlHeld(Control.ScriptPadUp))
+                bool padDistance = PadDistance && !PadTaken;
+                if (padDistance && GameApi.IsControlHeld(Control.ScriptPadUp))
                 {
                     scale /= (float)Math.Exp(zoomSpeed * dt);
                 }
-                if (PadDistance && GameApi.IsControlHeld(Control.ScriptPadDown))
+                if (padDistance && GameApi.IsControlHeld(Control.ScriptPadDown))
                 {
                     scale *= (float)Math.Exp(zoomSpeed * dt);
                 }
@@ -1626,7 +1629,7 @@ namespace DriftPhysics
         {
             bool pad = Game.LastInputMethod == InputMethod.GamePad;
             bool key = ToggleKey != Keys.None && Nitro.IsKeyHeld(ToggleKey);
-            bool buttons = TogglePad.Length > 0 && Array.TrueForAll(TogglePad, GameApi.IsControlHeld);
+            bool buttons = PadInput.Counts(TogglePad);
             bool pressed = (key && !toggleKeyHeld) || (pad && buttons && !togglePadHeld);
             toggleKeyHeld = key;
             togglePadHeld = buttons;

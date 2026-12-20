@@ -323,18 +323,7 @@ namespace DriftPhysics
             {
                 return true;
             }
-            if (config.NitroPad.Length == 0 || Game.LastInputMethod != InputMethod.GamePad)
-            {
-                return false;
-            }
-            foreach (Control action in config.NitroPad)
-            {
-                if (!GameApi.IsControlHeld(action))
-                {
-                    return false;
-                }
-            }
-            return true;
+            return Game.LastInputMethod == InputMethod.GamePad && PadInput.Counts(config.NitroPad);
         }
 
         internal static bool IsKeyHeld(Keys key)
