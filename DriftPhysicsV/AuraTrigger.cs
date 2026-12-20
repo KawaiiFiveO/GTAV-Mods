@@ -93,11 +93,11 @@ namespace DriftPhysics
         {
             Combo = ini.GetValue("Aura", "Combo", true);
             Parked = ini.GetValue("Aura", "Parked", true);
-            Tailing = ini.GetValue("Aura", "Tailing", true);
+            Tailing = ini.GetValue("Aura", "Tandem", true);
             Chase = ini.GetValue("Aura", "Chase", true);
             ComboWindow = Math.Max(0f, ini.GetValue("Aura", "ComboWindow", 2f));
             ComboHold = Math.Max(0f, ini.GetValue("Aura", "ComboHold", 1f));
-            TailGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "TailGap", 8f));
+            TailGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "TandemGap", 8f));
             ChaseSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseSpeed", 125f)) / 3.6f;
             ChaseLeadSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseLeadSpeed", 120f)) / 3.6f;
             ChaseGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "ChaseGap", 15f));

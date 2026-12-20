@@ -561,7 +561,7 @@ namespace DriftPhysics
             if ((auraFx.On || auraTrigger.Always) && auraFx.Readout && !auraFx.Test)
             {
                 string layers = replay.LayerAuraReadout();
-                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   pass {auraTrigger.PassLevel:F0}   chain {auraTrigger.ChainLevel:F2}"
+                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tandem {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   pass {auraTrigger.PassLevel:F0}   chain {auraTrigger.ChainLevel:F2}"
                     + (layers != null ? "~n~" + layers : "");
             }
             else
@@ -820,7 +820,7 @@ namespace DriftPhysics
             m.AddChoice("Accent amount", "Light: fewer accents and wheel circles, with the same smoke.", Enum.GetNames(typeof(DriftFxPreset)), () => (int)driftFx.Preset, i => Save("DriftFx", "Preset", (driftFx.Preset = (DriftFxPreset)i).ToString()));
             m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, landings, and fast corners at the edge of grip.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
             m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => Save("DriftFx", "Wings", driftFx.ShowWings = on));
-            AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, while tailing or chasing, and after a pass.", () => auraFx.On));
+            AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, in a tandem or a chase, and after a pass.", () => auraFx.On));
         }
 
         void AddAuraItems(DriftMenu m)
@@ -840,9 +840,9 @@ namespace DriftPhysics
                 new[] { "Off", "1", "2", "3", "4" }, () => auraFx.Lights, i => Save("Aura", "PaintLights", (auraFx.Lights = i).ToString(CultureInfo.InvariantCulture)));
             m.AddToggle("Combo", "Nitro during a drift or just after it.", () => auraTrigger.Combo, on => Save("Aura", "Combo", auraTrigger.Combo = on));
             m.AddToggle("Parked", "Now and then while parked, with the player in the car or near it.", () => auraTrigger.Parked, on => Save("Aura", "Parked", auraTrigger.Parked = on));
-            m.AddToggle("Tailing", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => Save("Aura", "Tailing", auraTrigger.Tailing = on));
-            m.AddToggle("Chase", "Close behind any car, both at high speed, as in a street race.", () => auraTrigger.Chase, on => Save("Aura", "Chase", auraTrigger.Chase = on));
-            m.AddToggle("Passing", "A short burst after passing a fast car at high speed.", () => auraTrigger.Pass, on => Save("Aura", "Pass", auraTrigger.Pass = on));
+            m.AddToggle("Tandem", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => Save("Aura", "Tandem", auraTrigger.Tailing = on));
+            m.AddToggle("Chase", "Close behind any car, at high speed.", () => auraTrigger.Chase, on => Save("Aura", "Chase", auraTrigger.Chase = on));
+            m.AddToggle("Passing", "A short burst after passing a car at high speed.", () => auraTrigger.Pass, on => Save("Aura", "Pass", auraTrigger.Pass = on));
             m.AddToggle("Drift chains", "Now and then after a long chain of drifts.", () => auraTrigger.Chains, on => Save("Aura", "DriftChains", auraTrigger.Chains = on));
             m.AddToggle("Always", "The aura at full strength, with Aura on or off, until switched off. Not saved.", () => auraTrigger.Always, on =>
             {
