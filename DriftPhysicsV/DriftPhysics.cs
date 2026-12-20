@@ -518,6 +518,7 @@ namespace DriftPhysics
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             AddAuraTestItems(m.AddMenu("Aura test", "Tests for drawing the aura. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
+            m.AddAction(() => "Dump game code", "Writes the game executable's memory to a file.", DumpGameCode, false);
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
 
@@ -616,6 +617,15 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestClutches, weight.TestClutch)), i => weight.TestClutch = TestClutches[i]);
             m.AddChoice("Test turbo", "The game's turbo boost, held at this value.", TestTurbos.Select(BlurChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestTurbos, weight.TestTurbo)), i => weight.TestTurbo = TestTurbos[i]);
+        }
+
+        void DumpGameCode()
+        {
+            string dir = Path.Combine(dataDir, "dumps");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, $"game-{Game.FileVersion}-{Memory.ModuleBase:X}.bin");
+            Memory.DumpModule(path);
+            Notify("game code dumped to ~y~" + Relative(path));
         }
 
         /// <summary>Weight tests' values; NaN is off.</summary>

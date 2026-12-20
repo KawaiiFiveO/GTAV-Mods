@@ -10,7 +10,6 @@ namespace DriftPhysics
     /// </summary>
     sealed class PoliceBumpFix
     {
-        const int ChunkSize = 0x10000, PageSize = 0x1000;
         const byte Nop = 0x90;
 
         /// <summary>In-game toggle.</summary>
@@ -88,13 +87,7 @@ namespace DriftPhysics
             searched = true;
             Stopwatch time = Stopwatch.StartNew();
             var matches = new PoliceBumpCode.Matches();
-            long end = Memory.ModuleEnd;
-            for (long at = Memory.ModuleBase; at < end; at += ChunkSize)
-            {
-                // Chunks overlap, for code across their boundary.
-                int size = (int)Math.Min(ChunkSize + PoliceBumpCode.MaxLength, end - at);
-                PoliceBumpCode.Scan(Read(at, size), Math.Min(ChunkSize, size), at, matches);
-            }
+            Memory.ScanModule(PoliceBumpCode.MaxLength, (code, count, at) => PoliceBumpCode.Scan(code, count, at, matches));
             FloatStore[] found = PoliceBumpCode.Pair(matches);
             report = $"matches {matches.Counts}, {time.ElapsedMilliseconds} ms";
             if (found == null)
@@ -108,23 +101,6 @@ namespace DriftPhysics
             }
             stores = found;
             report += string.Concat(found.Select(s => $", +{s.Address - Memory.ModuleBase:X} to {s.Offset:X}"));
-        }
-
-        /// <summary>Copies size bytes of the game's image; pages that can't be read are 0.</summary>
-        static byte[] Read(long address, int size)
-        {
-            byte[] all = Memory.TryRead((IntPtr)address, size);
-            if (all != null)
-            {
-                return all;
-            }
-            all = new byte[size];
-            for (int at = 0; at < size; at += PageSize)
-            {
-                int length = Math.Min(PageSize, size - at);
-                Memory.TryRead((IntPtr)(address + at), length)?.CopyTo(all, at);
-            }
-            return all;
         }
 
         /// <summary>State, matches by edition, search time, and each instruction's address and vehicle offset, for the Debug menu.</summary>

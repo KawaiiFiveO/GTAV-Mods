@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 namespace DriftPhysics
@@ -32,14 +31,14 @@ namespace DriftPhysics
             // Legacy
             new Edition
             {
-                First = Parse("F3 0F 11 ?? ?? ?? 00 00 45 ?? ?? 74 ?? E8 ?? ?? ?? ?? 84"),
-                Second = Parse("EB 08 F3 0F 59 35 ?? ?? ?? 00 F3 0F 11 ?? ?? ?? 00 00"), SecondAt = 10,
+                First = CodePattern.Parse("F3 0F 11 ?? ?? ?? 00 00 45 ?? ?? 74 ?? E8 ?? ?? ?? ?? 84"),
+                Second = CodePattern.Parse("EB 08 F3 0F 59 35 ?? ?? ?? 00 F3 0F 11 ?? ?? ?? 00 00"), SecondAt = 10,
             },
             // Enhanced
             new Edition
             {
-                First = Parse("F3 41 0F 11 8D ?? ?? 00 00 80"),
-                Second = Parse("F3 41 0F 11 B5 ?? ?? 00 00 F3"),
+                First = CodePattern.Parse("F3 41 0F 11 8D ?? ?? 00 00 80"),
+                Second = CodePattern.Parse("F3 41 0F 11 B5 ?? ?? 00 00 F3"),
             },
         };
 
@@ -106,18 +105,7 @@ namespace DriftPhysics
 
         static void Add(byte[] code, int at, short[] pattern, int storeAt, long address, List<FloatStore> found)
         {
-            if (at + pattern.Length > code.Length)
-            {
-                return;
-            }
-            for (int k = 0; k < pattern.Length; k++)
-            {
-                if (pattern[k] >= 0 && pattern[k] != code[at + k])
-                {
-                    return;
-                }
-            }
-            if (TryDecode(code, at + storeAt, out FloatStore store))
+            if (CodePattern.IsAt(code, at, pattern) && TryDecode(code, at + storeAt, out FloatStore store))
             {
                 store.Address = address + at + storeAt;
                 found.Add(store);
@@ -145,12 +133,6 @@ namespace DriftPhysics
             store.Offset = BitConverter.ToInt32(code, i + 3);
             store.Length = i + 7 - at;
             return true;
-        }
-
-        /// <summary>Hex bytes separated by spaces; ?? is any byte, -1 in the result.</summary>
-        static short[] Parse(string pattern)
-        {
-            return pattern.Split(' ').Select(b => b == "??" ? (short)-1 : short.Parse(b, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToArray();
         }
     }
 }
