@@ -32,8 +32,10 @@ namespace DriftPhysics
         /// shows for ChainShow s with a chance of ChainChance, 0 to 1.
         /// </summary>
         public float ChainBreak = 1f, ChainMin = 4f, ChainChance = 0.35f, ChainShow = 3f;
-        /// <summary>Chase: the car's least speed, m/s, 150 km/h; the lead's, 120 km/h; and the gap behind the lead, m.</summary>
-        public float ChaseSpeed = 150f / 3.6f, ChaseLeadSpeed = 120f / 3.6f, ChaseGap = 15f;
+        /// <summary>Chase: the car's least speed, m/s, 125 km/h; the lead's, 120 km/h; and the gap behind the lead, m.</summary>
+        public float ChaseSpeed = 125f / 3.6f, ChaseLeadSpeed = 120f / 3.6f, ChaseGap = 15f;
+        /// <summary>Chase fades out over ChaseFade s while the lead pulls away faster than ChasePullAway, m/s, 3 km/h; and back.</summary>
+        public float ChasePullAway = 3f / 3.6f, ChaseFade = 1.5f;
         /// <summary>Time after a drift ends in which nitro still makes a combo, and how long the combo holds after nitro, s.</summary>
         public float ComboWindow = 2f, ComboHold = 1f;
         /// <summary>Wait before the aura shows while parked, and how long it shows, s, each random between the two.</summary>
@@ -60,6 +62,9 @@ namespace DriftPhysics
         bool inChain;
         // Tailing and chase: last level, and its time left after the gap opens.
         float tailLevel, tailLeft, chaseLevel, chaseLeft;
+        // Chase's share left as the lead pulls away, and whether it pulled away when last seen.
+        float chaseShare = 1f;
+        bool chasePulling;
         // Passing: time since the pass, below 0 for none, and a double burst; and each nearby car clearly ahead since the
         // last pass, last search and this one.
         float passTime = -1f;
@@ -76,7 +81,7 @@ namespace DriftPhysics
         public float ComboLevel => comboLeft > 0f ? comboLevel : 0f;
         public float ParkedLevel => parkedLeft > 0f ? 1f : 0f;
         public float TailLevel => tailLeft > 0f ? tailLevel : 0f;
-        public float ChaseLevel => chaseLeft > 0f ? chaseLevel : 0f;
+        public float ChaseLevel => chaseLeft > 0f ? chaseLevel * chaseShare : 0f;
         public float ChainLevel => chainLeft > 0f ? chainLevel : 0f;
         public float PassLevel => passTime < 0f ? 0f : passDouble ? (passTime < PassBurst || passTime >= PassBurst + PassBreak ? 1f : 0f) : 1f;
 
@@ -93,9 +98,11 @@ namespace DriftPhysics
             ComboWindow = Math.Max(0f, ini.GetValue("Aura", "ComboWindow", 2f));
             ComboHold = Math.Max(0f, ini.GetValue("Aura", "ComboHold", 1f));
             TailGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "TailGap", 8f));
-            ChaseSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseSpeed", 150f)) / 3.6f;
+            ChaseSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseSpeed", 125f)) / 3.6f;
             ChaseLeadSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseLeadSpeed", 120f)) / 3.6f;
             ChaseGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "ChaseGap", 15f));
+            ChasePullAway = Math.Max(0f, ini.GetValue("Aura", "ChasePullAway", 3f)) / 3.6f;
+            ChaseFade = Math.Max(0.1f, ini.GetValue("Aura", "ChaseFade", 1.5f));
             Reach = Math.Max(0f, ini.GetValue("Aura", "OnFootReach", 15f));
             ParkedWaitMin = Math.Max(0f, ini.GetValue("Aura", "ParkedWaitMin", 10f));
             ParkedWaitMax = Math.Max(ParkedWaitMin, ini.GetValue("Aura", "ParkedWaitMax", 30f));
@@ -134,6 +141,8 @@ namespace DriftPhysics
             ChaseSpeed = player.ChaseSpeed;
             ChaseLeadSpeed = player.ChaseLeadSpeed;
             ChaseGap = player.ChaseGap;
+            ChasePullAway = player.ChasePullAway;
+            ChaseFade = player.ChaseFade;
             Pass = player.Pass;
             PassSpeed = player.PassSpeed;
             PassOtherSpeed = player.PassOtherSpeed;
@@ -150,16 +159,29 @@ namespace DriftPhysics
 
         /// <summary>
         /// One frame: present when there's a car; its drifting, nitro firing, and speed, m/s; near when the player is in it
-        /// or close by; tail, this frame's tailing level from TailLevelOf, 0 when not tailing; and chase, this frame's chase
-        /// level from ChaseLevelOf. Returns the level.
+        /// or close by; tail, this frame's tailing level from TailLevelOf, 0 when not tailing; chase, this frame's chase
+        /// level from ChaseLevelOf; and chasePull, how fast that lead pulls away, m/s, from PullOf. Returns the level.
         /// </summary>
-        public float Update(float dt, bool present, bool drifting, bool firing, float speed, bool near, float tail, float chase = 0f)
+        public float Update(float dt, bool present, bool drifting, bool firing, float speed, bool near, float tail, float chase = 0f, float chasePull = 0f)
         {
             UpdateCombo(dt, present && drifting, present && firing);
             UpdateChain(dt, present && drifting);
             UpdateParked(dt, present && near && speed < ParkedSpeed);
             Hold(dt, tail, ref tailLevel, ref tailLeft);
             Hold(dt, chase, ref chaseLevel, ref chaseLeft);
+            if (chase > 0f)
+            {
+                chasePulling = chasePull > ChasePullAway;
+            }
+            if (chaseLeft <= 0f)
+            {
+                chaseShare = 1f;
+                chasePulling = false;
+            }
+            else
+            {
+                chaseShare = Math.Max(0f, Math.Min(1f, chaseShare + (chasePulling ? -dt : dt) / ChaseFade));
+            }
             if (passTime >= 0f)
             {
                 passTime += dt;
@@ -243,6 +265,18 @@ namespace DriftPhysics
         /// ChaseGap: that level with the car at ChaseSpeed or more and the lead at ChaseLeadSpeed or more; else 0.
         /// </summary>
         public float ChaseLevelOf(float ownSpeed, float leadSpeed, float tail) => ownSpeed >= ChaseSpeed && leadSpeed >= ChaseLeadSpeed ? tail : 0f;
+
+        /// <summary>How fast a lead pulls away from the car behind it, m/s, along the lead's travel across the ground; below 0 closing.</summary>
+        public static float PullOf(Vector3 ownVelocity, Vector3 leadVelocity)
+        {
+            var travel = new Vector3(leadVelocity.X, leadVelocity.Y, 0f);
+            float speed = travel.Length();
+            if (speed < 0.01f)
+            {
+                return 0f;
+            }
+            return speed - Vector3.Dot(new Vector3(ownVelocity.X, ownVelocity.Y, 0f), travel / speed);
+        }
 
         /// <summary>
         /// A car near the car, in a search for passes, by their places and velocities: a pass shows the aura once or twice.

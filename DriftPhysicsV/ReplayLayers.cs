@@ -264,9 +264,9 @@ namespace DriftPhysics
             float dt = Game.LastFrameTime;
             bool on = auraOn();
             bool search = has && on && shown != OtherCarAura.Off;
-            float chase = Replay.NearbyCars(has ? car : null, trigger, null, search && trigger.Chase, search && trigger.Pass);
+            float chase = Replay.NearbyCars(has ? car : null, trigger, null, search && trigger.Chase, search && trigger.Pass, out float chasePull);
             // Parked by the take's speed, so a paused replay isn't parked.
-            float level = trigger.Update(dt, has, drift.Active, f.Nitro, f.Velocity.Length(), true, tail, chase);
+            float level = trigger.Update(dt, has, drift.Active, f.Nitro, f.Velocity.Length(), true, tail, chase, chasePull);
             shownAs = (shown == OtherCarAura.Off ? "off" : shown == OtherCarAura.Light ? "light" : "full") + (on ? "" : ", aura off");
             aura.Update(car, shown != OtherCarAura.Off && on ? level : 0f, dt, trigger.QuickFall);
         }

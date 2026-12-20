@@ -1150,12 +1150,13 @@ namespace DriftPhysics
         float TailOf(Vehicle own, Vehicle lead) => TailOf(own, lead, TailGap);
 
         /// <summary>
-        /// The cars near own but those leftOut, for trigger: chase's level, by its ChaseLevelOf, the highest, returned; and
-        /// passes, by its SeePass. With chase or pass off, or own below ChaseSpeed or PassSpeed, that one isn't searched.
-        /// own and leftOut can be null.
+        /// The cars near own but those leftOut, for trigger: chase's level, by its ChaseLevelOf, the highest, returned, with
+        /// pull, how fast that lead pulls away, by AuraTrigger.PullOf; and passes, by its SeePass. With chase or pass off, or
+        /// own below ChaseSpeed or PassSpeed, that one isn't searched. own and leftOut can be null.
         /// </summary>
-        public static float NearbyCars(Vehicle own, AuraTrigger trigger, Func<Vehicle, bool> leftOut, bool chase, bool pass)
+        public static float NearbyCars(Vehicle own, AuraTrigger trigger, Func<Vehicle, bool> leftOut, bool chase, bool pass, out float pull)
         {
+            pull = 0f;
             float speed = own != null ? own.Speed : 0f;
             chase &= speed >= trigger.ChaseSpeed;
             pass &= speed >= trigger.PassSpeed;
@@ -1171,7 +1172,12 @@ namespace DriftPhysics
                     }
                     if (chase)
                     {
-                        level = Math.Max(level, trigger.ChaseLevelOf(speed, other.Speed, TailOf(own, other, trigger.ChaseGap)));
+                        float behind = trigger.ChaseLevelOf(speed, other.Speed, TailOf(own, other, trigger.ChaseGap));
+                        if (behind > level)
+                        {
+                            level = behind;
+                            pull = AuraTrigger.PullOf(velocity, other.Velocity);
+                        }
                     }
                     if (pass)
                     {

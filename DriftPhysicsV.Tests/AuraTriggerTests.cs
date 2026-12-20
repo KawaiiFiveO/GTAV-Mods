@@ -274,6 +274,55 @@ namespace DriftPhysics.Tests
             Assert.Equal(0f, Search(t, new Vector3(3f, -1f, 0f), Slower));
         }
 
+        /// <summary>Runs seconds of a chase at level, with the lead pulling away at pull, m/s; returns the last level.</summary>
+        static float Chase(AuraTrigger t, float seconds, float level, float pull)
+        {
+            float result = 0f;
+            for (float s = 0f; s < seconds - Dt / 2f; s += Dt)
+            {
+                result = t.Update(Dt, true, false, false, 40f, false, 0f, level, pull);
+            }
+            return result;
+        }
+
+        [Fact]
+        public void PullIsTheLeadsSpeedOverTheCarsAlongItsTravel()
+        {
+            Assert.Equal(5f, AuraTrigger.PullOf(new Vector3(0f, 40f, 0f), new Vector3(0f, 45f, 0f)), 4);
+            Assert.Equal(-5f, AuraTrigger.PullOf(new Vector3(3f, 45f, 2f), new Vector3(0f, 40f, 0f)), 4);
+            Assert.Equal(0f, AuraTrigger.PullOf(new Vector3(0f, 40f, 0f), Vector3.Zero));
+        }
+
+        [Fact]
+        public void ChaseFadesOutAsTheLeadPullsAway()
+        {
+            var t = new AuraTrigger(new Random(1));
+            Assert.Equal(0.8f, Chase(t, 0.5f, 0.8f, 0f), 4);
+            Assert.Equal(0.8f, Chase(t, 0.5f, 0.8f, t.ChasePullAway - 0.1f), 4);
+            Assert.Equal(0.4f, Chase(t, t.ChaseFade / 2f, 0.8f, t.ChasePullAway + 1f), 1);
+            Assert.Equal(0f, Chase(t, t.ChaseFade / 2f + 0.1f, 0.8f, t.ChasePullAway + 1f));
+        }
+
+        [Fact]
+        public void ChaseComesBackAsTheCarClosesIn()
+        {
+            var t = new AuraTrigger(new Random(1));
+            Chase(t, t.ChaseFade, 1f, 5f);
+            Assert.Equal(1f, Chase(t, t.ChaseFade + 0.1f, 1f, -2f));
+        }
+
+        [Fact]
+        public void ChaseKeepsFadingAfterTheLeadGetsAway()
+        {
+            var t = new AuraTrigger(new Random(1));
+            Chase(t, t.ChaseFade / 2f, 1f, 5f);
+            float before = t.ChaseLevel;
+            Chase(t, AuraTrigger.TailHold / 2f, 0f, 0f);
+            Assert.True(t.ChaseLevel < before);
+            Chase(t, AuraTrigger.TailHold, 0f, 0f);
+            Assert.Equal(1f, Chase(t, 0.2f, 1f, 0f));
+        }
+
         [Fact]
         public void TailingHoldsAfterTheGapOpens()
         {

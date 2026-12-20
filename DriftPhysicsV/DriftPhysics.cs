@@ -552,12 +552,12 @@ namespace DriftPhysics
             replay.TailGap = auraTrigger.TailGap;
             Vehicle own = hasCar ? state.Vehicle : NearLastCar();
             float tail = replay.TailLevel(own, drifting);
-            float chase = NearbyCars(hasCar ? own : null);
+            float chase = NearbyCars(hasCar ? own : null, out float chasePull);
             // No parked trigger while the player's car waits frozen for the replay cars. Playing a take, it's parked by the
             // take's speed, so a paused replay isn't parked.
             bool near = own != null && !replay.LayersOnly;
             float speed = own == null ? 0f : replay.TakeSpeed ?? own.Speed;
-            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, speed, near, tail, chase);
+            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, speed, near, tail, chase, chasePull);
             if ((auraFx.On || auraTrigger.Always) && auraFx.Readout && !auraFx.Test)
             {
                 string layers = replay.LayerAuraReadout();
@@ -579,11 +579,11 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// Chase's level and passes for the player's car, own, by Replay.NearbyCars: any car but a replay car; any car while
-        /// it plays a take, as replay cars. own can be null.
+        /// Chase's level, with its lead's pull, and passes for the player's car, own, by Replay.NearbyCars: any car but a
+        /// replay car; any car while it plays a take, as replay cars. own can be null.
         /// </summary>
-        float NearbyCars(Vehicle own) => Replay.NearbyCars(own, auraTrigger, replay.TakeSpeed.HasValue ? null : (Func<Vehicle, bool>)replay.IsReplayCar,
-            auraFx.On && auraTrigger.Chase, auraFx.On && auraTrigger.Pass);
+        float NearbyCars(Vehicle own, out float pull) => Replay.NearbyCars(own, auraTrigger, replay.TakeSpeed.HasValue ? null : (Func<Vehicle, bool>)replay.IsReplayCar,
+            auraFx.On && auraTrigger.Chase, auraFx.On && auraTrigger.Pass, out pull);
 
         /// <summary>The player's last car, while the player stands within the aura's reach of it; else null.</summary>
         Vehicle NearLastCar()
