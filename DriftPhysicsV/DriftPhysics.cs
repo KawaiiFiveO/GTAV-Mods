@@ -552,7 +552,7 @@ namespace DriftPhysics
             replay.TailGap = auraTrigger.TailGap;
             Vehicle own = hasCar ? state.Vehicle : NearLastCar();
             float tail = replay.TailLevel(own, drifting);
-            float chase = hasCar && auraFx.On && auraTrigger.Chase ? ChaseLevel(own) : 0f;
+            float chase = NearbyCars(hasCar ? own : null);
             // No parked trigger while the player's car waits frozen for the replay cars. Playing a take, it's parked by the
             // take's speed, so a paused replay isn't parked.
             bool near = own != null && !replay.LayersOnly;
@@ -561,7 +561,7 @@ namespace DriftPhysics
             if ((auraFx.On || auraTrigger.Always) && auraFx.Readout && !auraFx.Test)
             {
                 string layers = replay.LayerAuraReadout();
-                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   chain {auraTrigger.ChainLevel:F2}"
+                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   pass {auraTrigger.PassLevel:F0}   chain {auraTrigger.ChainLevel:F2}"
                     + (layers != null ? "~n~" + layers : "");
             }
             else
@@ -574,12 +574,16 @@ namespace DriftPhysics
             }
             else
             {
-                auraFx.Update(own, auraFx.On || auraTrigger.Always ? level : 0f, dt);
+                auraFx.Update(own, auraFx.On || auraTrigger.Always ? level : 0f, dt, auraTrigger.QuickFall);
             }
         }
 
-        /// <summary>Chase's level for the player's car, own: behind any car but a replay car; any car while it plays a take, as replay cars.</summary>
-        float ChaseLevel(Vehicle own) => Replay.ChaseOf(own, auraTrigger, replay.TakeSpeed.HasValue ? null : (Func<Vehicle, bool>)replay.IsReplayCar);
+        /// <summary>
+        /// Chase's level and passes for the player's car, own, by Replay.NearbyCars: any car but a replay car; any car while
+        /// it plays a take, as replay cars. own can be null.
+        /// </summary>
+        float NearbyCars(Vehicle own) => Replay.NearbyCars(own, auraTrigger, replay.TakeSpeed.HasValue ? null : (Func<Vehicle, bool>)replay.IsReplayCar,
+            auraFx.On && auraTrigger.Chase, auraFx.On && auraTrigger.Pass);
 
         /// <summary>The player's last car, while the player stands within the aura's reach of it; else null.</summary>
         Vehicle NearLastCar()
@@ -816,7 +820,7 @@ namespace DriftPhysics
             m.AddChoice("Accent amount", "Light: fewer accents and wheel circles, with the same smoke.", Enum.GetNames(typeof(DriftFxPreset)), () => (int)driftFx.Preset, i => Save("DriftFx", "Preset", (driftFx.Preset = (DriftFxPreset)i).ToString()));
             m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, landings, and fast corners at the edge of grip.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
             m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => Save("DriftFx", "Wings", driftFx.ShowWings = on));
-            AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, and while tailing or chasing.", () => auraFx.On));
+            AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, while tailing or chasing, and after a pass.", () => auraFx.On));
         }
 
         void AddAuraItems(DriftMenu m)
@@ -838,6 +842,7 @@ namespace DriftPhysics
             m.AddToggle("Parked", "Now and then while parked, with the player in the car or near it.", () => auraTrigger.Parked, on => Save("Aura", "Parked", auraTrigger.Parked = on));
             m.AddToggle("Tailing", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => Save("Aura", "Tailing", auraTrigger.Tailing = on));
             m.AddToggle("Chase", "Close behind any car, both at high speed, as in a street race.", () => auraTrigger.Chase, on => Save("Aura", "Chase", auraTrigger.Chase = on));
+            m.AddToggle("Passing", "A short burst after passing a fast car at high speed.", () => auraTrigger.Pass, on => Save("Aura", "Pass", auraTrigger.Pass = on));
             m.AddToggle("Drift chains", "Now and then after a long chain of drifts.", () => auraTrigger.Chains, on => Save("Aura", "DriftChains", auraTrigger.Chains = on));
             m.AddToggle("Always", "The aura at full strength, with Aura on or off, until switched off. Not saved.", () => auraTrigger.Always, on =>
             {

@@ -28,6 +28,8 @@ namespace DriftPhysics
         const float AtlasWidth = 1024f, AtlasHeight = 4096f, GlowWidth = 1024f, GlowHeight = 256f;
         /// <summary>Level's fade in and out, s.</summary>
         const float RiseTime = 0.3f, FallTime = 1f;
+        /// <summary>Level's quick fade out, s, between a double burst's two.</summary>
+        const float QuickFallTime = 0.2f;
         /// <summary>Opacity at full strength, and haze's share of it.</summary>
         const float Opacity = 0.65f, HazeAlpha = 0.3f;
         /// <summary>Feathers' opacity at full strength, and how much of the aura's color they keep, so they show dark.</summary>
@@ -152,10 +154,10 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// Moves and draws the aura for this frame at target level, 0 to 1, faded to; car can be null. Call after DriftFX draws,
-        /// the player's before replay cars', for the shared triangles.
+        /// Moves and draws the aura for this frame at target level, 0 to 1, faded to, quickly when falling with quickFall; car
+        /// can be null. Call after DriftFX draws, the player's before replay cars', for the shared triangles.
         /// </summary>
-        public void Update(Vehicle car, float target, float dt)
+        public void Update(Vehicle car, float target, float dt, bool quickFall = false)
         {
             double start = clock.Elapsed.TotalSeconds;
             bool hasCar = car != null && car.Exists();
@@ -166,7 +168,7 @@ namespace DriftPhysics
                 carHandle = hasCar ? car.Handle : 0;
             }
             target = hasCar ? Math.Max(0f, Math.Min(1f, target)) : 0f;
-            level = target > level ? Math.Min(target, level + dt / RiseTime) : Math.Max(target, level - dt / FallTime);
+            level = target > level ? Math.Min(target, level + dt / RiseTime) : Math.Max(target, level - dt / (quickFall ? QuickFallTime : FallTime));
             if (!hasCar || (level <= 0f && !aura.Busy) || !LoadTextures())
             {
                 triangles = 0;

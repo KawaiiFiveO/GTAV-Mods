@@ -1,14 +1,15 @@
 // Car aura's triggers, with no game calls. Plan: references/car-aura-plan.md.
 
 using System;
+using System.Collections.Generic;
 using GTA.Math;
 
 namespace DriftPhysics
 {
     /// <summary>
     /// When a car's aura shows, and how strongly, 0 to 1: a nitro combo after a drift, at random while parked, while
-    /// tailing another car in a drift, while chasing any car at high speed, and at random after a chain of drifts. The
-    /// highest level of those on wins.
+    /// tailing another car in a drift, while chasing any car at high speed, briefly after passing a fast car, and at random
+    /// after a chain of drifts. The highest level of those on wins.
     /// </summary>
     sealed class AuraTrigger
     {
@@ -18,8 +19,10 @@ namespace DriftPhysics
         public const float ParkedSpeed = 0.5f;
         /// <summary>Tailing's level: full this close, m, falling to TailLeast at TailGap; and how long it holds after, s.</summary>
         public const float TailClose = 2f, TailLeast = 0.3f, TailHold = 1f;
+        /// <summary>How far ahead, then behind, a passed car's middle is from the car's, m, along its travel.</summary>
+        public const float PassClear = 1f;
 
-        public bool Combo = true, Parked = true, Tailing = true, Chase = true, Chains = true;
+        public bool Combo = true, Parked = true, Tailing = true, Chase = true, Pass = true, Chains = true;
         /// <summary>Full level, whatever the triggers; not saved.</summary>
         public bool Always;
         /// <summary>The player on foot within this distance of their last car, m, keeps its aura and its parked trigger.</summary>
@@ -37,6 +40,13 @@ namespace DriftPhysics
         public float ParkedWaitMin = 10f, ParkedWaitMax = 30f, ParkedShowMin = 6f, ParkedShowMax = 10f;
         /// <summary>Gap behind another car, m, from its rear to the car's front, within which tailing counts.</summary>
         public float TailGap = 8f;
+        /// <summary>
+        /// Passing: the car's least speed, m/s, 125 km/h; the passed car's along the car's travel, 120 km/h; and the
+        /// farthest to the side the passed car can be, m, middle to middle. The aura shows once for PassShow s; or, with a
+        /// chance of PassDoubleChance, 0 to 1, twice for PassBurst s each, PassBreak s apart.
+        /// </summary>
+        public float PassSpeed = 125f / 3.6f, PassOtherSpeed = 120f / 3.6f, PassWidth = 5f, PassShow = 1.5f;
+        public float PassDoubleChance = 0.5f, PassBurst = 1f, PassBreak = 0.5f;
 
         readonly Random random;
         // Combo: the drift's length so far or at its end, the time since it ended, the combo's level, and its time left
@@ -50,6 +60,11 @@ namespace DriftPhysics
         bool inChain;
         // Tailing and chase: last level, and its time left after the gap opens.
         float tailLevel, tailLeft, chaseLevel, chaseLeft;
+        // Passing: time since the pass, below 0 for none, and a double burst; and each nearby car clearly ahead since the
+        // last pass, last search and this one.
+        float passTime = -1f;
+        bool passDouble;
+        Dictionary<int, bool> passAhead = new Dictionary<int, bool>(), passAheadNow = new Dictionary<int, bool>();
 
         public AuraTrigger(Random random)
         {
@@ -63,6 +78,10 @@ namespace DriftPhysics
         public float TailLevel => tailLeft > 0f ? tailLevel : 0f;
         public float ChaseLevel => chaseLeft > 0f ? chaseLevel : 0f;
         public float ChainLevel => chainLeft > 0f ? chainLevel : 0f;
+        public float PassLevel => passTime < 0f ? 0f : passDouble ? (passTime < PassBurst || passTime >= PassBurst + PassBreak ? 1f : 0f) : 1f;
+
+        /// <summary>In a double burst's break; the aura fades out quickly, so the bursts show apart.</summary>
+        public bool QuickFall => Pass && passTime >= 0f && passDouble && passTime >= PassBurst && passTime < PassBurst + PassBreak;
 
         /// <summary>Settings from [Aura].</summary>
         public void Load(IniFile ini)
@@ -86,6 +105,14 @@ namespace DriftPhysics
             ChainMin = Math.Max(0f, ini.GetValue("Aura", "ChainMinTime", 4f));
             ChainChance = Math.Max(0f, Math.Min(1f, ini.GetValue("Aura", "ChainChance", 0.35f)));
             ChainShow = Math.Max(0.5f, ini.GetValue("Aura", "ChainShow", 3f));
+            Pass = ini.GetValue("Aura", "Pass", true);
+            PassSpeed = Math.Max(0f, ini.GetValue("Aura", "PassSpeed", 125f)) / 3.6f;
+            PassOtherSpeed = Math.Max(0f, ini.GetValue("Aura", "PassOtherSpeed", 120f)) / 3.6f;
+            PassWidth = Math.Max(0.5f, ini.GetValue("Aura", "PassWidth", 5f));
+            PassShow = Math.Max(0.5f, ini.GetValue("Aura", "PassShow", 1.5f));
+            PassDoubleChance = Math.Max(0f, Math.Min(1f, ini.GetValue("Aura", "PassDoubleChance", 0.5f)));
+            PassBurst = Math.Max(0.2f, ini.GetValue("Aura", "PassBurst", 1f));
+            PassBreak = Math.Max(0.1f, ini.GetValue("Aura", "PassBreak", 0.5f));
             parkedAt = stillTime + Between(ParkedWaitMin, ParkedWaitMax);
         }
 
@@ -107,6 +134,14 @@ namespace DriftPhysics
             ChaseSpeed = player.ChaseSpeed;
             ChaseLeadSpeed = player.ChaseLeadSpeed;
             ChaseGap = player.ChaseGap;
+            Pass = player.Pass;
+            PassSpeed = player.PassSpeed;
+            PassOtherSpeed = player.PassOtherSpeed;
+            PassWidth = player.PassWidth;
+            PassShow = player.PassShow;
+            PassDoubleChance = player.PassDoubleChance;
+            PassBurst = player.PassBurst;
+            PassBreak = player.PassBreak;
             ChainBreak = player.ChainBreak;
             ChainMin = player.ChainMin;
             ChainChance = player.ChainChance;
@@ -125,6 +160,14 @@ namespace DriftPhysics
             UpdateParked(dt, present && near && speed < ParkedSpeed);
             Hold(dt, tail, ref tailLevel, ref tailLeft);
             Hold(dt, chase, ref chaseLevel, ref chaseLeft);
+            if (passTime >= 0f)
+            {
+                passTime += dt;
+                if (passTime >= (passDouble ? 2f * PassBurst + PassBreak : PassShow))
+                {
+                    passTime = -1f;
+                }
+            }
             float level = Always ? 1f : 0f;
             if (Combo)
             {
@@ -141,6 +184,10 @@ namespace DriftPhysics
             if (Chase)
             {
                 level = Math.Max(level, ChaseLevel);
+            }
+            if (Pass)
+            {
+                level = Math.Max(level, PassLevel);
             }
             if (Chains)
             {
@@ -196,6 +243,45 @@ namespace DriftPhysics
         /// ChaseGap: that level with the car at ChaseSpeed or more and the lead at ChaseLeadSpeed or more; else 0.
         /// </summary>
         public float ChaseLevelOf(float ownSpeed, float leadSpeed, float tail) => ownSpeed >= ChaseSpeed && leadSpeed >= ChaseLeadSpeed ? tail : 0f;
+
+        /// <summary>
+        /// A car near the car, in a search for passes, by their places and velocities: a pass shows the aura once or twice.
+        /// To search, call SeePass for each nearby car, then EndPasses; with no search, EndPasses alone. Before Update.
+        /// </summary>
+        public void SeePass(int handle, Vector3 own, Vector3 ownVelocity, Vector3 other, Vector3 otherVelocity)
+        {
+            var travel = new Vector3(ownVelocity.X, ownVelocity.Y, 0f);
+            float speed = travel.Length();
+            if (speed < PassSpeed || speed < 0.01f)
+            {
+                return;
+            }
+            travel /= speed;
+            Vector3 toOther = other - own;
+            toOther.Z = 0f;
+            float ahead = Vector3.Dot(toOther, travel), aside = (toOther - travel * ahead).Length();
+            if (aside > PassWidth || Vector3.Dot(otherVelocity, travel) < PassOtherSpeed)
+            {
+                return;
+            }
+            // Clearly ahead since the last pass, clearly behind now, and the car faster along its travel; so a car passing it,
+            // level for a moment, isn't passed.
+            bool wasAhead = passAhead.TryGetValue(handle, out bool seen) && seen;
+            if (wasAhead && ahead <= -PassClear && speed > Vector3.Dot(otherVelocity, travel))
+            {
+                passTime = 0f;
+                passDouble = random.NextDouble() < PassDoubleChance;
+                wasAhead = false;
+            }
+            passAheadNow[handle] = wasAhead || ahead >= PassClear;
+        }
+
+        /// <summary>Ends a search for passes; cars not seen in it are forgotten.</summary>
+        public void EndPasses()
+        {
+            (passAhead, passAheadNow) = (passAheadNow, passAhead);
+            passAheadNow.Clear();
+        }
 
         void UpdateCombo(float dt, bool drifting, bool firing)
         {

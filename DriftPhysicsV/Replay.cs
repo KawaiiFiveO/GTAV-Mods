@@ -1150,24 +1150,36 @@ namespace DriftPhysics
         float TailOf(Vehicle own, Vehicle lead) => TailOf(own, lead, TailGap);
 
         /// <summary>
-        /// Chase's level for own, by trigger's ChaseLevelOf: behind any car but those leftOut, both fast, the highest; 0
-        /// below ChaseSpeed, with no search. leftOut can be null.
+        /// The cars near own but those leftOut, for trigger: chase's level, by its ChaseLevelOf, the highest, returned; and
+        /// passes, by its SeePass. With chase or pass off, or own below ChaseSpeed or PassSpeed, that one isn't searched.
+        /// own and leftOut can be null.
         /// </summary>
-        public static float ChaseOf(Vehicle own, AuraTrigger trigger, Func<Vehicle, bool> leftOut)
+        public static float NearbyCars(Vehicle own, AuraTrigger trigger, Func<Vehicle, bool> leftOut, bool chase, bool pass)
         {
-            float speed = own.Speed;
-            if (speed < trigger.ChaseSpeed)
-            {
-                return 0f;
-            }
+            float speed = own != null ? own.Speed : 0f;
+            chase &= speed >= trigger.ChaseSpeed;
+            pass &= speed >= trigger.PassSpeed;
             float level = 0f;
-            foreach (Vehicle lead in World.GetNearbyVehicles(own.Position, trigger.ChaseGap + 10f))
+            if (own != null && (chase || pass))
             {
-                if (lead.Handle != own.Handle && lead.Exists() && !lead.IsDead && (leftOut == null || !leftOut(lead)))
+                Vector3 position = own.Position, velocity = own.Velocity;
+                foreach (Vehicle other in World.GetNearbyVehicles(position, Math.Max(trigger.ChaseGap, trigger.PassWidth) + 10f))
                 {
-                    level = Math.Max(level, trigger.ChaseLevelOf(speed, lead.Speed, TailOf(own, lead, trigger.ChaseGap)));
+                    if (other.Handle == own.Handle || !other.Exists() || other.IsDead || (leftOut != null && leftOut(other)))
+                    {
+                        continue;
+                    }
+                    if (chase)
+                    {
+                        level = Math.Max(level, trigger.ChaseLevelOf(speed, other.Speed, TailOf(own, other, trigger.ChaseGap)));
+                    }
+                    if (pass)
+                    {
+                        trigger.SeePass(other.Handle, position, velocity, other.Position, other.Velocity);
+                    }
                 }
             }
+            trigger.EndPasses();
             return level;
         }
 
