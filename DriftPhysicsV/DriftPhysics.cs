@@ -43,6 +43,7 @@ namespace DriftPhysics
         readonly HandlingLayer layer = new HandlingLayer();
         readonly AirControl airControl = new AirControl();
         readonly PoliceBumpFix policeBumpFix = new PoliceBumpFix();
+        readonly ManualTransmission manual = new ManualTransmission();
         readonly DriftDetector driftDetector = new DriftDetector();
         readonly NearMissDetector nearMissDetector = new NearMissDetector();
         readonly AirDetector airDetector = new AirDetector();
@@ -63,7 +64,7 @@ namespace DriftPhysics
         readonly StampFx stamp;
         readonly Replay replay = new Replay();
         int audioMessages;
-        bool realisticNitroWarned;
+        bool realisticNitroWarned, manualWarned;
         DriftMenu menu;
         /// <summary>Drift effects test, opened from the debug items.</summary>
         readonly DriftMenu testMenu;
@@ -132,6 +133,7 @@ namespace DriftPhysics
             stabilityAssist.Restore();
             driftSet.Restore();
             policeBumpFix.Restore();
+            manual.Restore();
             editor.Apply(null, null, "reset");
             layer.RestoreAll();
         }
@@ -157,6 +159,11 @@ namespace DriftPhysics
             driftAssist.Load(config.Ini, !loaded);
             airControl.Load(config.Ini);
             policeBumpFix.Load(config.Ini);
+            manual.Load(config.Ini);
+            manual.UpKey = config.ShiftUpKey;
+            manual.DownKey = config.ShiftDownKey;
+            manual.UpPad = config.ShiftUpPad;
+            manual.DownPad = config.ShiftDownPad;
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
@@ -190,7 +197,7 @@ namespace DriftPhysics
         void OnTick(object sender, EventArgs e)
         {
             DriftFx.NewFrame();
-            PadInput.Update(config.MenuPad, config.NitroPad, config.CarCameraPad);
+            PadInput.Update(config.MenuPad, config.NitroPad, config.CarCameraPad, config.ShiftUpPad, config.ShiftDownPad);
             if (applyPending)
             {
                 applyPending = false;
@@ -232,6 +239,7 @@ namespace DriftPhysics
             bool vanilla = mode == DriveMode.Vanilla;
             bool physics = hasCar && !vanilla;
             policeBumpFix.Update(!vanilla);
+            manual.Update(PlayerCar(), replay.PlayerGear, MenuOpen);
             audio.Update();
             UpdateBlend(hasCar);
             state.DriftBlend = driftBlend;
@@ -295,7 +303,8 @@ namespace DriftPhysics
                 telemetry.AimGame = Function.Call<bool>(Hash.IS_CONTROL_PRESSED, 0, (int)Control.VehicleAim);
                 telemetry.DriveBy = Function.Call<bool>(Hash.IS_PED_DOING_DRIVEBY, Game.Player.Character);
             }
-            carCamera.PadTaken = PadActions.HasDpad(config.CarCameraPad) || (nitro.On && !replay.Playing && PadActions.HasDpad(config.NitroPad));
+            carCamera.PadTaken = PadActions.HasDpad(config.CarCameraPad) || (manual.Shifting && (PadActions.HasDpad(config.ShiftUpPad) || PadActions.HasDpad(config.ShiftDownPad)))
+                || (nitro.On && !replay.Playing && PadActions.HasDpad(config.NitroPad));
             carCamera.Update(state.Vehicle, MenuOpen);
             CarShot shown = carCamera.ShownShot;
             bool dashCam = carCamera.Active && shown == CarShot.DashCam;
@@ -315,6 +324,8 @@ namespace DriftPhysics
             nitroFx.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
             telemetry.PoliceBumpFix = policeBumpFix.Active;
+            telemetry.ManualGear = manual.Gear;
+            telemetry.RevCut = manual.Cutting;
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
             // Before the nitro flames, which are particles on the car too.
@@ -335,7 +346,10 @@ namespace DriftPhysics
             menu.Process();
         }
 
-        /// <summary>Notifies of sound files that failed to load, settings that could not be saved, and once of RealisticNitro running.</summary>
+        /// <summary>
+        /// Notifies of sound files that failed to load, settings that could not be saved, and once each of RealisticNitro
+        /// running and of manual transmission set in the INI but unable to work.
+        /// </summary>
         void PostMessages()
         {
             if (audio.Messages.Count > audioMessages)
@@ -347,6 +361,11 @@ namespace DriftPhysics
             {
                 Notify("~r~settings not saved:~w~ " + saver.Error);
                 saver.Error = null;
+            }
+            if (!manualWarned && manual.On && (manual.OtherFound || manual.Unsupported))
+            {
+                manualWarned = true;
+                Notify("manual transmission " + (manual.OtherFound ? "~r~off~w~: remove Manual Transmission (Gears.asi) to use it" : "~r~not supported~w~ in this game version"));
             }
             // RealisticNitro posts its level to the script AppDomain each frame the player is in a vehicle.
             if (!realisticNitroWarned && AppDomain.CurrentDomain.GetData("RealisticNitro.LevelFrame") != null)
@@ -485,6 +504,8 @@ namespace DriftPhysics
             m.AddChoice("Mode",
                 "Grip: stability assist and grip balance. Drift: drift assist, drift set, and less downforce when sideways. Adaptive: grip until a drift entry, then drift until the slide ends or the throttle is lifted. Vanilla: the game's physics, with every assist off.",
                 Enum.GetNames(typeof(DriveMode)), () => (int)mode, i => SetMode((DriveMode)i));
+            m.AddChoice("Transmission", "Auto: the game's gearbox. Manual: shift up and down on the shift keys.", new[] { "Auto", "Manual" },
+                () => manual.On && !manual.Unsupported && !manual.OtherFound ? 1 : 0, i => SetTransmission(i == 1));
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
             // The gauge can be set in the INI without being installed.
@@ -542,6 +563,8 @@ namespace DriftPhysics
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             AddAuraTestItems(m.AddMenu("Aura test", "Tests for drawing the aura. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
+            m.AddAction(() => "Gearbox state", "Shows whether manual transmission's hold on the game's gearbox is active, and the game code it found.",
+                () => Notify(manual.Report()), false);
             m.AddAction(() => "Dump game code", "Writes the game executable's memory to a file.", DumpGameCode, false);
             m.AddAction(() => "Survey vanilla handling", "Writes every vanilla vehicle's class, size, and handling to a file. Run on foot.", Survey, false);
         }
@@ -1204,6 +1227,17 @@ namespace DriftPhysics
         {
             airControl.On = on;
             Notify("air control limit " + OnOff(on));
+        }
+
+        void SetTransmission(bool manualOn)
+        {
+            if (manualOn && !manual.Prepare())
+            {
+                Notify("manual transmission " + (manual.OtherFound ? "~r~off~w~: remove Manual Transmission (Gears.asi) to use it" : "~r~not supported~w~ in this game version"));
+                return;
+            }
+            manual.On = manualOn;
+            Save("Transmission", "Mode", manualOn ? "Manual" : "Auto");
         }
 
         void SetPoliceBumpFix(bool on)

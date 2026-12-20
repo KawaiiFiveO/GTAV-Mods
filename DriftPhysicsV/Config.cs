@@ -14,6 +14,7 @@ namespace DriftPhysics
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CarCameraKey, CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
         public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey;
+        public Keys ShiftUpKey, ShiftDownKey;
         /// <summary>Gamepad combinations count only when their last button is pressed last.</summary>
         public bool PadComboOrder;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
@@ -21,7 +22,7 @@ namespace DriftPhysics
 
         /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
         public Control[] MenuPad = Array.Empty<Control>(), NitroPad = Array.Empty<Control>();
-        public Control[] CarCameraPad = Array.Empty<Control>();
+        public Control[] ShiftUpPad = Array.Empty<Control>(), ShiftDownPad = Array.Empty<Control>(), CarCameraPad = Array.Empty<Control>();
 
         public IniFile Ini;
 
@@ -58,6 +59,8 @@ namespace DriftPhysics
                 OverlayKey = GetKey(ini, "Overlay", Keys.None),
                 LogKey = GetKey(ini, "Log", Keys.F10),
                 MarkKey = GetKey(ini, "Mark", Keys.Control | Keys.F10),
+                ShiftUpKey = GetKey(ini, "ShiftUp", Keys.OemCloseBrackets),
+                ShiftDownKey = GetKey(ini, "ShiftDown", Keys.OemOpenBrackets),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
                 WipersKey = GetKey(ini, "Wipers", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
@@ -100,6 +103,8 @@ namespace DriftPhysics
 
             s.MenuPad = GetPad(ini, "MenuPad", "");
             s.NitroPad = GetPad(ini, "NitroPad", "ScriptRT+ScriptRDown");
+            s.ShiftUpPad = GetPad(ini, "ShiftUpPad", "ScriptPadUp");
+            s.ShiftDownPad = GetPad(ini, "ShiftDownPad", "ScriptPadDown");
             s.CarCameraPad = GetPad(ini, "CarCameraPad", "");
             s.PadComboOrder = ini.GetValue("Keys", "PadComboOrder", false);
 

@@ -183,6 +183,8 @@ namespace DriftPhysics
         /// <summary>Playing the replay cars alone: the player's car waits, frozen, where it is.</summary>
         bool layersOnly;
         public bool LayersOnly => Playing && layersOnly;
+        /// <summary>Gear recorded for the player's car this frame of a replay; -1 for none.</summary>
+        public int PlayerGear { get; private set; } = -1;
         /// <summary>Length of what plays: the take, or the longest replay car's take.</summary>
         float PlayLength => layersOnly ? LayersLength : TakeLength;
         float LayersLength
@@ -1355,6 +1357,7 @@ namespace DriftPhysics
         public void SetInputs(VehicleState state, Nitro nitro)
         {
             nitro.HeldOverride = null;
+            PlayerGear = -1;
             if (!Playing)
             {
                 return;
@@ -1373,6 +1376,7 @@ namespace DriftPhysics
                 return;
             }
             ReplayFrame f = Sample(time);
+            PlayerGear = f.Gear;
             state.SteerInput = f.Steer;
             state.ThrottleInput = f.Throttle;
             state.BrakeInput = f.Brake;

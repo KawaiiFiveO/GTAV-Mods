@@ -32,6 +32,10 @@ namespace DriftPhysics
         public string ModeName = "Grip", AdaptiveTrigger = "";
         /// <summary>Police bump fix is active; set by the script each frame.</summary>
         public bool PoliceBumpFix;
+        /// <summary>Manual transmission's gear, -1 when off; set by the script each frame.</summary>
+        public int ManualGear = -1;
+        /// <summary>Manual transmission's rev limiter is cutting the throttle; set by the script each frame.</summary>
+        public bool RevCut;
         /// <summary>
         /// Nitro's gamepad binding: each button held, as 0 and 1 in its order; whether it counts; a gamepad as last
         /// input; drive-by aim held, and as the game sees it after the mod's disabling; and the player doing a drive-by.
@@ -121,7 +125,7 @@ namespace DriftPhysics
                 text.Add($"Slip  {s.SlipAngle,6:F1} deg   yaw {s.YawRate,6:F1} deg/s{(s.InAir ? "  ~y~AIR~w~" : "")}");
                 text.Add($"Steer in {s.SteerInput,5:F2}  wheel {s.SteeringAngle,5:F1} deg");
                 text.Add($"In  thr {s.ThrottleInput:F2} brk {s.BrakeInput:F2} hb {(s.HandbrakeInput ? 1 : 0)}");
-                text.Add($"Car thr {s.Throttle:F2} brk {s.Brake:F2} gear {s.Gear} next {s.NextGear} clutch {s.Clutch:F2} rpm {s.Rpm:F2}  turbo {(s.TurboInstalled ? s.Turbo.ToString("F2", Inv) : "none")}");
+                text.Add($"Car thr {s.Throttle:F2} brk {s.Brake:F2} gear {s.Gear} next {s.NextGear}{(ManualGear >= 0 ? " manual " + ManualGear : "")} clutch {s.Clutch:F2} rpm {s.Rpm:F2}  turbo {(s.TurboInstalled ? s.Turbo.ToString("F2", Inv) : "none")}");
                 text.Add($"Drive wheels {s.WheelSpeed * 3.6f,6:F1} km/h  spin {(s.WheelSpeed - s.LocalVelocity.Y) * 3.6f,6:F1}");
                 // A trainer's top speed stays on the car through handling changes.
                 string limit = float.IsNaN(s.TopSpeedLimit) ? "?" : s.TopSpeedLimit < 0f ? "none"
@@ -253,7 +257,7 @@ namespace DriftPhysics
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
                 "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum", "da_momentum_turn",
                 "air_on", "air_active", "air_removed_pitch", "air_removed_roll", "air_removed_yaw",
-                "mode", "drift_blend", "adaptive_trigger", "sa_active", "sa_pulse", "sa_grip_factor", "gb_front_factor", "edge_trim", "edge_limit", "edge_damp_rate", "edge_fade", "ds_active", "ds_drive_bias_front", "df_factor", "rain_level", "power", "power_boost", "police_bump_fix", "next_gear", "clutch", "nitro_buttons", "nitro_pad", "pad_last", "aim_held", "aim_game", "driveby",
+                "mode", "drift_blend", "adaptive_trigger", "sa_active", "sa_pulse", "sa_grip_factor", "gb_front_factor", "edge_trim", "edge_limit", "edge_damp_rate", "edge_fade", "ds_active", "ds_drive_bias_front", "df_factor", "rain_level", "power", "power_boost", "police_bump_fix", "next_gear", "clutch", "manual_gear", "rev_cut", "nitro_buttons", "nitro_pad", "pad_last", "aim_held", "aim_game", "driveby",
             };
             foreach (string w in VehicleState.WheelNames)
             {
@@ -319,7 +323,7 @@ namespace DriftPhysics
             DriftSetResult ds = driftSet.Player;
             Add(ModeName.ToLowerInvariant()); Add(s.DriftBlend); Add(AdaptiveTrigger); Add(sa.Active ? 1 : 0); Add(sa.Pulse); Add(sa.GripFactor); Add(sa.FrontFactor); Add(sa.EdgeTrim); Add(sa.EdgeLimit); Add(sa.EdgeDampRate); Add(sa.EdgeFade);
             Add(ds.Active ? 1 : 0); Add(ds.DriveBiasFront); Add(ds.DownforceFactor); Add(Function.Call<float>((Hash)0x96695E368AD855F3)); // GET_RAIN_LEVEL
-            Add(power.Power); Add(power.Boost); Add(PoliceBumpFix ? 1 : 0); Add(s.NextGear); Add(s.Clutch);
+            Add(power.Power); Add(power.Boost); Add(PoliceBumpFix ? 1 : 0); Add(s.NextGear); Add(s.Clutch); Add(ManualGear); Add(RevCut ? 1 : 0);
             Add(NitroButtons); Add(NitroPad ? 1 : 0); Add(PadLast ? 1 : 0); Add(AimHeld ? 1 : 0); Add(AimGame ? 1 : 0); Add(DriveBy ? 1 : 0);
             foreach (WheelState w in s.Wheels)
             {
