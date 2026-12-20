@@ -12,7 +12,9 @@ using GTA.UI;
 
 namespace DriftPhysics
 {
-    /// <summary>A take played by a replay car, beside the player's car, with the DriftFX palette it shows in playback.</summary>
+    /// <summary>
+    /// A take played by a replay car, beside the player's car, with the DriftFX palette and aura it shows in playback.
+    /// </summary>
     sealed class ReplayLayer
     {
         public List<ReplayFrame> Take;
@@ -36,6 +38,10 @@ namespace DriftPhysics
                 fx?.SetPalette(value);
             }
         }
+
+        /// <summary>Aura's style and color in playback; null for the player's.</summary>
+        public AuraStyle? AuraStyle;
+        public AuraColor? AuraColor;
 
         public float Length => Take[Take.Count - 1].Time;
         public Vehicle Vehicle => Car != null && Car.Usable ? Car.Car : null;
@@ -138,6 +144,8 @@ namespace DriftPhysics
             if (fx != null && Vehicle != null)
             {
                 fx.SetFull(full);
+                fx.AuraStyle = AuraStyle;
+                fx.AuraColor = AuraColor;
                 fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, tail);
             }
         }
@@ -189,6 +197,9 @@ namespace DriftPhysics
         readonly AuraTrigger trigger = new AuraTrigger(new Random()), playerTrigger;
         readonly Func<bool> auraOn;
         float minSlipSpeed;
+        /// <summary>Aura's style and color in place of the player's; null for the player's.</summary>
+        public AuraStyle? AuraStyle;
+        public AuraColor? AuraColor;
 
         /// <summary>
         /// Lighter than the player's, unless full: the main replay car's; with the player's choices from the menu, and the
@@ -231,6 +242,14 @@ namespace DriftPhysics
             fx.ShowTrails = trails;
             fx.Update(state, has, drift, nearMiss, air, f.Nitro, false);
             aura.Follow(playerAura);
+            if (AuraStyle.HasValue)
+            {
+                aura.Style = AuraStyle.Value;
+            }
+            if (AuraColor.HasValue)
+            {
+                aura.ColorChoice = AuraColor.Value;
+            }
             trigger.Follow(playerTrigger);
             float dt = Game.LastFrameTime;
             float level = trigger.Update(dt, has, drift.Active, f.Nitro, has ? state.Speed : 0f, false, tail);

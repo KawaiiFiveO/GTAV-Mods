@@ -23,6 +23,8 @@ namespace DriftPhysics
         /// <summary>For a submenu built each time it opens: what builds it, and whether to build it again now.</summary>
         Action<DriftMenu> builder;
         bool rebuild;
+        /// <summary>A submenu of this one opened, so the next build keeps the selected line on the way back.</summary>
+        bool childShown;
 
         /// <summary>The subtitle shows in capitals, after prefix as it is.</summary>
         public DriftMenu(string subtitle, string prefix = "") : this(prefix + subtitle.ToUpperInvariant(), new ObjectPool())
@@ -62,7 +64,11 @@ namespace DriftPhysics
             item.Title = title;
             item.Description = description;
             // The submenu's items are in step in its first frame too.
-            sub.menu.Shown += (sender, e) => sub.Sync();
+            sub.menu.Shown += (sender, e) =>
+            {
+                childShown = true;
+                sub.Sync();
+            };
             submenus.Add(sub);
             if (on != null)
             {
@@ -96,8 +102,7 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// An item that opens a submenu whose items build adds each time it opens, and after Rebuild; build adds toggles,
-        /// choices, and actions, not submenus.
+        /// An item that opens a submenu whose items build adds each time it opens, and after Rebuild.
         /// </summary>
         public void AddBuiltMenu(string title, string description, Action<DriftMenu> build, Func<string> alt = null)
         {
@@ -105,7 +110,11 @@ namespace DriftPhysics
             NativeSubmenuItem item = menu.AddSubMenu(sub.menu, Arrows);
             item.Title = title;
             item.Description = description;
-            sub.menu.Shown += (sender, e) => sub.Build(false);
+            sub.menu.Shown += (sender, e) =>
+            {
+                sub.Build(sub.childShown);
+                sub.childShown = false;
+            };
             submenus.Add(sub);
             if (alt != null)
             {
@@ -129,12 +138,27 @@ namespace DriftPhysics
             rebuild = false;
             menu.Clear();
             syncs.Clear();
+            foreach (DriftMenu sub in submenus)
+            {
+                sub.Discard();
+            }
+            submenus.Clear();
             builder(this);
             if (keepSelection && menu.Items.Count > 0)
             {
                 menu.SelectedIndex = Math.Max(0, Math.Min(selected, menu.Items.Count - 1));
             }
             Sync();
+        }
+
+        /// <summary>Takes this menu and its submenus out of the pool, for a submenu from an earlier build.</summary>
+        void Discard()
+        {
+            pool.Remove(menu);
+            foreach (DriftMenu sub in submenus)
+            {
+                sub.Discard();
+            }
         }
 
         /// <summary>Text cut to at most max characters, ending in "..." when cut, so it fits beside what an item shows at its right.</summary>

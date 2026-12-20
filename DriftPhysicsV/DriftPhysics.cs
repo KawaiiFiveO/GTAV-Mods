@@ -1024,8 +1024,8 @@ namespace DriftPhysics
                 on => Save("Replay", "KeepDriver", replay.KeepDriver = on));
         }
 
-        /// <summary>Characters that fit on a menu line: beside a list entry's text, a checkbox, and a choice.</summary>
-        const int FileListWidth = 38, CheckWidth = 32, ChoiceWidth = 20;
+        /// <summary>Characters that fit on a menu line: beside a list entry's text, and a checkbox or a submenu's arrows.</summary>
+        const int FileListWidth = 38, CheckWidth = 32;
 
         /// <summary>A take's name with its car after it, the name cut to fit.</summary>
         static string CarTitle(string name, string car, int width)
@@ -1091,7 +1091,7 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>Replay car settings: the main car and each car's colors, the other cars' effects, and recording with them.</summary>
+        /// <summary>Replay car settings: the main car, each car's colors and aura, the other cars' effects, and recording with them.</summary>
         void BuildLayerSettings(DriftMenu m)
         {
             string[] palettes = driftFx.PaletteNames;
@@ -1107,8 +1107,13 @@ namespace DriftPhysics
                 {
                     ReplayLayer layer = replay.Layers[i];
                     string car = layer.Look?.Name ?? "";
-                    m.AddChoice(DriftMenu.Fit($"{i + 1}: " + (car.Length > 0 ? car + " - " : "") + layer.Name, ChoiceWidth),
-                        $"DriftFX colors for {layer.Name}" + (car.Length > 0 ? $", in the {car}." : "."), palettes, () => layer.Palette, p => layer.Palette = p);
+                    DriftMenu c = m.AddMenu(DriftMenu.Fit($"{i + 1}: " + (car.Length > 0 ? car + " - " : "") + layer.Name, CheckWidth),
+                        $"DriftFX colors and aura for {layer.Name}" + (car.Length > 0 ? $", in the {car}." : "."));
+                    c.AddChoice("DriftFX colors", "Colors of this car's DriftFX.", palettes, () => layer.Palette, p => layer.Palette = p);
+                    c.AddChoice("Aura style", "Yours: the style in Drift effects > Aura.", new[] { "Yours" }.Concat(Enum.GetNames(typeof(AuraStyle))).ToArray(),
+                        () => layer.AuraStyle.HasValue ? (int)layer.AuraStyle.Value + 1 : 0, s => layer.AuraStyle = s == 0 ? (AuraStyle?)null : (AuraStyle)(s - 1));
+                    c.AddChoice("Aura color", "Yours: the color in Drift effects > Aura.", new[] { "Yours" }.Concat(Enum.GetNames(typeof(AuraColor))).ToArray(),
+                        () => layer.AuraColor.HasValue ? (int)layer.AuraColor.Value + 1 : 0, s => layer.AuraColor = s == 0 ? (AuraColor?)null : (AuraColor)(s - 1));
                 }
                 m.AddChoice("Other cars' DriftFX", "DriftFX on the other replay cars.", new[] { "Light", "None" },
                     () => replay.OthersFx ? 0 : 1, i => Save("Replay", "OtherCarEffects", (replay.OthersFx = i == 0) ? "Light" : "None"));
