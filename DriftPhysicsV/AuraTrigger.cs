@@ -89,16 +89,24 @@ namespace DriftPhysics
             parkedAt = stillTime + Between(ParkedWaitMin, ParkedWaitMax);
         }
 
-        /// <summary>A replay car's triggers: the player's switches and settings, with no parked trigger.</summary>
+        /// <summary>A replay car's triggers: the player's switches and settings.</summary>
         public void Follow(AuraTrigger player)
         {
             Combo = player.Combo;
+            Parked = player.Parked;
             Tailing = player.Tailing;
+            Chase = player.Chase;
             Chains = player.Chains;
             Always = player.Always;
-            Parked = Chase = false;
             ComboWindow = player.ComboWindow;
             ComboHold = player.ComboHold;
+            ParkedWaitMin = player.ParkedWaitMin;
+            ParkedWaitMax = player.ParkedWaitMax;
+            ParkedShowMin = player.ParkedShowMin;
+            ParkedShowMax = player.ParkedShowMax;
+            ChaseSpeed = player.ChaseSpeed;
+            ChaseLeadSpeed = player.ChaseLeadSpeed;
+            ChaseGap = player.ChaseGap;
             ChainBreak = player.ChainBreak;
             ChainMin = player.ChainMin;
             ChainChance = player.ChainChance;

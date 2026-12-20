@@ -59,7 +59,7 @@ namespace DriftPhysics
         public bool On;
         /// <summary>Test: the aura at full level on the car the camera shows.</summary>
         public bool Test;
-        /// <summary>Extra text shown at the top of the screen with the measurements; null for none.</summary>
+        /// <summary>Extra text shown at the top of the screen with the measurements, its lines split at ~n~; null for none.</summary>
         public string Info;
         /// <summary>The measurements and Info at the top of the screen, with the test or Info.</summary>
         public bool Readout;
@@ -111,6 +111,8 @@ namespace DriftPhysics
         readonly List<AuraWisp> drawn = new List<AuraWisp>();
         int carHandle;
         float level;
+        /// <summary>Aura's level, faded, 0 to 1.</summary>
+        public float Level => level;
 
         readonly InputArgument[] args = new InputArgument[24];
         /// <summary>Each AuraStyle's sheet textures, and their cores.</summary>
@@ -130,7 +132,7 @@ namespace DriftPhysics
         double windowStart, scriptTime;
         int windowFrames;
         float fps, scriptMs;
-        readonly TextElement text = new TextElement("", new PointF(500f, 30f), 0.32f, Color.White, GTA.UI.Font.ChaletLondon) { Shadow = true, Outline = true };
+        readonly ReadoutText text = new ReadoutText(new PointF(500f, 30f));
 
         public void Load(IniFile ini)
         {
@@ -181,14 +183,13 @@ namespace DriftPhysics
             DrawInfo();
         }
 
-        /// <summary>With the test or Info: the measurements, and Info, at the top of the screen.</summary>
+        /// <summary>With the test or Info: the measurements, and Info's lines, at the top of the screen.</summary>
         void DrawInfo()
         {
             if (Readout && (Test || Info != null))
             {
-                text.Caption = $"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles, {DriftFx.FrameTriangles}"
-                    + (Info != null ? "   " + Info : "");
-                text.Draw();
+                text.Draw($"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles"
+                    + "~n~" + DriftFx.FrameTriangles + (Info != null ? "~n~" + Info : ""));
             }
         }
 

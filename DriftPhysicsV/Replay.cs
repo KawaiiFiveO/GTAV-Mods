@@ -1150,6 +1150,50 @@ namespace DriftPhysics
         float TailOf(Vehicle own, Vehicle lead) => TailOf(own, lead, TailGap);
 
         /// <summary>
+        /// Chase's level for own, by trigger's ChaseLevelOf: behind any car but those leftOut, both fast, the highest; 0
+        /// below ChaseSpeed, with no search. leftOut can be null.
+        /// </summary>
+        public static float ChaseOf(Vehicle own, AuraTrigger trigger, Func<Vehicle, bool> leftOut)
+        {
+            float speed = own.Speed;
+            if (speed < trigger.ChaseSpeed)
+            {
+                return 0f;
+            }
+            float level = 0f;
+            foreach (Vehicle lead in World.GetNearbyVehicles(own.Position, trigger.ChaseGap + 10f))
+            {
+                if (lead.Handle != own.Handle && lead.Exists() && !lead.IsDead && (leftOut == null || !leftOut(lead)))
+                {
+                    level = Math.Max(level, trigger.ChaseLevelOf(speed, lead.Speed, TailOf(own, lead, trigger.ChaseGap)));
+                }
+            }
+            return level;
+        }
+
+        /// <summary>The take's speed at the replay time, m/s, while it plays on the player's car; else null.</summary>
+        public float? TakeSpeed => Playing && !layersOnly ? Sample(time).Velocity.Length() : (float?)null;
+
+        /// <summary>Each replay car's aura readout in playback, one line each, after its number; null when not playing.</summary>
+        public string LayerAuraReadout()
+        {
+            if (!Playing)
+            {
+                return null;
+            }
+            var lines = new List<string>();
+            for (int i = 0; i < Layers.Count; i++)
+            {
+                string readout = Layers[i].AuraReadout;
+                if (readout != null)
+                {
+                    lines.Add((i + 1).ToString(CultureInfo.InvariantCulture) + ": " + readout);
+                }
+            }
+            return lines.Count > 0 ? string.Join("~n~", lines) : null;
+        }
+
+        /// <summary>
         /// The replay cars' DriftFX, light trails, and auras during playback; after the player's, which come first.
         /// </summary>
         public void UpdateLayerFx()

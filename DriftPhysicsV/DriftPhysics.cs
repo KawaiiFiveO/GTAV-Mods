@@ -553,10 +553,21 @@ namespace DriftPhysics
             Vehicle own = hasCar ? state.Vehicle : NearLastCar();
             float tail = replay.TailLevel(own, drifting);
             float chase = hasCar && auraFx.On && auraTrigger.Chase ? ChaseLevel(own) : 0f;
-            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, own != null ? own.Speed : 0f, own != null, tail, chase);
-            auraFx.Info = auraFx.On && auraFx.Readout && !auraFx.Test
-                ? $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   chain {auraTrigger.ChainLevel:F2}"
-                : null;
+            // No parked trigger while the player's car waits frozen for the replay cars. Playing a take, it's parked by the
+            // take's speed, so a paused replay isn't parked.
+            bool near = own != null && !replay.LayersOnly;
+            float speed = own == null ? 0f : replay.TakeSpeed ?? own.Speed;
+            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, speed, near, tail, chase);
+            if ((auraFx.On || auraTrigger.Always) && auraFx.Readout && !auraFx.Test)
+            {
+                string layers = replay.LayerAuraReadout();
+                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   chain {auraTrigger.ChainLevel:F2}"
+                    + (layers != null ? "~n~" + layers : "");
+            }
+            else
+            {
+                auraFx.Info = null;
+            }
             if (auraFx.Test)
             {
                 auraFx.Update(carCamera.Subject ?? state.Vehicle, 1f, dt);
@@ -567,27 +578,8 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>
-        /// Chase's level for the player's car, own: behind any car but a replay car, both fast, the highest; 0 below
-        /// ChaseSpeed, with no search.
-        /// </summary>
-        float ChaseLevel(Vehicle own)
-        {
-            float speed = own.Speed;
-            if (speed < auraTrigger.ChaseSpeed)
-            {
-                return 0f;
-            }
-            float level = 0f;
-            foreach (Vehicle lead in World.GetNearbyVehicles(own.Position, auraTrigger.ChaseGap + 10f))
-            {
-                if (lead.Handle != own.Handle && lead.Exists() && !lead.IsDead && !replay.IsReplayCar(lead))
-                {
-                    level = Math.Max(level, auraTrigger.ChaseLevelOf(speed, lead.Speed, Replay.TailOf(own, lead, auraTrigger.ChaseGap)));
-                }
-            }
-            return level;
-        }
+        /// <summary>Chase's level for the player's car, own: behind any car but a replay car; any car while it plays a take, as replay cars.</summary>
+        float ChaseLevel(Vehicle own) => Replay.ChaseOf(own, auraTrigger, replay.TakeSpeed.HasValue ? null : (Func<Vehicle, bool>)replay.IsReplayCar);
 
         /// <summary>The player's last car, while the player stands within the aura's reach of it; else null.</summary>
         Vehicle NearLastCar()

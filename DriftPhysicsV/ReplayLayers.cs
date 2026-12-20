@@ -43,6 +43,9 @@ namespace DriftPhysics
         public AuraStyle? AuraStyle;
         public AuraColor? AuraColor;
 
+        /// <summary>Aura's levels for the readout, from its last frame in playback; null with no effects.</summary>
+        public string AuraReadout => fx?.AuraReadout;
+
         public float Length => Take[Take.Count - 1].Time;
         public Vehicle Vehicle => Car != null && Car.Usable ? Car.Car : null;
 
@@ -183,7 +186,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// DriftFX on a replay car, with its own measurement and drift and jump detection, and the take's inputs in place of the
-    /// player's; light trails and its aura come with it. Near misses aren't detected; its aura has no parked trigger.
+    /// player's; light trails and its aura come with it. Near misses aren't detected.
     /// </summary>
     sealed class LayerFx
     {
@@ -223,6 +226,11 @@ namespace DriftPhysics
 
         public bool Drifting => drift.Active;
 
+        /// <summary>Aura's level, its triggers' levels, and whether it's shown, from the last frame.</summary>
+        public string AuraReadout =>
+            $"aura {aura.Level:F2}   {shownAs}   combo {trigger.ComboLevel:F2}   parked {trigger.ParkedLevel:F0}   tail {trigger.TailLevel:F2}   chase {trigger.ChaseLevel:F2}   chain {trigger.ChainLevel:F2}   drifting {drift.Active}";
+        string shownAs = "not updated";
+
         public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, OtherCarAura shown, float tail)
         {
             bool has = state.Update(car, minSlipSpeed);
@@ -253,8 +261,12 @@ namespace DriftPhysics
             }
             trigger.Follow(playerTrigger);
             float dt = Game.LastFrameTime;
-            float level = trigger.Update(dt, has, drift.Active, f.Nitro, has ? state.Speed : 0f, false, tail);
-            aura.Update(car, shown != OtherCarAura.Off && auraOn() ? level : 0f, dt);
+            bool on = auraOn();
+            float chase = has && on && shown != OtherCarAura.Off && trigger.Chase ? Replay.ChaseOf(car, trigger, null) : 0f;
+            // Parked by the take's speed, so a paused replay isn't parked.
+            float level = trigger.Update(dt, has, drift.Active, f.Nitro, f.Velocity.Length(), true, tail, chase);
+            shownAs = (shown == OtherCarAura.Off ? "off" : shown == OtherCarAura.Light ? "light" : "full") + (on ? "" : ", aura off");
+            aura.Update(car, shown != OtherCarAura.Off && on ? level : 0f, dt);
         }
 
         public void SetPalette(int palette) => fx.PaletteIndex = Math.Max(0, Math.Min(fx.PaletteNames.Length - 1, palette));

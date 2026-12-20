@@ -137,6 +137,19 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
+        public void ReplayCarsFollowEveryTriggerAndItsSettings()
+        {
+            var player = new AuraTrigger(new Random(1)) { Combo = false, Parked = false, Tailing = false, Chase = false, Chains = false };
+            var replayCar = new AuraTrigger(new Random(2));
+            replayCar.Follow(player);
+            Assert.False(replayCar.Combo || replayCar.Parked || replayCar.Tailing || replayCar.Chase || replayCar.Chains);
+            player = new AuraTrigger(new Random(1)) { ParkedWaitMin = 1f, ParkedWaitMax = 2f, ParkedShowMin = 3f, ParkedShowMax = 4f, ChaseSpeed = 5f, ChaseLeadSpeed = 6f, ChaseGap = 7f };
+            replayCar.Follow(player);
+            Assert.True(replayCar.Combo && replayCar.Parked && replayCar.Tailing && replayCar.Chase && replayCar.Chains);
+            Assert.Equal(new[] { 1f, 2f, 3f, 4f, 5f, 6f, 7f }, new[] { replayCar.ParkedWaitMin, replayCar.ParkedWaitMax, replayCar.ParkedShowMin, replayCar.ParkedShowMax, replayCar.ChaseSpeed, replayCar.ChaseLeadSpeed, replayCar.ChaseGap });
+        }
+
+        [Fact]
         public void TailingHoldsAfterTheGapOpens()
         {
             var t = new AuraTrigger(new Random(1));
