@@ -89,7 +89,7 @@ namespace DriftPhysics
         /// Most triangles sent per frame. The game's buffer for them has a fixed size and no check: on Legacy, up to 1200
         /// ran, and up to 3200 overwrote other memory and crashed the game.
         /// </summary>
-        const int MaxTriangles = 600;
+        public const int MaxTriangles = 600;
         /// <summary>
         /// Most accents, spikes, and wheel circles, of two triangles; triangles of the two wings; and most puffs drawn,
         /// of two for the outline and two for the puff.
@@ -224,8 +224,8 @@ namespace DriftPhysics
         Vector3 camera, forward, right, up;
         FxView view;
         int triangles;
-        /// <summary>Triangles sent this frame by every drawer, which share MaxTriangles.</summary>
-        static int budgetUsed;
+        /// <summary>Triangles sent this frame by every drawer, which share MaxTriangles, and those refused for lack of room.</summary>
+        static int budgetUsed, budgetRefused;
         /// <summary>A replay car's effects: the texture dictionary stays requested by the player's, which owns it.</summary>
         readonly bool sharedTextures;
 
@@ -1038,14 +1038,27 @@ namespace DriftPhysics
         {
             if (budgetUsed >= MaxTriangles)
             {
+                budgetRefused++;
                 return false;
             }
             budgetUsed++;
             return true;
         }
 
+        /// <summary>Last frame's triangles sent by every drawer, and refused.</summary>
+        public static int LastUsed { get; private set; }
+        public static int LastRefused { get; private set; }
+
+        /// <summary>The frame's triangles for the readouts, as of last frame.</summary>
+        public static string FrameTriangles => $"frame {LastUsed} of {MaxTriangles}" + (LastRefused > 0 ? $", ~r~{LastRefused} refused~s~" : "");
+
         /// <summary>Starts the shared count; call at the start of each frame, before anything draws.</summary>
-        public static void NewFrame() => budgetUsed = 0;
+        public static void NewFrame()
+        {
+            LastUsed = budgetUsed;
+            LastRefused = budgetRefused;
+            budgetUsed = budgetRefused = 0;
+        }
 
         void Set(int i, Vector3 v)
         {
@@ -1079,7 +1092,7 @@ namespace DriftPhysics
 
         void DrawInfo(bool drifting)
         {
-            text.Caption = $"{fps:F0} FPS   script {scriptMs:F2} ms   {drawn.Count} of {smoke.Puffs.Count + cloud.Count} puffs   {accents.Accents.Count} accents, last {lastEvent}   {triangles} triangles"
+            text.Caption = $"{fps:F0} FPS   script {scriptMs:F2} ms   {drawn.Count} of {smoke.Puffs.Count + cloud.Count} puffs   {accents.Accents.Count} accents, last {lastEvent}   {triangles} triangles, {FrameTriangles}"
                 + (drifting ? "   ~y~drifting" : "") + (smoke.IsBursting ? "   ~r~burst" : "") + (wind.Gust > 0.1f ? "   ~b~gust" : "") + "   ~s~trails " + Trails.Status;
             text.Position = new PointF(500f, 10f);
             text.Draw();

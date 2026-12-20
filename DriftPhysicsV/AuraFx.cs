@@ -177,7 +177,7 @@ namespace DriftPhysics
         {
             if (Readout && (Test || Info != null))
             {
-                text.Caption = $"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles"
+                text.Caption = $"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles, {DriftFx.FrameTriangles}"
                     + (Info != null ? "   " + Info : "");
                 text.Draw();
             }

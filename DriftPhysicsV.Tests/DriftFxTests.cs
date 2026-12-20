@@ -9,6 +9,25 @@ namespace DriftPhysics.Tests
         const float Dt = 1f / 60f;
 
         [Fact]
+        public void TriangleCountShowsLastFrameUsedAndRefused()
+        {
+            DriftFx.NewFrame();
+            for (int i = 0; i < DriftFx.MaxTriangles; i++)
+            {
+                Assert.True(DriftFx.TakeTriangle());
+            }
+            Assert.False(DriftFx.TakeTriangle());
+            Assert.False(DriftFx.TakeTriangle());
+            DriftFx.NewFrame();
+            Assert.Equal(DriftFx.MaxTriangles, DriftFx.LastUsed);
+            Assert.Equal(2, DriftFx.LastRefused);
+            Assert.True(DriftFx.TakeTriangle());
+            DriftFx.NewFrame();
+            Assert.Equal(1, DriftFx.LastUsed);
+            Assert.Equal(0, DriftFx.LastRefused);
+        }
+
+        [Fact]
         public void WindIsStillAtZeroScale()
         {
             var wind = new Wind(new Random(1)) { Scale = 0f };
