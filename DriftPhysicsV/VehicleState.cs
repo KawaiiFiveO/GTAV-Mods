@@ -73,8 +73,9 @@ namespace DriftPhysics
         /// <summary>Front wheel angle, degrees.</summary>
         public float SteeringAngle;
         public float Throttle, Brake;
-        public int Gear;
-        public float Rpm;
+        /// <summary>Gear the gearbox is in, and the one it's shifting to; 0 is reverse.</summary>
+        public int Gear, NextGear;
+        public float Rpm, Clutch;
         /// <summary>Turbo upgrade installed, and its current boost, 0 to 1.</summary>
         public bool TurboInstalled;
         public float Turbo;
@@ -150,7 +151,9 @@ namespace DriftPhysics
             Throttle = vehicle.ThrottlePower;
             Brake = vehicle.BrakePower;
             Gear = vehicle.CurrentGear;
+            NextGear = vehicle.NextGear;
             Rpm = vehicle.CurrentRPM;
+            Clutch = vehicle.Clutch;
             TurboInstalled = vehicle.Mods[VehicleToggleModType.Turbo].IsInstalled;
             Turbo = vehicle.Turbo;
             WheelSpeed = vehicle.WheelSpeed;
