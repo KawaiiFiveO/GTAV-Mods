@@ -25,6 +25,8 @@ namespace DriftPhysics
         bool rebuild;
         /// <summary>A submenu of this one opened, so the next build keeps the selected line on the way back.</summary>
         bool childShown;
+        /// <summary>The selected line's row on the screen, from the top of the lines shown.</summary>
+        int selectedRow;
 
         /// <summary>The subtitle shows in capitals, after prefix as it is.</summary>
         public DriftMenu(string subtitle, string prefix = "") : this(prefix + subtitle.ToUpperInvariant(), new ObjectPool())
@@ -35,6 +37,7 @@ namespace DriftPhysics
         {
             this.pool = pool;
             menu = new NativeMenu("DriftPhysicsV", name) { KeepNameCasing = true };
+            menu.SelectedIndexChanged += (sender, e) => selectedRow = e.OnScreen;
             pool.Add(menu);
         }
 
@@ -134,7 +137,7 @@ namespace DriftPhysics
 
         void Build(bool keepSelection)
         {
-            int selected = menu.SelectedIndex;
+            int selected = menu.SelectedIndex, firstShown = selected - selectedRow;
             rebuild = false;
             menu.Clear();
             syncs.Clear();
@@ -146,9 +149,26 @@ namespace DriftPhysics
             builder(this);
             if (keepSelection && menu.Items.Count > 0)
             {
-                menu.SelectedIndex = Math.Max(0, Math.Min(selected, menu.Items.Count - 1));
+                Select(Math.Max(0, Math.Min(selected, menu.Items.Count - 1)), firstShown);
             }
             Sync();
+        }
+
+        /// <summary>
+        /// Selects a line with the lines shown starting at first, as near as the list allows. Clear scrolls the list to its
+        /// top, and LemonUI scrolls only as far as a selection needs: selecting the last line to show first, then the line,
+        /// scrolls to first.
+        /// </summary>
+        void Select(int index, int first)
+        {
+            int count = menu.Items.Count, shown = menu.MaxItems;
+            first = Math.Max(0, Math.Min(Math.Min(first, index), count - shown));
+            first = Math.Max(first, index - shown + 1);
+            Sound sound = menu.SoundUpDown;
+            menu.SoundUpDown = null;
+            menu.SelectedIndex = Math.Min(count - 1, first + shown - 1);
+            menu.SelectedIndex = index;
+            menu.SoundUpDown = sound;
         }
 
         /// <summary>Takes this menu and its submenus out of the pool, for a submenu from an earlier build.</summary>
