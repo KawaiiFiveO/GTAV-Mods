@@ -337,7 +337,7 @@ namespace DriftPhysics
             return true;
         }
 
-        static bool IsKeyHeld(Keys key)
+        internal static bool IsKeyHeld(Keys key)
         {
             return Game.IsKeyPressed(key & Keys.KeyCode)
                 && ((key & Keys.Control) == 0 || Game.IsKeyPressed(Keys.ControlKey))

@@ -179,6 +179,8 @@ namespace DriftPhysics
             replay.FilesDir = Path.Combine(dataDir, "replays");
             replay.PaletteCount = driftFx.PaletteNames.Length;
             replay.BasePalette = driftFx.PaletteIndex;
+            carCamera.ToggleKey = config.CarCameraKey;
+            carCamera.TogglePad = config.CarCameraPad;
             carCamera.CloserKey = config.CameraCloserKey;
             carCamera.FartherKey = config.CameraFartherKey;
             loaded = true;

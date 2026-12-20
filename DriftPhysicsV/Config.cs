@@ -12,13 +12,14 @@ namespace DriftPhysics
     sealed class Config
     {
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
-        public Keys CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
+        public Keys CarCameraKey, CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
         public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey;
         /// <summary>Key held to fire nitro, with optional modifiers.</summary>
         public Keys NitroKey;
 
         /// <summary>Gamepad buttons held together to open the menu, and to fire nitro; empty for none.</summary>
         public Control[] MenuPad = Array.Empty<Control>(), NitroPad = Array.Empty<Control>();
+        public Control[] CarCameraPad = Array.Empty<Control>();
 
         public IniFile Ini;
 
@@ -61,6 +62,7 @@ namespace DriftPhysics
                 ReplayInstantKey = GetKey(ini, "ReplayInstant", Keys.F9),
                 ReplayTakeKey = GetKey(ini, "ReplayTake", Keys.Control | Keys.F9),
                 ReplayPlayKey = GetKey(ini, "ReplayPlay", Keys.F11),
+                CarCameraKey = GetKey(ini, "CarCamera", Keys.None),
                 CameraCloserKey = GetKey(ini, "CameraCloser", Keys.PageUp),
                 CameraFartherKey = GetKey(ini, "CameraFarther", Keys.PageDown),
                 CameraResetKey = GetKey(ini, "CameraReset", Keys.Home),
@@ -96,6 +98,7 @@ namespace DriftPhysics
 
             s.MenuPad = GetPad(ini, "MenuPad", "");
             s.NitroPad = GetPad(ini, "NitroPad", "ScriptRT+ScriptRDown");
+            s.CarCameraPad = GetPad(ini, "CarCameraPad", "");
 
             // ScriptSettings can't list sections, so read the headers directly.
             if (File.Exists(path))

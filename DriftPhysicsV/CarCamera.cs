@@ -137,6 +137,10 @@ namespace DriftPhysics
         /// <summary>Closer and farther keys' rate, as the factor per second.</summary>
         float zoomSpeed;
         public Keys CloserKey, FartherKey;
+        /// <summary>Key and gamepad buttons that turn the camera on or off in place of the game's cinematic button; None and empty for that button.</summary>
+        public Keys ToggleKey;
+        public Control[] TogglePad = Array.Empty<Control>();
+        bool toggleKeyHeld, togglePadHeld;
         /// <summary>Called when the player changes the shot, to save it.</summary>
         public Action<CarShot> ShotChanged;
 
@@ -673,7 +677,7 @@ namespace DriftPhysics
             Function.Call(Hash.SET_CINEMATIC_BUTTON_ACTIVE, false);
             buttonTaken = true;
             Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleCinCam, true);
-            if (!menuOpen && JustPressed(Control.VehicleCinCam))
+            if (TogglePressed() && !menuOpen)
             {
                 if (Active)
                 {
@@ -1613,6 +1617,22 @@ namespace DriftPhysics
         }
 
         static bool JustPressed(Control control) => Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, (int)control);
+
+        /// <summary>
+        /// A press that turns the camera on or off: ToggleKey, TogglePad with a gamepad as last input, or the game's
+        /// cinematic button for an input with neither.
+        /// </summary>
+        bool TogglePressed()
+        {
+            bool pad = Game.LastInputMethod == InputMethod.GamePad;
+            bool key = ToggleKey != Keys.None && Nitro.IsKeyHeld(ToggleKey);
+            bool buttons = TogglePad.Length > 0 && Array.TrueForAll(TogglePad, GameApi.IsControlHeld);
+            bool pressed = (key && !toggleKeyHeld) || (pad && buttons && !togglePadHeld);
+            toggleKeyHeld = key;
+            togglePadHeld = buttons;
+            bool gameButton = pad ? TogglePad.Length == 0 : ToggleKey == Keys.None;
+            return pressed || (gameButton && JustPressed(Control.VehicleCinCam));
+        }
 
         static bool IsKeyHeld(Keys key) => key != Keys.None && Game.IsKeyPressed(key & Keys.KeyCode);
 
