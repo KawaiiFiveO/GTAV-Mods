@@ -34,6 +34,8 @@ namespace DriftPhysics
         public float GaugeSwayAmount;
         /// <summary>Rev beep with the gauge from GaugeRevBeepRpm, at GaugeRevBeepVolume, falling to GaugeRevBeepSustain of it.</summary>
         public bool GaugeRevBeep;
+        /// <summary>Rev beep also without the gauge on screen.</summary>
+        public bool GaugeRevBeepAlways;
         public float GaugeRevBeepRpm, GaugeRevBeepVolume, GaugeRevBeepSustain;
         public float MinSlipSpeed;
         /// <summary>Shows the CSV log, handling dump, and handling editor in the menu, and turns on the Log and Mark keys.</summary>
@@ -83,6 +85,7 @@ namespace DriftPhysics
                 GaugeSway = ini.GetValue("Telemetry", "GaugeSway", false),
                 GaugeSwayAmount = Math.Max(0f, ini.GetValue("Telemetry", "GaugeSwayAmount", 1f)),
                 GaugeRevBeep = ini.GetValue("Telemetry", "GaugeRevBeep", false),
+                GaugeRevBeepAlways = ini.GetValue("Telemetry", "GaugeRevBeepAlways", false),
                 GaugeRevBeepRpm = ini.GetValue("Telemetry", "GaugeRevBeepRpm", 0.95f),
                 GaugeRevBeepVolume = Math.Max(0f, Math.Min(1f, ini.GetValue("Telemetry", "GaugeRevBeepVolume", 0.3f))),
                 GaugeRevBeepSustain = Math.Max(0f, Math.Min(1f, ini.GetValue("Telemetry", "GaugeRevBeepSustain", 0.6f))),

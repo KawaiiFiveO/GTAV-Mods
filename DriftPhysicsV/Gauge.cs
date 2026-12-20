@@ -131,11 +131,12 @@ namespace DriftPhysics
 
         /// <summary>
         /// Rev beep, a looped buzzer while RPM is at GaugeRevBeepRpm or above in a forward gear with the accelerator
-        /// held, while the gauge shows. Call every frame; showing is false when the gauge isn't the overlay.
+        /// held, while the gauge shows, or with GaugeRevBeepAlways. Call every frame; showing is false when the gauge isn't
+        /// the overlay.
         /// </summary>
         public void RevBeep(VehicleState s, bool showing, Config config)
         {
-            bool on = config.GaugeRevBeep && showing && s.Vehicle != null && s.Gear >= 1 && s.ThrottleInput >= BeepThrottle;
+            bool on = config.GaugeRevBeep && (showing || config.GaugeRevBeepAlways) && s.Vehicle != null && s.Gear >= 1 && s.ThrottleInput >= BeepThrottle;
             if (beepVoice != null && (!on || s.Gear != beepGear || s.Rpm < config.GaugeRevBeepRpm - BeepHysteresis || !beepVoice.Playing))
             {
                 audio.Stop(beepVoice, BeepFadeOut);

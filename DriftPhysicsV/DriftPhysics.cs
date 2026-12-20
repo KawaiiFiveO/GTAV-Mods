@@ -473,7 +473,7 @@ namespace DriftPhysics
             {
                 DriftMenu g = m.AddMenu("Gauge", "Gauge movement and rev beep.");
                 g.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, on => Save("Telemetry", "GaugeSway", config.GaugeSway = on));
-                g.AddToggle("Rev beep", "A buzzer near the rev limiter, while the gauge shows.", () => config.GaugeRevBeep, on => Save("Telemetry", "GaugeRevBeep", config.GaugeRevBeep = on));
+                g.AddToggle("Rev beep", "A buzzer near the rev limiter.", () => config.GaugeRevBeep, on => Save("Telemetry", "GaugeRevBeep", config.GaugeRevBeep = on));
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, wings, and their colors; and the aura.", () => driftFx.On));
