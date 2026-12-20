@@ -11,7 +11,7 @@ Requirements
 - GTA V Legacy, build 3725 or later
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
-- OpenIV (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
+- OpenIV with OpenIV.asi (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
 - ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders)
 
 Not compatible: Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
