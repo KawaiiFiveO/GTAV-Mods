@@ -18,7 +18,7 @@ namespace DriftPhysics
         /// <summary>Speed below which a car counts as parked, m/s.</summary>
         public const float ParkedSpeed = 0.5f;
         /// <summary>Tailing's level: full this close, m, falling to TailLeast at TailGap; and how long it holds after, s.</summary>
-        public const float TailClose = 2f, TailLeast = 0.3f, TailHold = 1f;
+        public const float TailClose = 2f, TailLeast = 0.15f, TailHold = 1f;
         /// <summary>How far ahead, then behind, a passed car's middle is from the car's, m, along its travel.</summary>
         public const float PassClear = 1f;
 

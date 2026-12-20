@@ -226,6 +226,10 @@ namespace DriftPhysics
         int triangles;
         /// <summary>Triangles sent this frame by every drawer, which share MaxTriangles, and those refused for lack of room.</summary>
         static int budgetUsed, budgetRefused;
+        /// <summary>Triangles the auras wanted this frame so far, and in all last frame, for smoke to leave room for.</summary>
+        static int auraWanted, lastAuraWanted;
+        /// <summary>Triangles smoke keeps, of what's left after its car's accents, however many the auras want.</summary>
+        public const int SmokeLeast = 120;
         /// <summary>A replay car's effects: the texture dictionary stays requested by the player's, which owns it.</summary>
         readonly bool sharedTextures;
 
@@ -878,10 +882,11 @@ namespace DriftPhysics
             AddVisible(smoke.Puffs);
             AddVisible(cloud);
             drawn.Sort((a, b) => b.Distance.CompareTo(a.Distance));
-            // Only puffs whose outline and fill both fit in what's left of the shared triangles, after this car's accents.
+            // Only puffs whose outline and fill both fit in what's left of the shared triangles, after this car's accents and
+            // the auras still to draw.
             int perPuff = Outline != SmokeOutline.Off ? 4 : 2;
             int others = 2 * (accents.Accents.Count + accents.Spikes.Count + circles.Circles.Count) + (wingFrame >= 0 ? WingTriangles : 0);
-            int most = Math.Min(MaxDrawn, Math.Max(0, (MaxTriangles - budgetUsed - others) / perPuff));
+            int most = Math.Min(MaxDrawn, SmokeRoom(MaxTriangles - budgetUsed, others, lastAuraWanted - auraWanted) / perPuff);
             if (drawn.Count > most)
             {
                 // The farthest are left out.
@@ -1045,12 +1050,28 @@ namespace DriftPhysics
             return true;
         }
 
+        /// <summary>This frame's triangles still free.</summary>
+        public static int TrianglesLeft => Math.Max(0, MaxTriangles - budgetUsed);
+
         /// <summary>Last frame's triangles sent by every drawer, and refused.</summary>
         public static int LastUsed { get; private set; }
         public static int LastRefused { get; private set; }
 
-        /// <summary>The frame's triangles for the readouts, as of last frame.</summary>
-        public static string FrameTriangles => $"frame {LastUsed} of {MaxTriangles}" + (LastRefused > 0 ? $", ~r~{LastRefused} refused~s~" : "");
+        /// <summary>The frame's triangles for the readouts, as of last frame, with the auras' wanted.</summary>
+        public static string FrameTriangles => $"frame {LastUsed} of {MaxTriangles}, auras want {lastAuraWanted}" + (LastRefused > 0 ? $", ~r~{LastRefused} refused~s~" : "");
+
+        /// <summary>An aura wants this many triangles this frame, before it's fitted; smoke leaves room for them next frame.</summary>
+        public static void AuraWants(int triangles) => auraWanted += triangles;
+
+        /// <summary>
+        /// Smoke's triangles: of left, what's free, after others, its car's accents, and up to reserve for the auras still to
+        /// draw, keeping SmokeLeast.
+        /// </summary>
+        public static int SmokeRoom(int left, int others, int reserve)
+        {
+            int room = Math.Max(0, left - others);
+            return room - Math.Max(0, Math.Min(reserve, room - SmokeLeast));
+        }
 
         /// <summary>Starts the shared count; call at the start of each frame, before anything draws.</summary>
         public static void NewFrame()
@@ -1058,6 +1079,8 @@ namespace DriftPhysics
             LastUsed = budgetUsed;
             LastRefused = budgetRefused;
             budgetUsed = budgetRefused = 0;
+            lastAuraWanted = auraWanted;
+            auraWanted = 0;
         }
 
         void Set(int i, Vector3 v)

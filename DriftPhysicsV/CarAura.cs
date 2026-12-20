@@ -351,5 +351,62 @@ namespace DriftPhysics
 
         /// <summary>A speck's base this frame, risen since it started.</summary>
         public static Vector3 SpeckAt(AuraWisp w) => w.Base + new Vector3(0f, 0f, w.Age * w.Rise);
+
+        /// <summary>
+        /// A sphere, by its center and radius, m, is at least partly in the camera's view: forward, right, and up are the
+        /// camera's axes; tanX and tanY the tangents of half its field of view across and up.
+        /// </summary>
+        public static bool InView(Vector3 center, float radius, Vector3 camera, Vector3 forward, Vector3 right, Vector3 up, float tanX, float tanY)
+        {
+            Vector3 d = center - camera;
+            float z = Vector3.Dot(d, forward);
+            if (z < -radius)
+            {
+                return false;
+            }
+            return Inside(Vector3.Dot(d, right), z, radius, tanX) && Inside(Vector3.Dot(d, up), z, radius, tanY);
+        }
+
+        /// <summary>Within both side planes at tan of half the view's angle, by the sphere's offset across and its depth.</summary>
+        static bool Inside(float across, float z, float radius, float tan)
+        {
+            float norm = (float)Math.Sqrt(1f + tan * tan);
+            return (Math.Abs(across) - z * tan) / norm <= radius;
+        }
+
+        /// <summary>
+        /// Fits pieces into left triangles, each piece's own by cost and its core pass's by coreCost: the core pass goes
+        /// first, then the farthest pieces by Distance, until the rest fit. Returns whether the core pass stays.
+        /// </summary>
+        public static bool Fit(List<AuraWisp> pieces, Func<AuraWisp, int> cost, Func<AuraWisp, int> coreCost, int left, bool core)
+        {
+            int total = 0, coreTotal = 0;
+            foreach (AuraWisp p in pieces)
+            {
+                total += cost(p);
+                coreTotal += core ? coreCost(p) : 0;
+            }
+            if (total + coreTotal <= left)
+            {
+                return core;
+            }
+            if (total > left)
+            {
+                var farthest = new List<AuraWisp>(pieces);
+                farthest.Sort((a, b) => b.Distance.CompareTo(a.Distance));
+                var dropped = new HashSet<AuraWisp>();
+                foreach (AuraWisp p in farthest)
+                {
+                    if (total <= left)
+                    {
+                        break;
+                    }
+                    dropped.Add(p);
+                    total -= cost(p);
+                }
+                pieces.RemoveAll(dropped.Contains);
+            }
+            return false;
+        }
     }
 }

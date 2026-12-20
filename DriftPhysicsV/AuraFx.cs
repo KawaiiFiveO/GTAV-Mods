@@ -38,6 +38,8 @@ namespace DriftPhysics
         static readonly float[] Rows = { 0f, 0.5f, 1f };
         /// <summary>Pieces fade out between these distances from the camera, m.</summary>
         const float NearFade = 1.5f, NearGone = 0.5f;
+        /// <summary>Room around each piece's sphere when culling, m.</summary>
+        const float ViewMargin = 0.3f;
         /// <summary>Paint lights' distance outside the car's sides, m.</summary>
         const float LightOut = 0.6f;
         /// <summary>How long to wait for driftfx.ytd to load before taking the aura's textures as missing.</summary>
@@ -96,6 +98,8 @@ namespace DriftPhysics
         public AuraFx(bool sharedTextures = false)
         {
             this.sharedTextures = sharedTextures;
+            costOf = CostOf;
+            coreCostOf = CoreCostOf;
         }
 
         /// <summary>A replay car's aura: the player's choices from the menu.</summary>
@@ -113,6 +117,15 @@ namespace DriftPhysics
         readonly List<AuraWisp> drawn = new List<AuraWisp>();
         int carHandle;
         float level;
+        /// <summary>This frame's car height, m, and sheets' lean, for the sheets' bounds and triangles.</summary>
+        float carHeight, sheetLean;
+        /// <summary>Pieces culled out of view, and left out to fit the triangles, this frame; and the core pass left out.</summary>
+        int culled, leftOut;
+        bool coreCut;
+        /// <summary>Pieces culled this frame; and, to fit the triangles, the core pass and pieces left out, null for none.</summary>
+        public int Culled => culled;
+        public string FitCut => coreCut || leftOut > 0 ? (coreCut ? "no core" : "") + (coreCut && leftOut > 0 ? ", " : "") + (leftOut > 0 ? $"{leftOut} left out" : "") : null;
+        readonly Func<AuraWisp, int> costOf, coreCostOf;
         /// <summary>Aura's level, faded, 0 to 1.</summary>
         public float Level => level;
 
@@ -171,7 +184,8 @@ namespace DriftPhysics
             level = target > level ? Math.Min(target, level + dt / RiseTime) : Math.Max(target, level - dt / (quickFall ? QuickFallTime : FallTime));
             if (!hasCar || (level <= 0f && !aura.Busy) || !LoadTextures())
             {
-                triangles = 0;
+                triangles = culled = leftOut = 0;
+                coreCut = false;
                 Measure(start);
                 DrawInfo();
                 return;
@@ -190,7 +204,8 @@ namespace DriftPhysics
         {
             if (Readout && (Test || Info != null))
             {
-                text.Draw($"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles"
+                text.Draw($"aura {level:F2}   {fps:F0} FPS   script {scriptMs:F2} ms   {aura.Wisps.Count} pieces   {triangles} triangles   {culled} culled"
+                    + (FitCut != null ? ", ~r~" + FitCut + "~s~" : "")
                     + "~n~" + DriftFx.FrameTriangles + (Info != null ? "~n~" + Info : ""));
             }
         }
@@ -262,7 +277,8 @@ namespace DriftPhysics
 
         void Draw(Vehicle car, Vector3 min, Vector3 max)
         {
-            triangles = 0;
+            triangles = culled = leftOut = 0;
+            coreCut = false;
             camera = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_COORD);
             Vector3 rotation = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_ROT, 2);
             double pitch = rotation.X * Math.PI / 180.0, yaw = rotation.Z * Math.PI / 180.0;
@@ -282,22 +298,47 @@ namespace DriftPhysics
             float lean = CarAura.Lean(Vector3.Dot(car.Velocity, frame.Forward));
             float alpha = level * Strength * Opacity;
             Color color = Colors[(int)ColorChoice], glow = Glows[(int)ColorChoice];
+            carHeight = max.Z - min.Z;
+            sheetLean = lean;
+            // A rolled camera's view fits in a square of its diagonal.
+            float tanY = (float)Math.Tan(Function.Call<float>(Hash.GET_FINAL_RENDERED_CAM_FOV) * Math.PI / 360.0), tanX = tanY * Screen.AspectRatio;
+            if (Math.Abs(rotation.Y) > 0.5f)
+            {
+                tanX = tanY = (float)Math.Sqrt(tanX * tanX + tanY * tanY);
+            }
             drawn.Clear();
             foreach (AuraWisp w in aura.Wisps)
             {
                 Vector3 at = w.Part == AuraPart.Feather ? CarAura.FeatherAt(w) : frame.At(w.Base.X, w.Base.Y, w.Base.Z);
                 w.Distance = (at - camera).Length();
-                drawn.Add(w);
+                if (alpha * CarAura.Fade(w) * Near(w.Distance) <= 0f)
+                {
+                    continue;
+                }
+                Bounds(frame, w, at, out Vector3 center, out float radius);
+                if (CarAura.InView(center, radius + ViewMargin, camera, forward, cameraRight, cameraUp, tanX, tanY))
+                {
+                    drawn.Add(w);
+                }
+                else
+                {
+                    culled++;
+                }
             }
+            int fitting = drawn.Count, wanted = 0;
+            foreach (AuraWisp w in drawn)
+            {
+                wanted += CostOf(w) + (Core && !Light ? CoreCostOf(w) : 0);
+            }
+            DriftFx.AuraWants(wanted);
+            bool core = CarAura.Fit(drawn, costOf, coreCostOf, DriftFx.TrianglesLeft, Core && !Light);
+            leftOut = fitting - drawn.Count;
+            coreCut = Core && !Light && !core;
             // Haze first, behind everything; then the rest far to near.
             drawn.Sort((a, b) => a.Part == AuraPart.Haze != (b.Part == AuraPart.Haze) ? (a.Part == AuraPart.Haze ? -1 : 1) : b.Distance.CompareTo(a.Distance));
             foreach (AuraWisp w in drawn)
             {
                 float a = alpha * CarAura.Fade(w) * Near(w.Distance);
-                if (a <= 0f)
-                {
-                    continue;
-                }
                 switch (w.Part)
                 {
                     case AuraPart.Haze:
@@ -314,16 +355,63 @@ namespace DriftPhysics
                     default:
                         int cell = CarAura.Cell(w), column = cell % Columns, row = cell / Columns;
                         float u0 = (float)column / Columns, v0 = (float)row / CellRows, u1 = u0 + 1f / Columns, v1 = v0 + 1f / CellRows;
-                        float height = CarAura.HeightNow(w) * (0.6f + 0.4f * level);
+                        float height = SheetHeight(w);
                         a *= SheetOpacity[(int)Style];
                         Sheet(frame, w, height, max.Z - min.Z, lean, sheetNames[(int)Style], u0, v0, u1, v1, color, a);
-                        if (Core && !Light)
+                        if (core)
                         {
                             Sheet(frame, w, height, max.Z - min.Z, lean, coreNames[(int)Style], u0, v0, u1, v1, glow, a);
                         }
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// A sphere around a piece this frame, at at, for culling: a sheet's up its height, curving out, swaying, and
+        /// leaning back.
+        /// </summary>
+        void Bounds(FxCar frame, AuraWisp w, Vector3 at, out Vector3 center, out float radius)
+        {
+            switch (w.Part)
+            {
+                case AuraPart.Sheet:
+                    float height = SheetHeight(w);
+                    center = at + frame.Up * (height / 2f) - frame.Forward * (sheetLean * height / 2f);
+                    radius = height / 2f * (1f + sheetLean) + w.Width / 2f + CarAura.Bulge + w.SwaySize;
+                    break;
+                case AuraPart.Haze:
+                    center = at + frame.Up * (w.Height / 2f);
+                    radius = (w.Height + w.Width) / 2f;
+                    break;
+                case AuraPart.Speck:
+                    Vector3 speck = CarAura.SpeckAt(w);
+                    center = frame.At(speck.X, speck.Y, speck.Z);
+                    radius = w.Width;
+                    break;
+                default:
+                    center = at;
+                    radius = w.Width;
+                    break;
+            }
+        }
+
+        /// <summary>A sheet's height this frame, by the level.</summary>
+        float SheetHeight(AuraWisp w) => CarAura.HeightNow(w) * (0.6f + 0.4f * level);
+
+        /// <summary>A piece's triangles, without the core pass; and the core pass's, sheets only.</summary>
+        int CostOf(AuraWisp w) => w.Part == AuraPart.Sheet ? 2 * SheetSections(SheetHeight(w), carHeight) : 2;
+        int CoreCostOf(AuraWisp w) => w.Part == AuraPart.Sheet ? CostOf(w) : 0;
+
+        /// <summary>A sheet's sections, as Sheet draws them: one up to each row below its top, and one to its top.</summary>
+        static int SheetSections(float height, float carHeight)
+        {
+            int sections = 1;
+            for (int i = 1; i < Rows.Length; i++)
+            {
+                sections += Rows[i] * carHeight < height ? 1 : 0;
+            }
+            return sections;
         }
 
         static float Near(float distance) => Math.Max(0f, Math.Min(1f, (distance - NearGone) / (NearFade - NearGone)));

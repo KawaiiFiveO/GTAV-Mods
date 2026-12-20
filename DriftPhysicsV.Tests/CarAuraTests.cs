@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DriftPhysics;
 using GTA.Math;
@@ -221,6 +222,58 @@ namespace DriftPhysics.Tests
             float before = CarAura.SpeckAt(speck).Z;
             speck.Age += 0.2f;
             Assert.True(CarAura.SpeckAt(speck).Z > before);
+        }
+
+        static readonly Vector3 North = new Vector3(0f, 1f, 0f), East = new Vector3(1f, 0f, 0f), Up = new Vector3(0f, 0f, 1f);
+
+        /// <summary>Camera at the origin looking north, 90 deg across and about 53 up.</summary>
+        static bool Seen(Vector3 center, float radius) => CarAura.InView(center, radius, Vector3.Zero, North, East, Up, 1f, 0.5f);
+
+        [Fact]
+        public void InViewKeepsWhatTheCameraSees()
+        {
+            Assert.True(Seen(new Vector3(0f, 10f, 0f), 0.1f));
+            Assert.True(Seen(new Vector3(9.9f, 10f, 0f), 0.1f));
+            Assert.False(Seen(new Vector3(0f, -5f, 0f), 1f));
+            Assert.False(Seen(new Vector3(12f, 10f, 0f), 0.5f));
+            Assert.False(Seen(new Vector3(0f, 10f, 6f), 0.5f));
+        }
+
+        [Fact]
+        public void InViewKeepsSpheresReachingIntoTheView()
+        {
+            // Out to the side and behind, by less than their radius.
+            Assert.True(Seen(new Vector3(11f, 10f, 0f), 1f));
+            Assert.True(Seen(new Vector3(0f, -0.5f, 0f), 1f));
+        }
+
+        static List<AuraWisp> Pieces(params float[] distances) => distances.Select(d => new AuraWisp { Distance = d }).ToList();
+
+        [Fact]
+        public void FitKeepsEverythingThatFits()
+        {
+            var pieces = Pieces(5f, 10f, 15f);
+            Assert.True(CarAura.Fit(pieces, p => 6, p => 6, 36, true));
+            Assert.Equal(3, pieces.Count);
+        }
+
+        [Fact]
+        public void FitLeavesOutTheCorePassFirst()
+        {
+            var pieces = Pieces(5f, 10f, 15f);
+            Assert.False(CarAura.Fit(pieces, p => 6, p => 6, 30, true));
+            Assert.Equal(3, pieces.Count);
+        }
+
+        [Fact]
+        public void FitThenLeavesOutTheFarthest()
+        {
+            var pieces = Pieces(5f, 15f, 10f, 20f);
+            Assert.False(CarAura.Fit(pieces, p => 6, p => 6, 13, true));
+            Assert.Equal(new[] { 5f, 10f }, pieces.Select(p => p.Distance).ToArray());
+            pieces = Pieces(5f, 10f);
+            CarAura.Fit(pieces, p => 6, p => 6, 0, false);
+            Assert.Empty(pieces);
         }
     }
 }

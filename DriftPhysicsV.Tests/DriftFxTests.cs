@@ -221,5 +221,20 @@ namespace DriftPhysics.Tests
 
         /// <summary>Wheel hubs in DriftSmoke's order: rear left, rear right, front left, front right.</summary>
         static Vector3[] Hubs(FxCar car) => new[] { car.At(-0.8f, -1.3f, -0.2f), car.At(0.8f, -1.3f, -0.2f), car.At(-0.8f, 1.3f, -0.2f), car.At(0.8f, 1.3f, -0.2f) };
+
+        [Fact]
+        public void SmokeLeavesRoomForTheAuras()
+        {
+            Assert.Equal(560, DriftFx.SmokeRoom(600, 40, 0));
+            Assert.Equal(320, DriftFx.SmokeRoom(600, 40, 240));
+        }
+
+        [Fact]
+        public void SmokeKeepsItsLeastWhateverTheAurasWant()
+        {
+            Assert.Equal(DriftFx.SmokeLeast, DriftFx.SmokeRoom(600, 40, 720));
+            Assert.Equal(DriftFx.SmokeLeast - 20, DriftFx.SmokeRoom(DriftFx.SmokeLeast + 20, 40, 240));
+            Assert.Equal(0, DriftFx.SmokeRoom(30, 40, 240));
+        }
     }
 }
