@@ -119,6 +119,24 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
+        public void AlwaysShowsFullWithEveryTriggerOff()
+        {
+            var t = new AuraTrigger(new Random(1)) { Combo = false, Parked = false, Tailing = false, Chase = false, Always = true };
+            Assert.Equal(1f, Run(t, 0.5f));
+            t.Always = false;
+            Assert.Equal(0f, Run(t, 0.5f));
+        }
+
+        [Fact]
+        public void ReplayCarsFollowAlways()
+        {
+            var player = new AuraTrigger(new Random(1)) { Always = true };
+            var replayCar = new AuraTrigger(new Random(2));
+            replayCar.Follow(player);
+            Assert.Equal(1f, Run(replayCar, 0.5f));
+        }
+
+        [Fact]
         public void TailingHoldsAfterTheGapOpens()
         {
             var t = new AuraTrigger(new Random(1));

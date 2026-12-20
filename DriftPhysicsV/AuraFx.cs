@@ -53,12 +53,14 @@ namespace DriftPhysics
             Color.FromArgb(0xFF, 0xA0, 0x70), Color.FromArgb(0xB0, 0xFF, 0xA0), Color.FromArgb(0xFF, 0xF0, 0xA0),
         };
 
-        /// <summary>Test: the aura at full level on the car the camera shows; and the measurements shown at the top of the screen.</summary>
+        /// <summary>Switch; [Aura] Enabled.</summary>
+        public bool On;
+        /// <summary>Test: the aura at full level on the car the camera shows.</summary>
         public bool Test;
         /// <summary>Extra text shown at the top of the screen with the measurements; null for none.</summary>
         public string Info;
-        /// <summary>Off hides the measurements and Info, as for recording a video.</summary>
-        public bool Readout = true;
+        /// <summary>The measurements and Info at the top of the screen, with the test or Info.</summary>
+        public bool Readout;
         /// <summary>A replay car's aura: the texture dictionary stays requested by the player's, which owns it.</summary>
         readonly bool sharedTextures;
         public AuraColor ColorChoice;
@@ -124,8 +126,19 @@ namespace DriftPhysics
 
         public void Load(IniFile ini)
         {
-            lightRange = CarShots.Clamp(ini.GetValue("Debug", "TestAuraLightRange", 4f), 0.1f, 50f);
-            lightIntensity = CarShots.Clamp(ini.GetValue("Debug", "TestAuraLightIntensity", 0.25f), 0f, 100f);
+            On = ini.GetValue("Aura", "Enabled", false);
+            Style = Parse(ini.GetValue("Aura", "Style", "Plasma"), AuraStyle.Plasma);
+            ColorChoice = Parse(ini.GetValue("Aura", "Color", "Purple"), AuraColor.Purple);
+            Strength = CarShots.Clamp(ini.GetValue("Aura", "Strength", 0.75f), 0.25f, 1f);
+            Particles = Parse(ini.GetValue("Aura", "Particles", "Specks"), AuraParticles.Specks);
+            Lights = Math.Max(0, Math.Min(4, ini.GetValue("Aura", "PaintLights", 3)));
+            lightRange = CarShots.Clamp(ini.GetValue("Aura", "LightRange", 4f), 0.1f, 50f);
+            lightIntensity = CarShots.Clamp(ini.GetValue("Aura", "LightIntensity", 0.25f), 0f, 100f);
+        }
+
+        static T Parse<T>(string text, T fallback) where T : struct
+        {
+            return Enum.TryParse(text.Trim(), true, out T value) && Enum.IsDefined(typeof(T), value) ? value : fallback;
         }
 
         /// <summary>

@@ -20,6 +20,10 @@ namespace DriftPhysics
         public const float TailClose = 2f, TailLeast = 0.3f, TailHold = 1f;
 
         public bool Combo = true, Parked = true, Tailing = true, Chase = true, Chains;
+        /// <summary>Full level, whatever the triggers; not saved.</summary>
+        public bool Always;
+        /// <summary>The player on foot within this distance of their last car, m, keeps its aura and its parked trigger.</summary>
+        public float Reach = 15f;
         /// <summary>
         /// Drift chains: drifts with breaks of ChainBreak s or less are one chain; after one of ChainMin s or more, the aura
         /// shows for ChainShow s with a chance of ChainChance, 0 to 1.
@@ -60,9 +64,20 @@ namespace DriftPhysics
         public float ChaseLevel => chaseLeft > 0f ? chaseLevel : 0f;
         public float ChainLevel => chainLeft > 0f ? chainLevel : 0f;
 
-        /// <summary>Settings from [Aura]; the switches are the menu's, but for DriftChains.</summary>
+        /// <summary>Settings from [Aura].</summary>
         public void Load(IniFile ini)
         {
+            Combo = ini.GetValue("Aura", "Combo", true);
+            Parked = ini.GetValue("Aura", "Parked", true);
+            Tailing = ini.GetValue("Aura", "Tailing", true);
+            Chase = ini.GetValue("Aura", "Chase", true);
+            ComboWindow = Math.Max(0f, ini.GetValue("Aura", "ComboWindow", 2f));
+            ComboHold = Math.Max(0f, ini.GetValue("Aura", "ComboHold", 1f));
+            TailGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "TailGap", 8f));
+            ChaseSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseSpeed", 150f)) / 3.6f;
+            ChaseLeadSpeed = Math.Max(0f, ini.GetValue("Aura", "ChaseLeadSpeed", 120f)) / 3.6f;
+            ChaseGap = Math.Max(TailClose + 0.5f, ini.GetValue("Aura", "ChaseGap", 15f));
+            Reach = Math.Max(0f, ini.GetValue("Aura", "OnFootReach", 15f));
             ParkedWaitMin = Math.Max(0f, ini.GetValue("Aura", "ParkedWaitMin", 10f));
             ParkedWaitMax = Math.Max(ParkedWaitMin, ini.GetValue("Aura", "ParkedWaitMax", 30f));
             ParkedShowMin = Math.Max(0.5f, ini.GetValue("Aura", "ParkedShowMin", 8f));
@@ -80,6 +95,7 @@ namespace DriftPhysics
             Combo = player.Combo;
             Tailing = player.Tailing;
             Chains = player.Chains;
+            Always = player.Always;
             Parked = Chase = false;
             ComboWindow = player.ComboWindow;
             ComboHold = player.ComboHold;
@@ -101,7 +117,7 @@ namespace DriftPhysics
             UpdateParked(dt, present && near && speed < ParkedSpeed);
             Hold(dt, tail, ref tailLevel, ref tailLeft);
             Hold(dt, chase, ref chaseLevel, ref chaseLeft);
-            float level = 0f;
+            float level = Always ? 1f : 0f;
             if (Combo)
             {
                 level = Math.Max(level, ComboLevel);

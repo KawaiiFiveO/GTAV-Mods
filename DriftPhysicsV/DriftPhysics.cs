@@ -56,10 +56,6 @@ namespace DriftPhysics
         readonly RenderTest renderTest = new RenderTest();
         readonly AuraFx auraFx = new AuraFx();
         readonly AuraTrigger auraTrigger = new AuraTrigger(new Random());
-        /// <summary>The aura shows on its triggers; a test switch until it has its own.</summary>
-        bool auraOn;
-        /// <summary>The player standing this close to their last car, m, keeps its aura and its parked trigger.</summary>
-        const float AuraReach = 15f;
         readonly Weight weight = new Weight();
         readonly RealisticPower realisticPower = new RealisticPower();
         readonly NightLookFx nightLook = new NightLookFx();
@@ -100,7 +96,7 @@ namespace DriftPhysics
             replay.Stopped += carCamera.EndReplay;
             replay.Skipped += carCamera.Cut;
             replay.CameraCarChanged += carCamera.Cut;
-            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx, palette, config.MinSlipSpeed, full, auraFx, auraTrigger, () => auraOn);
+            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx, palette, config.MinSlipSpeed, full, auraFx, auraTrigger, () => auraFx.On || auraTrigger.Always);
             replay.LayerColor = driftFx.PaletteColor;
             LoadSettings();
             menu = BuildMenu();
@@ -480,7 +476,7 @@ namespace DriftPhysics
                 g.AddToggle("Rev beep", "A buzzer near the rev limiter, while the gauge shows.", () => config.GaugeRevBeep, on => Save("Telemetry", "GaugeRevBeep", config.GaugeRevBeep = on));
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
-            AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, and wings, and their colors.", () => driftFx.On));
+            AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, wings, and their colors; and the aura.", () => driftFx.On));
             AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights, taillight glow, and coronas.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake));
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
@@ -545,7 +541,7 @@ namespace DriftPhysics
         }
 
         /// <summary>
-        /// The aura on the player's car, or on their last car while they stand within AuraReach of it, by its triggers; or
+        /// The aura on the player's car, or on their last car while they stand within reach of it, by its triggers; or
         /// the test's, at full level on the car the camera shows. Before the replay cars', which tail it.
         /// </summary>
         void UpdateAura(bool hasCar)
@@ -556,9 +552,9 @@ namespace DriftPhysics
             replay.TailGap = auraTrigger.TailGap;
             Vehicle own = hasCar ? state.Vehicle : NearLastCar();
             float tail = replay.TailLevel(own, drifting);
-            float chase = hasCar && auraOn && auraTrigger.Chase ? ChaseLevel(own) : 0f;
+            float chase = hasCar && auraFx.On && auraTrigger.Chase ? ChaseLevel(own) : 0f;
             float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, own != null ? own.Speed : 0f, own != null, tail, chase);
-            auraFx.Info = auraOn && !auraFx.Test
+            auraFx.Info = auraFx.On && auraFx.Readout && !auraFx.Test
                 ? $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tail {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   chain {auraTrigger.ChainLevel:F2}"
                 : null;
             if (auraFx.Test)
@@ -567,7 +563,7 @@ namespace DriftPhysics
             }
             else
             {
-                auraFx.Update(own, auraOn ? level : 0f, dt);
+                auraFx.Update(own, auraFx.On || auraTrigger.Always ? level : 0f, dt);
             }
         }
 
@@ -593,8 +589,8 @@ namespace DriftPhysics
             return level;
         }
 
-        /// <summary>The player's last car, while the player stands within AuraReach of it; else null.</summary>
-        static Vehicle NearLastCar()
+        /// <summary>The player's last car, while the player stands within the aura's reach of it; else null.</summary>
+        Vehicle NearLastCar()
         {
             Ped player = Game.Player.Character;
             if (player.IsDead)
@@ -602,7 +598,7 @@ namespace DriftPhysics
                 return null;
             }
             Vehicle last = Function.Call<Vehicle>(Hash.GET_PLAYERS_LAST_VEHICLE);
-            return last != null && last.Exists() && !last.IsDead && last.Position.DistanceTo(player.Position) <= AuraReach ? last : null;
+            return last != null && last.Exists() && !last.IsDead && last.Position.DistanceTo(player.Position) <= auraTrigger.Reach ? last : null;
         }
 
         void AddAuraTestItems(DriftMenu m)
@@ -612,27 +608,7 @@ namespace DriftPhysics
                 auraFx.Retry();
                 auraFx.Test = on;
             });
-            m.AddChoice("Style", "Plasma: flows up like a liquid. Aurora: slowly rising glow with brushed strands. Cloud: a softer cloud, slower and steadier.", Enum.GetNames(typeof(AuraStyle)),
-                () => (int)auraFx.Style, i => auraFx.Style = (AuraStyle)i);
-            m.AddChoice("Color", "The aura's color.", Enum.GetNames(typeof(AuraColor)), () => (int)auraFx.ColorChoice, i => auraFx.ColorChoice = (AuraColor)i);
-            var strengths = new[] { 0.25f, 0.5f, 0.75f, 1f };
-            m.AddChoice("Strength", "Opacity and paint light.", Array.ConvertAll(strengths, a => a * 100f + "%"),
-                () => Math.Max(0, Array.IndexOf(strengths, auraFx.Strength)), i => auraFx.Strength = strengths[i]);
             m.AddToggle("Core pass", "A lighter glow near the car, over the sheets.", () => auraFx.Core, on => auraFx.Core = on);
-            m.AddChoice("Particles", "White specks that rise, or dark feathers that drift around the car.", Enum.GetNames(typeof(AuraParticles)),
-                () => (int)auraFx.Particles, i => auraFx.Particles = (AuraParticles)i);
-            m.AddChoice("Paint light", "Lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and rear, 4 at the sides, front, and rear.",
-                new[] { "Off", "1", "2", "3", "4" }, () => auraFx.Lights, i => auraFx.Lights = i);
-            m.AddToggle("Triggers", "The aura on the player's car and replay cars, on the triggers below, with their levels shown.", () => auraOn, on =>
-            {
-                auraFx.Retry();
-                auraOn = on;
-            });
-            m.AddToggle("Combo", "Nitro during a drift or just after it.", () => auraTrigger.Combo, on => auraTrigger.Combo = on);
-            m.AddToggle("Parked", "Now and then while parked, with the player in the car or near it.", () => auraTrigger.Parked, on => auraTrigger.Parked = on);
-            m.AddToggle("Tailing", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => auraTrigger.Tailing = on);
-            m.AddToggle("Chase", "Close behind any car, both at high speed, as in a street race.", () => auraTrigger.Chase, on => auraTrigger.Chase = on);
-            m.AddToggle("Drift chains", "Now and then after a long chain of drifts.", () => auraTrigger.Chains, on => auraTrigger.Chains = on);
             m.AddToggle("Readout", "The aura's measurements and trigger levels at the top of the screen.", () => auraFx.Readout, on => auraFx.Readout = on);
         }
 
@@ -834,7 +810,7 @@ namespace DriftPhysics
 
         void AddDriftFxItems(DriftMenu m)
         {
-            m.AddToggle("Drift effects", "All of the effects below.", () => driftFx.On, SetDriftFx);
+            m.AddToggle("Drift effects", "Smoke, accents, wheel circles, and wings.", () => driftFx.On, SetDriftFx);
             m.AddToggle("Smoke", "Cartoon smoke in place of the game's while drifting, with bursts beside the car on near misses with traffic.", () => driftFx.ShowSmoke, on => Save("DriftFx", "Smoke", driftFx.ShowSmoke = on));
             m.AddChoice("Colors", "Custom: the colors in DriftPhysicsV.ini.", driftFx.PaletteNames, () => driftFx.PaletteIndex, i =>
             {
@@ -848,6 +824,42 @@ namespace DriftPhysics
             m.AddChoice("Accent amount", "Light: fewer accents and wheel circles, with the same smoke.", Enum.GetNames(typeof(DriftFxPreset)), () => (int)driftFx.Preset, i => Save("DriftFx", "Preset", (driftFx.Preset = (DriftFxPreset)i).ToString()));
             m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, landings, and fast corners at the edge of grip.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
             m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => Save("DriftFx", "Wings", driftFx.ShowWings = on));
+            AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, and while tailing or chasing.", () => auraFx.On));
+        }
+
+        void AddAuraItems(DriftMenu m)
+        {
+            m.AddToggle("Aura", "Light rising around the car on the triggers below.", () => auraFx.On, SetAura);
+            m.AddChoice("Style", "Plasma: flows up like a liquid. Aurora: slowly rising glow with brushed strands. Cloud: a softer cloud, slower and steadier.", Enum.GetNames(typeof(AuraStyle)),
+                () => (int)auraFx.Style, i => Save("Aura", "Style", (auraFx.Style = (AuraStyle)i).ToString()));
+            m.AddChoice("Color", "The aura's color.", Enum.GetNames(typeof(AuraColor)),
+                () => (int)auraFx.ColorChoice, i => Save("Aura", "Color", (auraFx.ColorChoice = (AuraColor)i).ToString()));
+            var strengths = new[] { 0.25f, 0.5f, 0.75f, 1f };
+            m.AddChoice("Strength", "Opacity and light on the paint.", Array.ConvertAll(strengths, a => a * 100f + "%"),
+                () => Math.Max(0, Array.IndexOf(strengths, auraFx.Strength)),
+                i => Save("Aura", "Strength", (auraFx.Strength = strengths[i]).ToString("0.0#", CultureInfo.InvariantCulture)));
+            m.AddChoice("Particles", "White specks that rise, or dark feathers that drift around the car.", Enum.GetNames(typeof(AuraParticles)),
+                () => (int)auraFx.Particles, i => Save("Aura", "Particles", (auraFx.Particles = (AuraParticles)i).ToString()));
+            m.AddChoice("Paint light", "Lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and rear, 4 at the sides, front, and rear.",
+                new[] { "Off", "1", "2", "3", "4" }, () => auraFx.Lights, i => Save("Aura", "PaintLights", (auraFx.Lights = i).ToString(CultureInfo.InvariantCulture)));
+            m.AddToggle("Combo", "Nitro during a drift or just after it.", () => auraTrigger.Combo, on => Save("Aura", "Combo", auraTrigger.Combo = on));
+            m.AddToggle("Parked", "Now and then while parked, with the player in the car or near it.", () => auraTrigger.Parked, on => Save("Aura", "Parked", auraTrigger.Parked = on));
+            m.AddToggle("Tailing", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => Save("Aura", "Tailing", auraTrigger.Tailing = on));
+            m.AddToggle("Chase", "Close behind any car, both at high speed, as in a street race.", () => auraTrigger.Chase, on => Save("Aura", "Chase", auraTrigger.Chase = on));
+            m.AddToggle("Drift chains", "Now and then after a long chain of drifts.", () => auraTrigger.Chains, on => Save("Aura", "DriftChains", auraTrigger.Chains = on));
+            m.AddToggle("Always", "The aura at full strength, with Aura on or off, until switched off. Not saved.", () => auraTrigger.Always, on =>
+            {
+                auraFx.Retry();
+                auraTrigger.Always = on;
+            });
+        }
+
+        void SetAura(bool on)
+        {
+            auraFx.Retry();
+            auraFx.On = on;
+            Save("Aura", "Enabled", on);
+            Notify("aura " + OnOff(on));
         }
 
         void SetSlidePower(bool on)
@@ -1177,7 +1189,7 @@ namespace DriftPhysics
                 {
                     testMenu.Visible = false;
                     driftFx.StopTests();
-                    auraFx.Test = auraOn = false;
+                    auraFx.Test = auraFx.Readout = false;
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();
