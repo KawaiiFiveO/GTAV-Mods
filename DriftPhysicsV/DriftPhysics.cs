@@ -67,7 +67,7 @@ namespace DriftPhysics
         /// <summary>Backfire test: time left of 2-step's shots, s; nitro's drawn flame; and the readout.</summary>
         float testSteps;
         bool testNitroFlame, backfireReadout;
-        /// <summary>Time left to show nitro's drawn flame after its offset is changed, s.</summary>
+        /// <summary>Time left to show nitro's drawn flame after a car's flame setting is changed, s.</summary>
         float offsetFlame;
         readonly ReadoutText backfireText = new ReadoutText(new System.Drawing.PointF(500f, 110f));
         readonly Weight weight = new Weight();
@@ -1047,8 +1047,9 @@ namespace DriftPhysics
             });
             m.AddChoice("Color", "The color of the exhaust flames.", Enum.GetNames(typeof(BackfireColor)),
                 () => (int)backfireFx.ColorChoice, i => Save("Backfire", "Color", (backfireFx.ColorChoice = (BackfireColor)i).ToString()));
-            m.AddChoice("Flame offset", "How far behind the exhaust pipes flames start, cm, saved for the current car. A steady flame shows for 3 s.",
+            m.AddChoice("Flame offset", "How far behind the exhaust pipes flames start, cm, saved for the current car.",
                 FlameOffsets.Select(cm => cm.ToString("+0;-0;0", CultureInfo.InvariantCulture)).ToArray(), FlameOffsetIndex, SetFlameOffset);
+            m.AddToggle("Merge flames", "One flame for exhaust tips close together, saved for the current car.", () => CarBackfire(out _)?.MergeFlames ?? false, SetMergeFlames);
             var volumes = new[] { 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f };
             m.AddChoice("Volume", "Volume of the bangs.", Array.ConvertAll(volumes, v => Math.Round(v * 100f) + "%"), () => Math.Max(0, Array.IndexOf(volumes, backfireFx.Volume)),
                 i => Save("Backfire", "Volume", (backfireFx.Volume = volumes[i]).ToString("0.0#", CultureInfo.InvariantCulture)));
@@ -1068,16 +1069,13 @@ namespace DriftPhysics
         /// <summary>The choice nearest to the current car's offset; 0 cm on foot.</summary>
         int FlameOffsetIndex()
         {
-            Vehicle own = PlayerCar();
-            float offset = own == null ? 0f : (backfireFx.SettingsOf(own, out _)?.FlameOffset ?? 0f) * 100f;
+            float offset = (CarBackfire(out _)?.FlameOffset ?? 0f) * 100f;
             return Array.IndexOf(FlameOffsets, FlameOffsets.OrderBy(cm => Math.Abs(cm - offset)).First());
         }
 
         void SetFlameOffset(int i)
         {
-            Vehicle own = PlayerCar();
-            string name = null;
-            BackfireCarSettings settings = own == null ? null : backfireFx.SettingsOf(own, out name);
+            BackfireCarSettings settings = CarBackfire(out string name);
             if (settings == null)
             {
                 return;
@@ -1086,6 +1084,27 @@ namespace DriftPhysics
             Save("Handling." + name, "Backfire.FlameOffset", settings.FlameOffset.ToString("0.0#", CultureInfo.InvariantCulture));
             backfireFx.Retry();
             offsetFlame = 3f;
+        }
+
+        void SetMergeFlames(bool on)
+        {
+            BackfireCarSettings settings = CarBackfire(out string name);
+            if (settings == null)
+            {
+                return;
+            }
+            settings.MergeFlames = on;
+            Save("Handling." + name, "Backfire.MergeFlames", on);
+            backfireFx.Retry();
+            offsetFlame = 3f;
+        }
+
+        /// <summary>The current car's backfire settings, and its handling's name; null on foot.</summary>
+        BackfireCarSettings CarBackfire(out string name)
+        {
+            Vehicle own = PlayerCar();
+            name = null;
+            return own == null ? null : backfireFx.SettingsOf(own, out name);
         }
 
         /// <summary>After backfire or 2-step is turned on: looks for the textures again, and loads the sounds.</summary>

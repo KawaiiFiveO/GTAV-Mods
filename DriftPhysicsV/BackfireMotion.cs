@@ -279,6 +279,29 @@ namespace DriftPhysics
             return true;
         }
 
+        /// <summary>
+        /// Replaces exhausts within distance, m, of each other by one in their middle, as for a single pipe on a car whose model
+        /// has two exhaust points.
+        /// </summary>
+        public static void Merge(List<Vector3> exhausts, float distance)
+        {
+            for (int i = 0; i < exhausts.Count; i++)
+            {
+                Vector3 sum = exhausts[i];
+                int count = 1;
+                for (int j = exhausts.Count - 1; j > i; j--)
+                {
+                    if ((exhausts[j] - exhausts[i]).Length() <= distance)
+                    {
+                        sum += exhausts[j];
+                        count++;
+                        exhausts.RemoveAt(j);
+                    }
+                }
+                exhausts[i] = sum / count;
+            }
+        }
+
         /// <summary>Sorts exhausts far to near from the camera, the order to draw their flames in.</summary>
         public static void SortFarFirst(List<Vector3> exhausts, Vector3 camera) =>
             exhausts.Sort((a, b) => (b - camera).LengthSquared().CompareTo((a - camera).LengthSquared()));

@@ -20,10 +20,16 @@ namespace DriftPhysics
 
         /// <summary>Where flames start, m behind the car's exhaust points; negative for in front of them.</summary>
         public float FlameOffset;
+        /// <summary>Exhaust points close together share one flame.</summary>
+        public bool MergeFlames;
 
         public static BackfireCarSettings Read(IniFile ini, string section, string prefix, BackfireCarSettings fallback)
         {
-            return new BackfireCarSettings { FlameOffset = MathUtil.Clamp(ini.GetValue(section, prefix + "FlameOffset", fallback?.FlameOffset ?? 0f), -MaxOffset, MaxOffset) };
+            return new BackfireCarSettings
+            {
+                FlameOffset = MathUtil.Clamp(ini.GetValue(section, prefix + "FlameOffset", fallback?.FlameOffset ?? 0f), -MaxOffset, MaxOffset),
+                MergeFlames = ini.GetValue(section, prefix + "MergeFlames", fallback?.MergeFlames ?? false),
+            };
         }
     }
 
@@ -40,6 +46,8 @@ namespace DriftPhysics
         const float AtlasSize = 1024f, SparkSize = 256f;
         /// <summary>Most exhausts with a flame, for the triangles of cars with many pipes.</summary>
         const int MaxExhausts = 4;
+        /// <summary>Farthest apart that exhaust points share a flame, with MergeFlames, m: over twin tips' distance, and under that of pipes at both sides.</summary>
+        const float MergeDistance = 0.3f;
         /// <summary>How far a jet's base is moved toward a camera behind it, m, so the pipe's rim doesn't cover it.</summary>
         const float RimDepth = 0.04f;
         /// <summary>A spark's length per m/s, and its least and most; and its cell's height, m, of which the streak is a tenth.</summary>
@@ -288,15 +296,19 @@ namespace DriftPhysics
             exhausts.Clear();
             foreach (string name in NitroFx.Exhausts)
             {
-                if (exhausts.Count >= MaxExhausts)
-                {
-                    return;
-                }
                 EntityBone bone = car.Bones[name];
                 if (bone.IsValid)
                 {
                     exhausts.Add(bone.Position - car.ForwardVector * carSettings.FlameOffset);
                 }
+            }
+            if (carSettings.MergeFlames)
+            {
+                BackfireMotion.Merge(exhausts, MergeDistance);
+            }
+            if (exhausts.Count > MaxExhausts)
+            {
+                exhausts.RemoveRange(MaxExhausts, exhausts.Count - MaxExhausts);
             }
         }
 

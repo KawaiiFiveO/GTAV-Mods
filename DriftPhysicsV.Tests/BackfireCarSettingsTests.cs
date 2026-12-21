@@ -37,8 +37,22 @@ namespace DriftPhysics.Tests
             {
                 PerHandling<BackfireCarSettings> cars = Load(dir, "[Backfire]\nFlameOffset = 0.0\n");
                 cars.For("FF50").FlameOffset = -0.05f;
+                cars.For("FF50").MergeFlames = true;
                 Assert.Equal(-0.05f, cars.For("FF50").FlameOffset);
                 Assert.Equal(0f, cars.For("NSX").FlameOffset);
+                Assert.True(cars.For("FF50").MergeFlames);
+                Assert.False(cars.For("NSX").MergeFlames);
+            }
+        }
+
+        [Fact]
+        public void MergeFlamesIsReadForEachCar()
+        {
+            using (var dir = new TempDir())
+            {
+                PerHandling<BackfireCarSettings> cars = Load(dir, "[Backfire]\nMergeFlames = false\n[Handling.a80]\nBackfire.MergeFlames = true\n");
+                Assert.True(cars.For("a80").MergeFlames);
+                Assert.False(cars.For("NSX").MergeFlames);
             }
         }
     }

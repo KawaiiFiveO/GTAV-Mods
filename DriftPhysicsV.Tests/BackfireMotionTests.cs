@@ -415,5 +415,20 @@ namespace DriftPhysics.Tests
             }
             Assert.Equal(0f, m.NitroLight());
         }
+
+        [Fact]
+        public void MergeJoinsTwinTipsAndKeepsPipesApart()
+        {
+            const float Distance = 0.3f;
+            // Twin tips at both sides, 10 cm apart, in any order.
+            var pipes = new List<Vector3> { new Vector3(-0.55f, -2f, 0.3f), new Vector3(0.45f, -2f, 0.3f), new Vector3(-0.45f, -2f, 0.3f), new Vector3(0.55f, -2f, 0.3f) };
+            BackfireMotion.Merge(pipes, Distance);
+            Assert.Equal(new[] { -0.5, 0.5 }, pipes.Select(p => Math.Round(p.X, 3)).OrderBy(x => x));
+            BackfireMotion.Merge(pipes, Distance);
+            Assert.Equal(2, pipes.Count);
+            var none = new List<Vector3>();
+            BackfireMotion.Merge(none, Distance);
+            Assert.Empty(none);
+        }
     }
 }
