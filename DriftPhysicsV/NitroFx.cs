@@ -30,6 +30,10 @@ namespace DriftPhysics
         public NitroSound Sound = NitroSound.Custom;
         public float SoundVolume = 0.4f;
         public bool Flames = true;
+        /// <summary>DriftFX's drawn flame in place of the game's; [Nitro] FlameStyle.</summary>
+        public bool DrawnFlames;
+        /// <summary>The drawn flame's textures are missing, so the game's flames show; set by the script.</summary>
+        public bool DrawnMissing;
         /// <summary>
         /// ANIMPOSTFX screen effects: ScreenEffect when firing starts, held while firing with ScreenEffectHold, and
         /// ScreenEffectOut when firing stops, for ScreenEffectOutTime s at most; null for none. Each plays again only
@@ -70,6 +74,7 @@ namespace DriftPhysics
             Sound = Enum.TryParse(ini.GetValue("Nitro", "Sound", "Custom").Trim(), true, out NitroSound sound) ? sound : NitroSound.Custom;
             SoundVolume = Clamp01(ini.GetValue("Nitro", "SoundVolume", 0.4f));
             Flames = ini.GetValue("Nitro", "Flames", true);
+            DrawnFlames = ini.GetValue("Nitro", "FlameStyle", "Game").Trim().Equals("DriftFX", StringComparison.OrdinalIgnoreCase);
             ScreenEffect = EffectName(ini.GetValue("Nitro", "ScreenEffect", DefaultEffect));
             ScreenEffectHold = ini.GetValue("Nitro", "ScreenEffectHold", true);
             ScreenEffectOut = EffectName(ini.GetValue("Nitro", "ScreenEffectOut", "None"));
@@ -146,7 +151,7 @@ namespace DriftPhysics
                 {
                     Function.Call(Hash.SET_VEHICLE_BOOST_ACTIVE, v, true);
                 }
-                if (Flames)
+                if (Flames && (!DrawnFlames || DrawnMissing))
                 {
                     SpawnFlames(v);
                 }

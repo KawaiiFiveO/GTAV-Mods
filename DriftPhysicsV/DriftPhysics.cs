@@ -686,8 +686,9 @@ namespace DriftPhysics
                 }
             }
             offsetFlame = Math.Max(0f, offsetFlame - dt);
-            bool nitroFlame = testNitroFlame || offsetFlame > 0f;
+            bool nitroFlame = testNitroFlame || offsetFlame > 0f || (nitro.Firing && nitroFx.Flames && nitroFx.DrawnFlames);
             backfireFx.Update(own ?? nitro.Vehicle, nitroFlame, dt);
+            nitroFx.DrawnMissing = backfireFx.Missing;
         }
 
         static string Centimeters(float m) => Math.Abs(m) < 100f ? $"{m * 100f:F0} cm" : "?";
@@ -868,6 +869,8 @@ namespace DriftPhysics
             m.AddChoice("Charges",
                 "Off: nitro fires while the key is held. 1 to 4: the tank is split into charges, and each press fires one whole charge.",
                 charges, () => nitro.Charges, i => Save("Nitro", "Charges", (nitro.Charges = i).ToString(CultureInfo.InvariantCulture)));
+            m.AddChoice("Flames", "Game: the game's exhaust flames. DriftFX: a drawn flame with sparks.", new[] { "Off", "Game", "DriftFX" },
+                () => !nitroFx.Flames ? 0 : nitroFx.DrawnFlames ? 2 : 1, SetNitroFlames);
             m.AddToggle("Screen effect", "A screen effect while nitro fires.", () => nitroFx.ScreenEffects, SetScreenEffects);
             m.AddToggle("Nitro bar", "A small bar with the nitro level, when the gauge doesn't show.", () => nitroFx.Bar, on => Save("Nitro", "Bar", nitroFx.Bar = on));
         }
@@ -1096,6 +1099,18 @@ namespace DriftPhysics
             if (backfireTrigger.Mode != BackfireMode.Off || twoStep.On)
             {
                 backfireFx.LoadSounds();
+            }
+        }
+
+        void SetNitroFlames(int choice)
+        {
+            backfireFx.Retry();
+            nitroFx.Flames = choice > 0;
+            Save("Nitro", "Flames", nitroFx.Flames);
+            if (nitroFx.Flames)
+            {
+                nitroFx.DrawnFlames = choice == 2;
+                Save("Nitro", "FlameStyle", nitroFx.DrawnFlames ? "DriftFX" : "Game");
             }
         }
 
