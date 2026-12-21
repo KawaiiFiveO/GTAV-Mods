@@ -7,7 +7,7 @@ namespace DriftPhysics
     /// <summary>
     /// Finds the game's gearbox in a car's memory, with no game calls: the next gear as a 16-bit number, the top gear's
     /// byte at TopGearAt, each gear's ratio from RatiosAt, reverse first, the speed at full revs in a gear of ratio 1 at
-    /// DriveSpeedAt, and the clutch at ClutchAt. Legacy 3725's layout.
+    /// DriveSpeedAt, and the clutch at ClutchAt. The same in Legacy 3725 and Enhanced 1.0.1158.13.
     /// </summary>
     static class GearboxLayout
     {

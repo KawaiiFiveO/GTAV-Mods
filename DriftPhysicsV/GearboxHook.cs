@@ -6,33 +6,33 @@ using System.Runtime.InteropServices;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Stops the game's gearbox from shifting one car, by sending its calls to the blocked-shift check through a stub that
-    /// answers blocked for that car. Other cars shift as before.
+    /// Stops the game's gearbox from shifting one car, by sending its blocked-shift checks through stubs that answer blocked
+    /// for that car. Other cars shift as before.
     /// </summary>
     sealed class GearboxHook
     {
         bool searched;
-        GearCall[] calls;
+        GearSite[] sites;
         byte[][] originals, hooks;
         IntPtr stub;
         string report = "not searched";
 
-        /// <summary>The calls go through the stub.</summary>
+        /// <summary>The checks go through the stubs.</summary>
         public bool Active { get; private set; }
         /// <summary>Not found in this game version, or not writable.</summary>
-        public bool Unsupported => searched && calls == null;
+        public bool Unsupported => searched && sites == null;
 
-        /// <summary>Finds the calls, once; false when they're not found.</summary>
+        /// <summary>Finds the checks, once; false when they're not found.</summary>
         public bool Prepare()
         {
             if (!searched)
             {
                 Search();
             }
-            return calls != null;
+            return sites != null;
         }
 
-        /// <summary>Each frame: hooks the calls while wanted, with car's shifts blocked; car is zero for none.</summary>
+        /// <summary>Each frame: hooks the checks while wanted, with car's shifts blocked; car is zero for none.</summary>
         public void Update(bool wanted, IntPtr car)
         {
             if (wanted && !Prepare())
@@ -53,7 +53,7 @@ namespace DriftPhysics
             }
         }
 
-        /// <summary>Puts the game's calls back.</summary>
+        /// <summary>Puts the game's code back.</summary>
         public void Restore()
         {
             if (!Active)
@@ -61,9 +61,9 @@ namespace DriftPhysics
                 return;
             }
             Marshal.WriteInt64(stub + GearboxCode.StubCarAt, 0);
-            for (int i = 0; i < calls.Length; i++)
+            for (int i = 0; i < sites.Length; i++)
             {
-                Memory.TryWriteCode((IntPtr)calls[i].Address, originals[i]);
+                Memory.TryWriteCode((IntPtr)sites[i].Address, originals[i]);
             }
             Active = false;
         }
@@ -71,12 +71,12 @@ namespace DriftPhysics
         void Apply()
         {
             Active = true;
-            for (int i = 0; i < calls.Length; i++)
+            for (int i = 0; i < sites.Length; i++)
             {
-                if (!Memory.TryWriteCode((IntPtr)calls[i].Address, hooks[i]))
+                if (!Memory.TryWriteCode((IntPtr)sites[i].Address, hooks[i]))
                 {
                     Restore();
-                    calls = null;
+                    sites = null;
                     report += ", not writable";
                     return;
                 }
@@ -89,36 +89,37 @@ namespace DriftPhysics
             Stopwatch time = Stopwatch.StartNew();
             var matches = new GearboxCode.Matches();
             Memory.ScanModule(GearboxCode.MaxLength, (code, count, at) => GearboxCode.Scan(code, count, at, matches));
-            GearCall[] found = GearboxCode.Calls(matches);
+            GearSite[] found = GearboxCode.Sites(matches);
             report = $"matches {matches.Counts}, {time.ElapsedMilliseconds} ms";
             if (found == null)
             {
                 return;
             }
-            byte[] start = Memory.TryRead((IntPtr)found[0].Target, GearboxCode.StubLength);
+            long target = found.First(s => s.IsCall).Target;
+            byte[] start = Memory.TryRead((IntPtr)target, GearboxCode.StubLength);
             if (start == null)
             {
                 return;
             }
-            long check = GearboxCode.Unwrap(found[0].Target, start);
+            long check = GearboxCode.Unwrap(target, start);
             stub = Memory.AllocNearModule(GearboxCode.StubLength);
             byte[] code = stub == IntPtr.Zero ? null : GearboxCode.Stub(stub.ToInt64(), check);
-            byte[][] toStub = found.Select(c => GearboxCode.Call(c.Address, stub.ToInt64())).ToArray();
-            byte[][] toCheck = found.Select(c => GearboxCode.Call(c.Address, check)).ToArray();
-            if (code == null || toStub.Contains(null) || toCheck.Contains(null))
+            byte[][] hooked = found.Select(s => GearboxCode.Hook(s, stub.ToInt64())).ToArray();
+            byte[][] unhooked = found.Select(s => GearboxCode.Original(s, check)).ToArray();
+            if (code == null || hooked.Contains(null) || unhooked.Contains(null))
             {
                 report += ", no memory in reach";
                 return;
             }
             Marshal.Copy(code, 0, stub, code.Length);
-            // Calls straight to the check, which also undoes an earlier instance's stub.
-            originals = toCheck;
-            hooks = toStub;
-            calls = found;
+            // The game's own code, which also undoes an earlier instance's hooks.
+            originals = unhooked;
+            hooks = hooked;
+            sites = found;
             report += $", check +{check - Memory.ModuleBase:X}" + string.Concat(found.Select(c => $", +{c.Address - Memory.ModuleBase:X}"));
         }
 
-        /// <summary>State, match counts, search time, and the check's and calls' addresses, for the Debug menu.</summary>
+        /// <summary>State, match counts, search time, and the check's and sites' addresses, for the Debug menu.</summary>
         public string Report() => (Active ? "active" : Unsupported ? "not supported" : "inactive") + ": " + report;
     }
 }
