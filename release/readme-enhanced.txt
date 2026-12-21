@@ -14,7 +14,7 @@ Requirements
 - OpenRPF, and an RPF editor for Enhanced such as OpenIV Fix or CodeWalker v30_dev48 (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
 - ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders)
 
-Not compatible: other mods that change handling. Uninstall them first.
+Not compatible: ikt's ManualTransmission, other mods that change handling. Uninstall them first.
 
 
 Installation
@@ -46,6 +46,9 @@ has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an exam
 
 Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
 Trails appear dimmer on Enhanced. Set their Brightness to 200% in the menu to match Legacy.
+
+Manual Transmission allows you to shift gears manually; off by default. D-pad up/down to shift up/down.
+Rebind the shift buttons in scripts/DriftPhysicsV.ini.
 
 
 Optional: surface grip
@@ -80,6 +83,7 @@ Optional: DriftFX
 -----------------
 
 Cartoon effects inspired by Need for Speed: Unbound: tire smoke, wings on jumps, and drawn accents around the car.
+Aura effects inspired by Initial D and Wangan Midnight; exhaust backfire effects (nitro, 2-step, anti-lag) inspired by Screamer.
 
 To install, in your RPF editor, add Optional/DriftFX/driftfx.ytd to:
 

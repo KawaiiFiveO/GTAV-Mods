@@ -47,8 +47,9 @@ The improvements apply to both vanilla and add-on vehicles. Per-vehicle profiles
 Optional features:
 
 - Nitro system
+- Manual transmission
 - NFS Heat-style gauge
-- DriftFX: cartoon-style car effects, inspired by NFS Unbound
+- DriftFX: cartoon-style car effects, inspired by NFS Unbound, Initial D, and Screamer
 - Light trails for tail lights
 - Car Camera: a custom camera that replaces the cinematic camera
 - Realistic Dashcam view with night shaders, raindrops, and wipers

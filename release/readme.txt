@@ -14,7 +14,7 @@ Requirements
 - OpenIV with OpenIV.asi (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
 - ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders)
 
-Not compatible: Drive V, InversePower, RealisticNitro, other mods that change handling. Uninstall them first.
+Not compatible: Drive V, InversePower, RealisticNitro, ikt's ManualTransmission, other mods that change handling. Uninstall them first.
 
 
 Installation
@@ -45,6 +45,9 @@ Handling rules apply to vanilla road cars, SUVs, and emergency vehicles. Add-on 
 has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an example.
 
 Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
+
+Manual Transmission allows you to shift gears manually; off by default. D-pad up/down to shift up/down.
+Rebind the shift buttons in scripts/DriftPhysicsV.ini.
 
 
 Optional: surface grip
@@ -79,6 +82,7 @@ Optional: DriftFX
 -----------------
 
 Cartoon effects inspired by Need for Speed: Unbound: tire smoke, wings on jumps, and drawn accents around the car.
+Aura effects inspired by Initial D and Wangan Midnight; exhaust backfire effects (nitro, 2-step, anti-lag) inspired by Screamer.
 
 To install, in OpenIV, add Optional/DriftFX/driftfx.ytd to:
 
