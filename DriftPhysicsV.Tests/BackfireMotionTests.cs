@@ -371,5 +371,49 @@ namespace DriftPhysics.Tests
                 Assert.True(((left + right) * 0.5f - tip).Length() < 1e-3f, $"road {height}");
             }
         }
+
+        [Fact]
+        public void LightFlashesWithEachBangAndEnds()
+        {
+            var m = new BackfireMotion(new Random(1));
+            Assert.Equal(0f, m.FlashLight());
+            m.Fire(Burst, 0f);
+            int flashes = 0;
+            float last = 0f;
+            for (float t = 0f; t < 1f; t += Dt)
+            {
+                m.Update(Dt, Car(), Pipes, false);
+                float light = m.FlashLight();
+                Assert.InRange(light, 0f, Burst.Level);
+                flashes += light > last ? 1 : 0;
+                last = light;
+            }
+            Assert.Equal(Burst.Hits.Length, flashes);
+            Assert.Equal(0f, last);
+            Assert.Equal(0f, m.NitroLight());
+        }
+
+        [Fact]
+        public void NitroLightFollowsItsFlameAndFlickersALittle()
+        {
+            var m = new BackfireMotion(new Random(1));
+            float least = 1f, most = 0f;
+            for (float t = 0f; t < 2f; t += Dt)
+            {
+                m.Update(Dt, Car(), Pipes, true);
+                Assert.InRange(m.NitroLight(), m.Nitro * (1f - BackfireMotion.NitroFlicker) - 1e-4f, m.Nitro + 1e-4f);
+                if (m.Nitro >= 1f)
+                {
+                    least = Math.Min(least, m.NitroLight());
+                    most = Math.Max(most, m.NitroLight());
+                }
+            }
+            Assert.True(most > least);
+            for (float t = 0f; t < 0.5f; t += Dt)
+            {
+                m.Update(Dt, Car(), Pipes, false);
+            }
+            Assert.Equal(0f, m.NitroLight());
+        }
     }
 }

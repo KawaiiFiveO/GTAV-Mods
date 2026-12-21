@@ -44,6 +44,8 @@ namespace DriftPhysics
         const float RimDepth = 0.04f;
         /// <summary>A spark's length per m/s, and its least and most; and its cell's height, m, of which the streak is a tenth.</summary>
         const float SparkStretch = 0.016f, SparkShort = 0.027f, SparkLong = 0.133f, SparkHeight = 0.137f;
+        /// <summary>Flames' light: m behind the pipes and over them.</summary>
+        const float LightBack = 0.45f, LightUp = 0.05f;
         /// <summary>How long to wait for driftfx.ytd to load before taking the textures as missing.</summary>
         const int MissingAfterMs = 5000;
 
@@ -59,6 +61,8 @@ namespace DriftPhysics
             new[] { Rgb(0xE4EEFF), Rgb(0x80A0FF), Rgb(0x3C50E8) },
         };
         static readonly Color[] NitroSparks = { Color.FromArgb(0xF4, 0xC8, 0xFF), Color.FromArgb(0xD0, 0x60, 0xFF), Color.FromArgb(0x90, 0x38, 0xF0) };
+
+        static readonly Color NitroLightColor = Rgb(0xB878FF);
 
         readonly ScriptAudio audio;
         readonly BackfireMotion motion = new BackfireMotion(new Random());
@@ -85,6 +89,10 @@ namespace DriftPhysics
         public BackfireTone Tone = BackfireTone.Bright;
         /// <summary>Time from a sound's start to its flame, s: sound waits in a queue before it's heard.</summary>
         public float FlameDelay = 0.08f;
+        /// <summary>Light of the flames on the road and the car: range, m, and intensity; 0 for none.</summary>
+        public float LightRange = 3f, LightIntensity = 1f;
+        /// <summary>A lighter replay car's share of the intensity.</summary>
+        public float LightShare = 1f;
         /// <summary>Each car's settings; a replay car's are the player's.</summary>
         readonly PerHandling<BackfireCarSettings> cars;
         BackfireCarSettings carSettings = new BackfireCarSettings();
@@ -130,6 +138,8 @@ namespace DriftPhysics
             Tone = Enum.TryParse(ini.GetValue("Backfire", "Tone", "Bright").Trim(), true, out BackfireTone tone) && Enum.IsDefined(typeof(BackfireTone), tone) ? tone : BackfireTone.Bright;
             Volume = CarShots.Clamp(ini.GetValue("Backfire", "Volume", 0.2f), 0f, 1f);
             FlameDelay = CarShots.Clamp(ini.GetValue("Backfire", "FlameDelay", 0.08f), 0f, 0.5f);
+            LightRange = CarShots.Clamp(ini.GetValue("Backfire", "LightRange", 3f), 0.1f, 50f);
+            LightIntensity = CarShots.Clamp(ini.GetValue("Backfire", "LightIntensity", 1f), 0f, 100f);
             cars.Load(ini);
             // Finds the car's settings again.
             carHandle = 0;
@@ -208,6 +218,27 @@ namespace DriftPhysics
             frame = new FxCar { Position = car.Position, Right = car.RightVector, Forward = car.ForwardVector, Up = car.UpVector, Velocity = car.Velocity };
             motion.Update(dt, frame, exhausts, nitro && drawable);
             ready = drawable && !Inside;
+            if (drawable && exhausts.Count > 0 && LightIntensity > 0f)
+            {
+                Light(motion.FlashLight(), ColorChoice == BackfireColor.DriftFX ? DriftFxColor : Flames[(int)ColorChoice]);
+                Light(motion.NitroLight(), NitroLightColor);
+            }
+        }
+
+        /// <summary>A light behind the middle of the pipes, as triangles give none; brightness is 0 to 1.</summary>
+        void Light(float brightness, Color color)
+        {
+            if (brightness <= 0f)
+            {
+                return;
+            }
+            Vector3 at = Vector3.Zero;
+            foreach (Vector3 exhaust in exhausts)
+            {
+                at += exhaust;
+            }
+            at = at / exhausts.Count - frame.Forward * LightBack + frame.Up * LightUp;
+            Function.Call(Hash.DRAW_LIGHT_WITH_RANGE, at.X, at.Y, at.Z, (int)color.R, (int)color.G, (int)color.B, LightRange, LightIntensity * LightShare * brightness);
         }
 
         /// <summary>

@@ -207,6 +207,8 @@ namespace DriftPhysics
         readonly BackfireFx backfire, playerBackfire;
         readonly BackfireTrigger backfireTrigger = new BackfireTrigger(new Random()), playerBackfireTrigger;
         readonly TwoStep twoStep = new TwoStep(), playerTwoStep;
+        /// <summary>Exhaust light's share on replay cars other than the main one.</summary>
+        const float OtherLight = 0.5f;
         float minSlipSpeed;
         /// <summary>Aura's style and color in place of the player's; null for the player's.</summary>
         public AuraStyle? AuraStyle;
@@ -294,6 +296,8 @@ namespace DriftPhysics
         void UpdateBackfire(Vehicle car, ReplayFrame f, bool on, float dt)
         {
             backfireTrigger.Follow(playerBackfireTrigger, BackfireMode);
+            backfire.LightRange = playerBackfire.LightRange;
+            backfire.LightIntensity = playerBackfire.LightIntensity;
             backfire.ColorChoice = BackfireColor ?? playerBackfire.ColorChoice;
             backfire.DriftFxColor = fx.PaletteColor(fx.PaletteIndex);
             twoStep.On = playerTwoStep.On;
@@ -315,7 +319,11 @@ namespace DriftPhysics
 
         public void SetPalette(int palette) => fx.PaletteIndex = Math.Max(0, Math.Min(fx.PaletteNames.Length - 1, palette));
 
-        public void SetFull(bool full) => fx.SetLight(!full);
+        public void SetFull(bool full)
+        {
+            fx.SetLight(!full);
+            backfire.LightShare = full ? 1f : OtherLight;
+        }
 
         public void Hide() => fx.Trails.Stop();
 

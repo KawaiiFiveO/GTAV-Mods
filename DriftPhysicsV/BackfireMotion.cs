@@ -95,6 +95,8 @@ namespace DriftPhysics
         /// <summary>Part of the car's speed that the air behind it has, so sparks stream back but stay in view.</summary>
         const float AirPart = 0.7f;
         public const int MaxSparks = 60;
+        /// <summary>Most of its light that nitro's flicker takes.</summary>
+        public const float NitroFlicker = 0.25f;
         /// <summary>
         /// A jet's curve away from the camera's line, deg at its tip: the most, limited by the road under the pipe; and the
         /// angles between the jet and that line up to which it's full, and from which there's none.
@@ -299,6 +301,31 @@ namespace DriftPhysics
             away.Normalize();
             float share = t * t * (3f - 2f * t);
             return new JetCurve { Back = back, Away = away, Turn = (float)(CurveMost * Math.PI / 180.0) * share, Behind = share };
+        }
+
+        /// <summary>
+        /// Brightness of backfire's light, 0 to 1: the brightest flame's, by its level, falling over its frames. The flames of a
+        /// burst flash one after another.
+        /// </summary>
+        public float FlashLight()
+        {
+            float most = 0f;
+            foreach (BackfireFlame f in Flames)
+            {
+                if (f.Lit)
+                {
+                    float left = 1f - f.Age / (Frames * FrameTimes[(int)f.Kind]);
+                    most = Math.Max(most, Math.Min(1f, f.Level) * left);
+                }
+            }
+            return most;
+        }
+
+        /// <summary>Brightness of nitro's light, 0 to 1, by its flame's size, flickering a little.</summary>
+        public float NitroLight()
+        {
+            double t = nitroTime * 2.0 * Math.PI;
+            return Nitro * (1f - NitroFlicker * (float)(0.5 + 0.3 * Math.Sin(11.0 * t) + 0.2 * Math.Sin(17.3 * t)));
         }
 
         /// <summary>A spark's opacity.</summary>
