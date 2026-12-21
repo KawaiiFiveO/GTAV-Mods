@@ -57,6 +57,19 @@ namespace DriftPhysics
         readonly RenderTest renderTest = new RenderTest();
         readonly AuraFx auraFx = new AuraFx();
         readonly AuraTrigger auraTrigger = new AuraTrigger(new Random());
+        readonly BackfireFx backfireFx;
+        readonly BackfireTrigger backfireTrigger = new BackfireTrigger(new Random());
+        readonly TwoStep twoStep = new TwoStep();
+        /// <summary>Car that 2-step holds by its handbrake; else null.</summary>
+        Vehicle launchCar;
+        /// <summary>Handle of the car the backfire's triggers follow.</summary>
+        int backfireCar;
+        /// <summary>Backfire test: time left of 2-step's shots, s; nitro's drawn flame; and the readout.</summary>
+        float testSteps;
+        bool testNitroFlame, backfireReadout;
+        /// <summary>Time left to show nitro's drawn flame after its offset is changed, s.</summary>
+        float offsetFlame;
+        readonly ReadoutText backfireText = new ReadoutText(new System.Drawing.PointF(500f, 110f));
         readonly Weight weight = new Weight();
         readonly RealisticPower realisticPower = new RealisticPower();
         readonly NightLookFx nightLook = new NightLookFx();
@@ -80,6 +93,8 @@ namespace DriftPhysics
             saver = new SettingsSaver(iniPath);
             audio = new ScriptAudio(Path.Combine(dataDir, "sounds"));
             nitroFx = new NitroFx(audio);
+            backfireFx = new BackfireFx(audio);
+            driftFx.Flames = backfireFx;
             telemetry = new Telemetry(Path.Combine(dataDir, "logs"), audio) { NearMiss = nearMissDetector };
             stamp = new StampFx(Path.Combine(dataDir, "telemetry"));
             carCamera.ShotChanged = shot => Save("CarCamera", "Shot", shot.ToString());
@@ -120,6 +135,8 @@ namespace DriftPhysics
             carCamera.Dispose();
             renderTest.Clear();
             auraFx.Dispose();
+            ReleaseLaunch();
+            backfireFx.Dispose();
             nightLook.Clear();
             stamp.Dispose();
             audio.Dispose();
@@ -178,6 +195,10 @@ namespace DriftPhysics
             renderTest.Load(config.Ini);
             auraFx.Load(config.Ini);
             auraTrigger.Load(config.Ini);
+            backfireFx.Load(config.Ini);
+            backfireTrigger.Load(config.Ini);
+            twoStep.On = config.Ini.GetValue("Backfire", "TwoStep", false);
+            LoadBackfireSounds();
             nightLook.Load(config.Ini);
             shaderBridge.Load(config.Ini);
             stamp.Load(config.Ini);
@@ -240,6 +261,7 @@ namespace DriftPhysics
             bool physics = hasCar && !vanilla;
             policeBumpFix.Update(!vanilla);
             manual.Update(PlayerCar(), replay.PlayerGear, MenuOpen);
+            UpdateTwoStep(hasCar);
             audio.Update();
             UpdateBlend(hasCar);
             state.DriftBlend = driftBlend;
@@ -331,8 +353,11 @@ namespace DriftPhysics
             telemetry.GearTop = manual.GearTop;
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
             telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
+            UpdateBackfire(hasCar);
             // Before the nitro flames, which are particles on the car too.
             driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
+            backfireFx.Finish();
+            ShowBackfireReadout();
             UpdateAura(hasCar);
             replay.UpdateLayerFx();
             UpdateNpcTrails();
@@ -565,6 +590,7 @@ namespace DriftPhysics
                 () => Notify("police bump fix " + policeBumpFix.Report()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
             AddAuraTestItems(m.AddMenu("Aura test", "Tests for drawing the aura. Not saved."));
+            AddBackfireTestItems(m.AddMenu("Backfire test", "Tests for exhaust flames and their sounds. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
             m.AddAction(() => "Gearbox state", "Shows whether manual transmission's hold on the game's gearbox is active, and the game code it found.",
                 () => Notify(manual.Report()), false);
@@ -589,6 +615,92 @@ namespace DriftPhysics
             m.AddChoice("Test motion blur", "Car Camera's motion blur.", TestBlurs.Select(BlurChoice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestBlurs, carCamera.TestMotionBlur)), i => carCamera.TestMotionBlur = TestBlurs[i]);
             m.AddToggle("Test taillight glow", "A red light behind the car, from the INI's TestGlow keys.", () => renderTest.Glow, on => renderTest.Glow = on);
+        }
+
+        /// <summary>
+        /// 2-step on the player's car, after manual transmission's writes: the handbrake holds it, both pedals are taken from
+        /// the game, which would do a burnout, and its revs are written. During a replay, by the take's pedals.
+        /// </summary>
+        void UpdateTwoStep(bool hasCar)
+        {
+            Vehicle own = hasCar ? PlayerCar() : null;
+            bool can = own != null && !replay.LayersOnly && !replay.Scrubbing && own.IsEngineRunning && !state.InAir && !(manual.On && manual.Gear == 0);
+            bool hold = twoStep.Update(can, own == null ? 0f : state.Speed, state.ThrottleInput, state.BrakeInput, Game.LastFrameTime);
+            if (!hold || own != launchCar)
+            {
+                ReleaseLaunch();
+            }
+            if (!hold)
+            {
+                return;
+            }
+            launchCar = own;
+            Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleAccelerate, true);
+            Function.Call(Hash.DISABLE_CONTROL_ACTION, 0, (int)Control.VehicleBrake, true);
+            Function.Call(Hash.SET_VEHICLE_HANDBRAKE, own, true);
+            own.CurrentRPM = twoStep.Rpm;
+        }
+
+        void ReleaseLaunch()
+        {
+            if (launchCar != null && launchCar.Exists())
+            {
+                Function.Call(Hash.SET_VEHICLE_HANDBRAKE, launchCar, false);
+            }
+            launchCar = null;
+        }
+
+        /// <summary>
+        /// Backfire on the player's car: its shots, with their flames and sounds; nitro's drawn flame; and the tests. Before
+        /// DriftFX, whose smoke can cover them.
+        /// </summary>
+        void UpdateBackfire(bool hasCar)
+        {
+            // Flames stand still in a paused replay.
+            float dt = replay.Paused ? 0f : Game.LastFrameTime;
+            Vehicle own = hasCar ? PlayerCar() : null;
+            bool live = own != null && !replay.LayersOnly && !replay.Scrubbing;
+            if (!live || own.Handle != backfireCar)
+            {
+                backfireTrigger.Reset();
+                backfireCar = live ? own.Handle : 0;
+            }
+            backfireFx.HideGamePops(backfireTrigger.Mode != BackfireMode.Off ? own : null);
+            backfireFx.DriftFxColor = driftFx.PaletteColor(driftFx.PaletteIndex);
+            if (live)
+            {
+                testSteps = Math.Max(0f, testSteps - dt);
+                var input = new BackfireInput
+                {
+                    Rpm = state.Rpm,
+                    Throttle = state.ThrottleInput,
+                    Brake = state.BrakeInput,
+                    Gear = state.Gear,
+                    Speed = state.Speed,
+                    Cutting = manual.Cutting,
+                    Held = twoStep.Holding || testSteps > 0f,
+                };
+                foreach (BackfireShot shot in backfireTrigger.Update(dt, input))
+                {
+                    backfireFx.Fire(shot);
+                }
+            }
+            offsetFlame = Math.Max(0f, offsetFlame - dt);
+            bool nitroFlame = testNitroFlame || offsetFlame > 0f;
+            backfireFx.Update(own ?? nitro.Vehicle, nitroFlame, dt);
+        }
+
+        static string Centimeters(float m) => Math.Abs(m) < 100f ? $"{m * 100f:F0} cm" : "?";
+
+        void ShowBackfireReadout()
+        {
+            if (backfireReadout)
+            {
+                backfireText.Draw($"backfire {backfireTrigger.Mode}   revs {state.Rpm:F2}   throttle {state.ThrottleInput:F2}   brake {state.BrakeInput:F2}   gear {state.Gear}"
+                    + $"~n~2-step {(twoStep.Holding ? "holding" : "off")}   antilag {(backfireTrigger.Banging ? "banging" : "off")}   limiter {(manual.Cutting ? "cutting" : "off")}"
+                    + $"~n~{backfireFx.Exhausts} exhausts   {backfireFx.Triangles} triangles{(backfireFx.Inside ? ", camera inside" : "")}   tone {backfireFx.Tone}"
+                    + $"~n~pipe {Centimeters(backfireFx.PipeHeight)} and flame {Centimeters(backfireFx.LowestJet)} over the road~n~{DriftFx.FrameTriangles}");
+            }
         }
 
         /// <summary>
@@ -646,6 +758,29 @@ namespace DriftPhysics
             }
             Vehicle last = Function.Call<Vehicle>(Hash.GET_PLAYERS_LAST_VEHICLE);
             return last != null && last.Exists() && !last.IsDead && last.Position.DistanceTo(player.Position) <= auraTrigger.Reach ? last : null;
+        }
+
+        void AddBackfireTestItems(DriftMenu m)
+        {
+            m.AddAction(() => "Pop", "One of Normal's pops.", () => TestShot(BackfireKind.Pop, 1), false);
+            for (int i = 1; i <= BackfireShot.Bursts; i++)
+            {
+                int bangs = i;
+                m.AddAction(() => "Burst of " + bangs, "One of Antilag's bursts.", () => TestShot(BackfireKind.Burst, bangs), false);
+            }
+            m.AddAction(() => "2-step shots", "2-step's shots for 2 s, with the car free.", () => testSteps = 2f, false);
+            m.AddToggle("Test nitro flame", "The DriftFX nitro flame, without nitro.", () => testNitroFlame, on =>
+            {
+                backfireFx.Retry();
+                testNitroFlame = on;
+            });
+            m.AddToggle("Readout", "What the backfire's triggers read, and its triangles, at the top of the screen.", () => backfireReadout, on => backfireReadout = on);
+        }
+
+        void TestShot(BackfireKind kind, int number)
+        {
+            backfireFx.Retry();
+            backfireFx.Fire(new BackfireShot { Kind = kind, Number = number, Level = 0.9f });
         }
 
         void AddAuraTestItems(DriftMenu m)
@@ -888,6 +1023,80 @@ namespace DriftPhysics
             m.AddToggle("Wheel circles", "Circles scribbled around the wheels, on some drift starts and ends, changes of direction, landings, and fast corners at the edge of grip.", () => driftFx.ShowCircles, on => Save("DriftFx", "WheelCircles", driftFx.ShowCircles = on));
             m.AddToggle("Wings", "Wings on jumps.", () => driftFx.ShowWings, on => Save("DriftFx", "Wings", driftFx.ShowWings = on));
             AddAuraItems(m.AddMenu("Aura", "Light rising around the car on a nitro combo, while parked, in a tandem or a chase, and after a pass.", () => auraFx.On));
+            AddBackfireItems(m.AddMenu("Backfire", "Exhaust flames and bangs, and 2-step.", () => backfireTrigger.Mode != BackfireMode.Off || twoStep.On));
+        }
+
+        void AddBackfireItems(DriftMenu m)
+        {
+            m.AddChoice("Mode", "Normal: pops on lifting off the throttle, on shifts, and at the rev limiter. Antilag: bursts of bangs off the throttle, or with brake and throttle, while moving.",
+                Enum.GetNames(typeof(BackfireMode)), () => (int)backfireTrigger.Mode, i =>
+                {
+                    backfireTrigger.Mode = (BackfireMode)i;
+                    PrepareBackfire();
+                    Save("Backfire", "Mode", backfireTrigger.Mode.ToString());
+                });
+            m.AddToggle("2-step", "Hold brake and throttle while stopped to hold the car at launch revs. Release the brake to launch.", () => twoStep.On, on =>
+            {
+                twoStep.On = on;
+                PrepareBackfire();
+                Save("Backfire", "TwoStep", on);
+            });
+            m.AddChoice("Color", "The color of the exhaust flames.", Enum.GetNames(typeof(BackfireColor)),
+                () => (int)backfireFx.ColorChoice, i => Save("Backfire", "Color", (backfireFx.ColorChoice = (BackfireColor)i).ToString()));
+            m.AddChoice("Flame offset", "How far behind the exhaust pipes flames start, cm, saved for the current car. A steady flame shows for 3 s.",
+                FlameOffsets.Select(cm => cm.ToString("+0;-0;0", CultureInfo.InvariantCulture)).ToArray(), FlameOffsetIndex, SetFlameOffset);
+            var volumes = new[] { 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f };
+            m.AddChoice("Volume", "Volume of the bangs.", Array.ConvertAll(volumes, v => Math.Round(v * 100f) + "%"), () => Math.Max(0, Array.IndexOf(volumes, backfireFx.Volume)),
+                i => Save("Backfire", "Volume", (backfireFx.Volume = volumes[i]).ToString("0.0#", CultureInfo.InvariantCulture)));
+            m.AddChoice("Tone", "Sound of Antilag's and 2-step's bangs.", Enum.GetNames(typeof(BackfireTone)), () => (int)backfireFx.Tone, i =>
+            {
+                Save("Backfire", "Tone", (backfireFx.Tone = (BackfireTone)i).ToString());
+                TestShot(BackfireKind.Burst, 2);
+            });
+            m.AddToggle("Lift-off", "Normal's pops on lifting off the throttle at high revs.", () => backfireTrigger.LiftOff, on => Save("Backfire", "LiftOff", backfireTrigger.LiftOff = on));
+            m.AddToggle("Shifts", "Pops on shifts at high revs.", () => backfireTrigger.Shifts, on => Save("Backfire", "Shifts", backfireTrigger.Shifts = on));
+            m.AddToggle("Rev limiter", "Pops at the rev limiter, with Manual transmission.", () => backfireTrigger.Limiter, on => Save("Backfire", "Limiter", backfireTrigger.Limiter = on));
+        }
+
+        /// <summary>Menu choices, cm.</summary>
+        static readonly int[] FlameOffsets = { -30, -25, -20, -15, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 };
+
+        /// <summary>The choice nearest to the current car's offset; 0 cm on foot.</summary>
+        int FlameOffsetIndex()
+        {
+            Vehicle own = PlayerCar();
+            float offset = own == null ? 0f : (backfireFx.SettingsOf(own, out _)?.FlameOffset ?? 0f) * 100f;
+            return Array.IndexOf(FlameOffsets, FlameOffsets.OrderBy(cm => Math.Abs(cm - offset)).First());
+        }
+
+        void SetFlameOffset(int i)
+        {
+            Vehicle own = PlayerCar();
+            string name = null;
+            BackfireCarSettings settings = own == null ? null : backfireFx.SettingsOf(own, out name);
+            if (settings == null)
+            {
+                return;
+            }
+            settings.FlameOffset = FlameOffsets[i] / 100f;
+            Save("Handling." + name, "Backfire.FlameOffset", settings.FlameOffset.ToString("0.0#", CultureInfo.InvariantCulture));
+            backfireFx.Retry();
+            offsetFlame = 3f;
+        }
+
+        /// <summary>After backfire or 2-step is turned on: looks for the textures again, and loads the sounds.</summary>
+        void PrepareBackfire()
+        {
+            backfireFx.Retry();
+            LoadBackfireSounds();
+        }
+
+        void LoadBackfireSounds()
+        {
+            if (backfireTrigger.Mode != BackfireMode.Off || twoStep.On)
+            {
+                backfireFx.LoadSounds();
+            }
         }
 
         void AddAuraItems(DriftMenu m)
@@ -1272,6 +1481,7 @@ namespace DriftPhysics
                     testMenu.Visible = false;
                     driftFx.StopTests();
                     auraFx.Test = auraFx.Readout = false;
+                    testNitroFlame = backfireReadout = false;
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();

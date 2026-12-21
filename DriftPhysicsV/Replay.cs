@@ -88,6 +88,7 @@ namespace DriftPhysics
         bool paused, scrubbing;
         /// <summary>A scrub moves the cars at once each frame; what is measured of their motion means nothing.</summary>
         public bool Scrubbing => Playing && scrubbing;
+        public bool Paused => Playing && paused;
         public float BufferLength = 60f, InstantLength = 15f;
         public ReplayAfter After = ReplayAfter.Left;
         public ReplayTraffic Traffic = ReplayTraffic.Cleared;
@@ -1307,7 +1308,7 @@ namespace DriftPhysics
         }
 
         /// <summary>Ground height under a point, from 2 m above it; NaN where there's none loaded.</summary>
-        static float Ground(Vector3 p)
+        internal static float Ground(Vector3 p)
         {
             var z = new OutputArgument();
             return Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, p.X, p.Y, p.Z + 2f, z, false, false) ? z.GetResult<float>() : float.NaN;

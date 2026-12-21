@@ -18,7 +18,7 @@ namespace DriftPhysics
         const float LoopFadeOut = 0.1f, EndFadeOut = 0.05f, StartFadeOut = 0.05f;
         const float FlameScale = 0.5f;
 
-        static readonly string[] Exhausts = { "exhaust", "exhaust_2", "exhaust_3", "exhaust_4", "exhaust_5", "exhaust_6", "exhaust_7" };
+        internal static readonly string[] Exhausts = { "exhaust", "exhaust_2", "exhaust_3", "exhaust_4", "exhaust_5", "exhaust_6", "exhaust_7" };
         static readonly ParticleEffectAsset CoreFx = new ParticleEffectAsset("core");
 
 

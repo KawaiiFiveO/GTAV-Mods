@@ -260,6 +260,8 @@ namespace DriftPhysics
         public readonly TaillightGlow Glow = new TaillightGlow();
         /// <summary>Off hides the light trails, whatever their settings: a replay car's, by the Replay menu.</summary>
         public bool ShowTrails = true;
+        /// <summary>The same car's exhaust flames, drawn among the smoke by depth; can be null.</summary>
+        public BackfireFx Flames;
         public string[] PaletteNames => Array.ConvertAll(palettes, p => p.Name);
         /// <summary>A palette's first accent color, as a replay car's sync overlay color.</summary>
         public Color PaletteColor(int index) => palettes[Math.Max(0, Math.Min(palettes.Length - 1, index))].Accents[0];
@@ -905,6 +907,7 @@ namespace DriftPhysics
             }
             foreach (Puff p in drawn)
             {
+                Flames?.DrawBehind(p.Distance, forward);
                 DrawPuff(p, ref puffs, Dim(palette.At(DriftSmoke.Smooth((p.Shade - ColorFrom) / (ColorTo - ColorFrom))), brightness), false);
             }
             DrawWings(brightness);
@@ -1060,7 +1063,7 @@ namespace DriftPhysics
         /// <summary>The frame's triangles for the readouts, as of last frame, with the auras' wanted.</summary>
         public static string FrameTriangles => $"frame {LastUsed} of {MaxTriangles}, auras want {lastAuraWanted}" + (LastRefused > 0 ? $", ~r~{LastRefused} refused~s~" : "");
 
-        /// <summary>An aura wants this many triangles this frame, before it's fitted; smoke leaves room for them next frame.</summary>
+        /// <summary>An aura, before it's fitted, or exhaust flames want this many triangles this frame; smoke leaves room for them next frame.</summary>
         public static void AuraWants(int triangles) => auraWanted += triangles;
 
         /// <summary>
