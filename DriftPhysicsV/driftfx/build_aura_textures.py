@@ -16,6 +16,9 @@ Writes to out_dir:
   aura_cloud_core.dds      as aura_aurora_core, for it
   aura_glow.dds            4 x 1 cells of 256 x 256: haze, wide and brightest low; a speck; and two long feathers,
                            pointing up, one slightly bent and one more; white, tinted dark for feathers
+  aura_halo.dds            1 x 4 cells of 1024 x 128 for the Halo style: ribbons of silk, each a ring laid flat, with no
+                           seam; white, with soft alpha. Halo's cloud is aura_cloud
+  preview_aura_halo.png     its cells, tinted, on grey
   preview_aura_<style>.png  every cell, tinted, with its core, on grey
   motion_aura_<style>.gif   the loop at the game's frame rate for it
 
@@ -243,6 +246,54 @@ def build_glow():
     return out
 
 
+HALO_W, HALO_H, RIBBONS = 1024, 128, 4
+
+
+def around(rng, waves, x):
+    """A smooth wave around a ring, -1 to 1, from a few whole waves, so it has no seam; x is 0 to 1."""
+    parts = [(k, rng.uniform(0.4, 1.0) / k ** 0.6, rng.uniform(0, 2 * math.pi)) for k in waves]
+    return sum(a * np.sin(2 * math.pi * k * x + p) for k, a, p in parts) / sum(a for _, a, _ in parts)
+
+
+def ribbon(seed):
+    """
+    A ribbon's alpha: silk whose middle and height wander along it, down to a thin twist in places, so neither edge is ever
+    straight. Threads run along it, spread over its height, each brighter and dimmer on its way, with a thin veil between
+    them that is gone before the edges, and stray wisps that leave them.
+    """
+    rng = np.random.default_rng(seed)
+    w, h = HALO_W * SS, HALO_H * SS
+    x, y = np.meshgrid((np.arange(w) + 0.5) / w, 1 - (np.arange(h) + 0.5) / h)  # y up, 0 to 1
+    middle = 0.5 + 0.13 * around(rng, (1, 2, 3), x)
+    half = 0.05 + 0.25 * np.clip(0.5 + 0.6 * around(rng, (1, 2, 3, 4), x), 0, 1) ** 1.3
+    inside = (y - middle) / half
+    # A soft veil, uneven along the ribbon, strongest between the threads.
+    veil = 0.16 * np.clip(0.5 + 0.7 * around(rng, (2, 3, 5), x + 0.25 * y), 0, 1) * np.exp(-1.8 * inside ** 2)
+    clear = 1 - veil
+    for place in (-0.95, -0.6, -0.15, 0.3, 0.7, 1.0):
+        height = middle + half * (place + 0.35 * around(rng, (2, 3, 4), x)) + 0.018 * around(rng, (5, 8, 11), x)
+        light = np.clip(0.42 + 0.85 * around(rng, (1, 2, 3, 5), x), 0, 1) * rng.uniform(0.55, 1.0)
+        thick = 0.010 * (1 + 0.6 * around(rng, (2, 3, 6), x))
+        d = y - height
+        toward = np.where(d * place < 0, 0.09, 0.022)  # its glow falls toward the middle
+        clear *= 1 - np.clip(light * (0.85 * np.exp(-(d / thick) ** 2) + 0.22 * np.exp(-np.abs(d) / toward)), 0, 1)
+    for _ in range(7):
+        # A wisp starts on the ribbon, leaves it, and thins out.
+        start, length, way = rng.uniform(0, 1), rng.uniform(0.10, 0.22), rng.choice([-1, 1])
+        u = ((x - start) % 1.0) / length
+        d = y - (middle + half * way * (0.5 + 0.9 * u ** 1.5))
+        clear *= 1 - 0.4 * np.exp(-(d / 0.008) ** 2) * smooth(0, 0.25, u) * np.clip(1 - u, 0, 1)
+    return np.clip(1 - clear, 0, 1) * smooth(0.0, 0.05, y) * (1 - smooth(0.95, 1.0, y))
+
+
+def build_halo():
+    out = np.zeros((RIBBONS * HALO_H, HALO_W, 4), np.uint8)
+    for i in range(RIBBONS):
+        a = down(ribbon(40 + i))
+        out[i * HALO_H:(i + 1) * HALO_H] = to_rgba(np.ones_like(a), a)
+    return out
+
+
 def motion(fill, core, path, fps):
     """The variants side by side, looping once, tinted with the core over them."""
     frames = []
@@ -263,6 +314,9 @@ def main():
     out_dir = sys.argv[1]
     os.makedirs(out_dir, exist_ok=True)
     write_dds(build_glow(), os.path.join(out_dir, "aura_glow.dds"))
+    halo = build_halo()
+    write_dds(halo, os.path.join(out_dir, "aura_halo.dds"))
+    on_grey([(halo, CYAN)], (1024, 512)).save(os.path.join(out_dir, "preview_aura_halo.png"))
     for name, style in STYLES.items():
         fill, core = build_sheets(style)
         write_dds(fill, os.path.join(out_dir, f"aura_{name}.dds"))
