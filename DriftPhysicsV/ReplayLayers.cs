@@ -42,6 +42,9 @@ namespace DriftPhysics
         /// <summary>Aura's style and color in playback; null for the player's.</summary>
         public AuraStyle? AuraStyle;
         public AuraColor? AuraColor;
+        /// <summary>Its backfire's mode and flame color, for the session; null for the player's.</summary>
+        public BackfireMode? BackfireMode;
+        public BackfireColor? BackfireColor;
 
         /// <summary>Aura's levels for the readout, from its last frame in playback; null with no effects.</summary>
         public string AuraReadout => fx?.AuraReadout;
@@ -140,16 +143,18 @@ namespace DriftPhysics
 
         /// <summary>
         /// The car's DriftFX, full or lighter, light trails, and aura, full, light, or off, each if shown, at time t, with its
-        /// tailing level from tail; during playback only. No jumps are detected while a scrub moves the car.
+        /// tailing level from tail; during playback only. Exhaust flames stand still while paused. No jumps are detected while a scrub moves the car.
         /// </summary>
-        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true, OtherCarAura aura = OtherCarAura.Full, float tail = 0f)
+        public void UpdateFx(float t, bool scrubbing, bool full, bool effects = true, bool trails = true, OtherCarAura aura = OtherCarAura.Full, float tail = 0f, bool paused = false)
         {
             if (fx != null && Vehicle != null)
             {
                 fx.SetFull(full);
                 fx.AuraStyle = AuraStyle;
                 fx.AuraColor = AuraColor;
-                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, aura, tail);
+                fx.BackfireMode = BackfireMode;
+                fx.BackfireColor = BackfireColor;
+                fx.Update(Car.Car, Sample(t), scrubbing, effects, trails, aura, tail, paused);
             }
         }
 
@@ -199,17 +204,29 @@ namespace DriftPhysics
         readonly AuraFx aura = new AuraFx(true), playerAura;
         readonly AuraTrigger trigger = new AuraTrigger(new Random()), playerTrigger;
         readonly Func<bool> auraOn;
+        readonly BackfireFx backfire, playerBackfire;
+        readonly BackfireTrigger backfireTrigger = new BackfireTrigger(new Random()), playerBackfireTrigger;
+        readonly TwoStep twoStep = new TwoStep(), playerTwoStep;
         float minSlipSpeed;
         /// <summary>Aura's style and color in place of the player's; null for the player's.</summary>
         public AuraStyle? AuraStyle;
         public AuraColor? AuraColor;
+        /// <summary>Backfire's mode and flame color in place of the player's; null for the player's.</summary>
+        public BackfireMode? BackfireMode;
+        public BackfireColor? BackfireColor;
 
         /// <summary>
         /// Lighter than the player's, unless full: the main replay car's; with the player's choices from the menu, and the
-        /// player's aura and its triggers' switches, shown while auraOn.
+        /// player's aura and its triggers' switches, shown while auraOn; and the player's backfire, without sound.
         /// </summary>
-        public LayerFx(IniFile ini, DriftFx player, int palette, float minSlipSpeed, bool full, AuraFx playerAura, AuraTrigger playerTrigger, Func<bool> auraOn)
+        public LayerFx(IniFile ini, DriftFx player, int palette, float minSlipSpeed, bool full, AuraFx playerAura, AuraTrigger playerTrigger, Func<bool> auraOn,
+            BackfireFx playerBackfire, BackfireTrigger playerBackfireTrigger, TwoStep playerTwoStep)
         {
+            this.playerBackfire = playerBackfire;
+            backfire = new BackfireFx(playerBackfire);
+            fx.Flames = backfire;
+            this.playerBackfireTrigger = playerBackfireTrigger;
+            this.playerTwoStep = playerTwoStep;
             this.player = player;
             this.playerAura = playerAura;
             this.playerTrigger = playerTrigger;
@@ -232,7 +249,7 @@ namespace DriftPhysics
             + (aura.FitCut != null ? ", ~r~" + aura.FitCut + "~s~" : "");
         string shownAs = "not updated";
 
-        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, OtherCarAura shown, float tail)
+        public void Update(Vehicle car, ReplayFrame f, bool scrubbing, bool effects, bool trails, OtherCarAura shown, float tail, bool paused)
         {
             bool has = state.Update(car, minSlipSpeed);
             if (has)
@@ -249,7 +266,9 @@ namespace DriftPhysics
             nearMiss.Update(false);
             fx.Follow(player, effects);
             fx.ShowTrails = trails;
+            UpdateBackfire(car, f, has && effects && !scrubbing, paused ? 0f : Game.LastFrameTime);
             fx.Update(state, has, drift, nearMiss, air, f.Nitro, false);
+            backfire.Finish();
             aura.Follow(playerAura);
             aura.Light = shown == OtherCarAura.Light;
             if (AuraStyle.HasValue)
@@ -271,6 +290,29 @@ namespace DriftPhysics
             aura.Update(car, shown != OtherCarAura.Off && on ? level : 0f, dt, trigger.QuickFall);
         }
 
+        /// <summary>By the take's pedals and gear, and the car's own revs.</summary>
+        void UpdateBackfire(Vehicle car, ReplayFrame f, bool on, float dt)
+        {
+            backfireTrigger.Follow(playerBackfireTrigger, BackfireMode);
+            backfire.ColorChoice = BackfireColor ?? playerBackfire.ColorChoice;
+            backfire.DriftFxColor = fx.PaletteColor(fx.PaletteIndex);
+            twoStep.On = playerTwoStep.On;
+            if (on)
+            {
+                float speed = f.Velocity.Length();
+                bool held = twoStep.Update(true, speed, f.Throttle, f.Brake, dt);
+                foreach (BackfireShot shot in backfireTrigger.Update(dt, new BackfireInput { Rpm = state.Rpm, Throttle = f.Throttle, Brake = f.Brake, Gear = f.Gear, Speed = speed, Held = held }))
+                {
+                    backfire.Fire(shot);
+                }
+            }
+            else
+            {
+                backfireTrigger.Reset();
+            }
+            backfire.Update(on ? car : null, false, dt);
+        }
+
         public void SetPalette(int palette) => fx.PaletteIndex = Math.Max(0, Math.Min(fx.PaletteNames.Length - 1, palette));
 
         public void SetFull(bool full) => fx.SetLight(!full);
@@ -281,6 +323,7 @@ namespace DriftPhysics
         {
             fx.Dispose();
             aura.Dispose();
+            backfire.Dispose();
         }
     }
 

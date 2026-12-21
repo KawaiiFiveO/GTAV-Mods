@@ -112,7 +112,8 @@ namespace DriftPhysics
             replay.Stopped += carCamera.EndReplay;
             replay.Skipped += carCamera.Cut;
             replay.CameraCarChanged += carCamera.Cut;
-            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx, palette, config.MinSlipSpeed, full, auraFx, auraTrigger, () => auraFx.On || auraTrigger.Always);
+            replay.NewLayerFx = (palette, full) => new LayerFx(config.Ini, driftFx, palette, config.MinSlipSpeed, full, auraFx, auraTrigger, () => auraFx.On || auraTrigger.Always,
+                backfireFx, backfireTrigger, twoStep);
             replay.LayerColor = driftFx.PaletteColor;
             LoadSettings();
             menu = BuildMenu();
@@ -1396,12 +1397,17 @@ namespace DriftPhysics
                     ReplayLayer layer = replay.Layers[i];
                     string car = layer.Look?.Name ?? "";
                     DriftMenu c = m.AddMenu(DriftMenu.Fit($"{i + 1}: " + (car.Length > 0 ? car + " - " : "") + layer.Name, CheckWidth),
-                        $"DriftFX colors and aura for {layer.Name}" + (car.Length > 0 ? $", in the {car}." : "."));
+                        $"DriftFX colors, aura, and backfire for {layer.Name}" + (car.Length > 0 ? $", in the {car}." : "."));
                     c.AddChoice("DriftFX colors", "Colors of this car's DriftFX.", palettes, () => layer.Palette, p => layer.Palette = p);
                     c.AddChoice("Aura style", "Yours: the style in Drift effects > Aura.", new[] { "Yours" }.Concat(Enum.GetNames(typeof(AuraStyle))).ToArray(),
                         () => layer.AuraStyle.HasValue ? (int)layer.AuraStyle.Value + 1 : 0, s => layer.AuraStyle = s == 0 ? (AuraStyle?)null : (AuraStyle)(s - 1));
                     c.AddChoice("Aura color", "Yours: the color in Drift effects > Aura.", new[] { "Yours" }.Concat(Enum.GetNames(typeof(AuraColor))).ToArray(),
                         () => layer.AuraColor.HasValue ? (int)layer.AuraColor.Value + 1 : 0, s => layer.AuraColor = s == 0 ? (AuraColor?)null : (AuraColor)(s - 1));
+                    c.AddChoice("Backfire", "Yours: the mode in Drift effects > Backfire.", new[] { "Yours" }.Concat(Enum.GetNames(typeof(BackfireMode))).ToArray(),
+                        () => layer.BackfireMode.HasValue ? (int)layer.BackfireMode.Value + 1 : 0, s => layer.BackfireMode = s == 0 ? (BackfireMode?)null : (BackfireMode)(s - 1));
+                    c.AddChoice("Flame color", "Yours: the color in Drift effects > Backfire. DriftFX: the first accent color of this car's DriftFX colors.",
+                        new[] { "Yours" }.Concat(Enum.GetNames(typeof(BackfireColor))).ToArray(),
+                        () => layer.BackfireColor.HasValue ? (int)layer.BackfireColor.Value + 1 : 0, s => layer.BackfireColor = s == 0 ? (BackfireColor?)null : (BackfireColor)(s - 1));
                 }
                 m.AddChoice("Other cars' DriftFX", "DriftFX on the other replay cars.", new[] { "Light", "None" },
                     () => replay.OthersFx ? 0 : 1, i => Save("Replay", "OtherCarEffects", (replay.OthersFx = i == 0) ? "Light" : "None"));

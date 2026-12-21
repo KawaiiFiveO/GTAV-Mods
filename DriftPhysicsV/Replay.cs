@@ -1227,7 +1227,7 @@ namespace DriftPhysics
             int full = FullLayer;
             if (full >= 0 && full < Layers.Count)
             {
-                Layers[full].UpdateFx(time, scrubbing, true, aura: OtherCarAura.Full, tail: LayerTail(full));
+                Layers[full].UpdateFx(time, scrubbing, true, aura: OtherCarAura.Full, tail: LayerTail(full), paused: paused);
             }
             for (int i = 0; i < Layers.Count; i++)
             {
@@ -1237,7 +1237,7 @@ namespace DriftPhysics
                 }
                 if (OthersFx || OthersTrails || OthersAura != OtherCarAura.Off)
                 {
-                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails, OthersAura, LayerTail(i));
+                    Layers[i].UpdateFx(time, scrubbing, false, OthersFx, OthersTrails, OthersAura, LayerTail(i), paused);
                 }
                 else
                 {
