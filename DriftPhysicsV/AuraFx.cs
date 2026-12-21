@@ -40,6 +40,8 @@ namespace DriftPhysics
         const float NearFade = 1.5f, NearGone = 0.5f;
         /// <summary>Room around each piece's sphere when culling, m.</summary>
         const float ViewMargin = 0.3f;
+        /// <summary>Halo's rings: their atlas's size, and their opacity at full strength.</summary>
+        const float HaloWidth = 1024f, HaloHeight = 512f, RingAlpha = 0.8f;
         /// <summary>Paint lights' distance outside the car's sides, m.</summary>
         const float LightOut = 0.6f;
         /// <summary>How long to wait for driftfx.ytd to load before taking the aura's textures as missing.</summary>
@@ -124,21 +126,37 @@ namespace DriftPhysics
         bool coreCut;
         /// <summary>Pieces culled this frame; and, to fit the triangles, the core pass and pieces left out, null for none.</summary>
         public int Culled => culled;
-        public string FitCut => coreCut || leftOut > 0 ? (coreCut ? "no core" : "") + (coreCut && leftOut > 0 ? ", " : "") + (leftOut > 0 ? $"{leftOut} left out" : "") : null;
+        public string FitCut => coreCut || leftOut > 0 || haloCut ? (haloCut ? "fewer rings " : "") + (coreCut ? "no core" : "") + (coreCut && leftOut > 0 ? ", " : "") + (leftOut > 0 ? $"{leftOut} left out" : "") : null;
         readonly Func<AuraWisp, int> costOf, coreCostOf;
         /// <summary>Aura's level, faded, 0 to 1.</summary>
         public float Level => level;
 
         readonly InputArgument[] args = new InputArgument[24];
         /// <summary>Each AuraStyle's sheet textures, and their cores.</summary>
-        static readonly string[] SheetTextures = { "aura_plasma", "aura_aurora", "aura_cloud" };
+        static readonly string[] SheetTextures = { "aura_plasma", "aura_aurora", "aura_cloud", "aura_cloud" };
         /// <summary>Each AuraStyle's sheets' opacity, so each looks right at the same strength.</summary>
-        static readonly float[] SheetOpacity = { 1f / 3f, 1f, 1f };
+        static readonly float[] SheetOpacity = { 1f / 3f, 1f, 1f, 0.35f };
         readonly IntPtr[] sheetNames = Array.ConvertAll(SheetTextures, Marshal.StringToHGlobalAnsi);
         readonly IntPtr[] coreNames = Array.ConvertAll(SheetTextures, t => Marshal.StringToHGlobalAnsi(t + "_core"));
         IntPtr dictName = Marshal.StringToHGlobalAnsi(Dict), glowName = Marshal.StringToHGlobalAnsi("aura_glow");
+        IntPtr haloName = Marshal.StringToHGlobalAnsi("aura_halo");
         bool requested, checkedTextures, missing;
         AuraStyle checkedStyle;
+
+        /// <summary>One side of a ring in view: its corners, its place in the atlas, and its look.</summary>
+        struct RingSide
+        {
+            public Vector3 TopLeft, TopRight, BottomLeft, BottomRight;
+            public float U0, U1, Alpha;
+            public int Row;
+            public Color Color;
+            /// <summary>On the camera's side of the car, drawn over the sheets.</summary>
+            public bool Near;
+        }
+
+        readonly List<RingSide> ringSides = new List<RingSide>();
+        readonly List<int> ringCosts = new List<int>();
+        bool haloCut;
         int requestTime, triangles;
 
         Vector3 camera, cameraRight, cameraUp;
@@ -238,7 +256,7 @@ namespace DriftPhysics
                 // A missing texture reads as 4 by 4.
                 checkedTextures = true;
                 checkedStyle = Style;
-                missing = Function.Call<Vector3>(Hash.GET_TEXTURE_RESOLUTION, Dict, SheetTextures[(int)Style]).X <= 4f;
+                missing = Function.Call<Vector3>(Hash.GET_TEXTURE_RESOLUTION, Dict, Style == AuraStyle.Halo ? "aura_halo" : SheetTextures[(int)Style]).X <= 4f;
                 if (missing && !sharedTextures)
                 {
                     GameApi.Notify("~b~DriftPhysicsV~w~: driftfx.ytd has no aura textures. Install the current one.");
@@ -278,7 +296,7 @@ namespace DriftPhysics
         void Draw(Vehicle car, Vector3 min, Vector3 max)
         {
             triangles = culled = leftOut = 0;
-            coreCut = false;
+            coreCut = haloCut = false;
             camera = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_COORD);
             Vector3 rotation = Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_ROT, 2);
             double pitch = rotation.X * Math.PI / 180.0, yaw = rotation.Z * Math.PI / 180.0;
@@ -326,14 +344,17 @@ namespace DriftPhysics
                 }
             }
             int fitting = drawn.Count, wanted = 0;
+            bool hasCore = Core && !Light && Style != AuraStyle.Halo;
             foreach (AuraWisp w in drawn)
             {
-                wanted += CostOf(w) + (Core && !Light ? CoreCostOf(w) : 0);
+                wanted += CostOf(w) + (hasCore ? CoreCostOf(w) : 0);
             }
-            DriftFx.AuraWants(wanted);
-            bool core = CarAura.Fit(drawn, costOf, coreCostOf, DriftFx.TrianglesLeft, Core && !Light);
+            int rings = FindRingSides(frame, min, max, lean, forward, tanX, tanY, level * Strength, color, glow, out int ringsWanted);
+            DriftFx.AuraWants(wanted + ringsWanted);
+            bool core = CarAura.Fit(drawn, costOf, coreCostOf, DriftFx.TrianglesLeft - rings, hasCore);
             leftOut = fitting - drawn.Count;
-            coreCut = Core && !Light && !core;
+            coreCut = hasCore && !core;
+            DrawRingSides(false);
             // Haze first, behind everything; then the rest far to near.
             drawn.Sort((a, b) => a.Part == AuraPart.Haze != (b.Part == AuraPart.Haze) ? (a.Part == AuraPart.Haze ? -1 : 1) : b.Distance.CompareTo(a.Distance));
             foreach (AuraWisp w in drawn)
@@ -365,7 +386,93 @@ namespace DriftPhysics
                         break;
                 }
             }
+            DrawRingSides(true);
         }
+
+        /// <summary>
+        /// Fills ringSides with Halo's rings in view, leaving out the oldest that don't fit; returns their triangles, and those of
+        /// all in view.
+        /// </summary>
+        int FindRingSides(FxCar frame, Vector3 min, Vector3 max, float lean, Vector3 forward, float tanX, float tanY, float alpha, Color color, Color glow, out int wanted)
+        {
+            ringSides.Clear();
+            ringCosts.Clear();
+            wanted = 0;
+            if (Style != AuraStyle.Halo)
+            {
+                return 0;
+            }
+            int left = DriftFx.TrianglesLeft;
+            foreach (HaloRing r in aura.Halo.Rings)
+            {
+                int before = ringSides.Count;
+                AddRing(frame, r, min, max, lean, forward, tanX, tanY, alpha * RingAlpha * HaloRings.Fade(r), Mix(glow, color, r.Age / HaloRings.Life));
+                ringCosts.Add(2 * (ringSides.Count - before));
+            }
+            int skip = HaloRings.LeaveOut(ringCosts, left), skipped = 0;
+            for (int i = 0; i < ringCosts.Count; i++)
+            {
+                wanted += ringCosts[i];
+                skipped += i < skip ? ringCosts[i] : 0;
+            }
+            ringSides.RemoveRange(0, skipped / 2);
+            int rings = wanted - skipped;
+            haloCut = rings < wanted;
+            return rings;
+        }
+
+        /// <summary>Adds the sides in view of a ring, leaning back by lean of its height.</summary>
+        void AddRing(FxCar frame, HaloRing ring, Vector3 min, Vector3 max, float lean, Vector3 forward, float tanX, float tanY, float alpha, Color color)
+        {
+            int sides = Light ? HaloRings.LightSegments : HaloRings.Segments;
+            Vector3 middle = frame.At((min.X + max.X) / 2f, (min.Y + max.Y) / 2f, (min.Z + max.Z) / 2f), lastLow = Vector3.Zero, lastHigh = Vector3.Zero;
+            for (int i = 0; i <= sides; i++)
+            {
+                float around = (float)i / sides;
+                Vector3 low = HaloRings.Point(ring, around, false, min, max), high = HaloRings.Point(ring, around, true, min, max);
+                low = frame.At(low.X, low.Y - lean * (low.Z - min.Z), low.Z);
+                high = frame.At(high.X, high.Y - lean * (high.Z - min.Z), high.Z);
+                if (i > 0)
+                {
+                    Vector3 center = (low + high + lastLow + lastHigh) * 0.25f;
+                    Vector3 facing = Vector3.Normalize(Vector3.Cross(high - lastLow, lastHigh - low));
+                    float a = alpha * Near((center - camera).Length()) * HaloRings.EdgeOn(Vector3.Dot(facing, Vector3.Normalize(camera - center)));
+                    if (a > 0.004f && CarAura.InView(center, (high - lastLow).Length() / 2f + ViewMargin, camera, forward, cameraRight, cameraUp, tanX, tanY))
+                    {
+                        var side = new RingSide
+                        {
+                            TopLeft = lastHigh, TopRight = high, BottomLeft = lastLow, BottomRight = low, U0 = (float)(i - 1) / sides, U1 = around,
+                            Alpha = a, Row = ring.Variant, Color = color, Near = Vector3.Dot(center - middle, camera - middle) > 0f,
+                        };
+                        // Rings are seen from both sides; only counterclockwise triangles show.
+                        if (Vector3.Dot(Vector3.Cross(high - lastHigh, lastLow - lastHigh), camera - center) > 0f)
+                        {
+                            (side.TopLeft, side.TopRight, side.BottomLeft, side.BottomRight) = (side.TopRight, side.TopLeft, side.BottomRight, side.BottomLeft);
+                            (side.U0, side.U1) = (side.U1, side.U0);
+                        }
+                        ringSides.Add(side);
+                    }
+                }
+                lastLow = low;
+                lastHigh = high;
+            }
+        }
+
+        void DrawRingSides(bool near)
+        {
+            foreach (RingSide s in ringSides)
+            {
+                if (s.Near == near)
+                {
+                    float inset = s.U0 < s.U1 ? 0.5f / HaloWidth : -0.5f / HaloWidth;
+                    Face(haloName, s.Color, s.Alpha, s.TopLeft, s.TopRight, s.BottomLeft, s.BottomRight, s.U0 + inset, (float)s.Row / HaloRings.Variants + 0.5f / HaloHeight,
+                        s.U1 - inset, (s.Row + 1f) / HaloRings.Variants - 0.5f / HaloHeight);
+                }
+            }
+        }
+
+        static Color Mix(Color a, Color b, float share) =>
+            Color.FromArgb((int)(a.R + (b.R - a.R) * share), (int)(a.G + (b.G - a.G) * share), (int)(a.B + (b.B - a.B) * share));
 
         /// <summary>
         /// A sphere around a piece this frame, at at, for culling: a sheet's up its height, curving out, swaying, and
@@ -576,7 +683,7 @@ namespace DriftPhysics
             {
                 Function.Call(Hash.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED, Dict);
             }
-            foreach (IntPtr name in new[] { dictName, glowName })
+            foreach (IntPtr name in new[] { dictName, glowName, haloName })
             {
                 Marshal.FreeHGlobal(name);
             }
@@ -586,7 +693,7 @@ namespace DriftPhysics
                 Marshal.FreeHGlobal(coreNames[i]);
                 sheetNames[i] = coreNames[i] = IntPtr.Zero;
             }
-            dictName = glowName = IntPtr.Zero;
+            dictName = glowName = haloName = IntPtr.Zero;
         }
     }
 }

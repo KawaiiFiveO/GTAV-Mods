@@ -10,9 +10,9 @@ namespace DriftPhysics
 
     /// <summary>
     /// The sheets' look: Plasma, flowing up like a liquid, with highlights that slide along it; Aurora, slowly rising glow
-    /// with brushed strands; or Cloud, a softer cloud, slower and steadier.
+    /// with brushed strands; Cloud, a softer cloud, slower and steadier; or Halo, HaloRings' rings over a faint, thin Cloud.
     /// </summary>
-    enum AuraStyle { Plasma, Aurora, Cloud }
+    enum AuraStyle { Plasma, Aurora, Cloud, Halo }
 
     /// <summary>Particles among the sheets: white specks that rise, dark feathers that drift around the car, or none.</summary>
     enum AuraParticles { Specks, Feathers, Off }
@@ -59,10 +59,10 @@ namespace DriftPhysics
         /// <summary>Sheet atlas: variants, and frames each, as in build_aura_textures.py.</summary>
         public const int Variants = 1, Frames = 128;
         /// <summary>By AuraStyle: frame rate, as in build_aura_textures.py; and how far a sheet's top sways, m, and how fast, Hz.</summary>
-        public static readonly float[] Fps = { 24f, 24f, 12f }, Sway = { 0.08f, 0.12f, 0.03f }, SwayHz = { 0.25f, 0.2f, 0.1f };
+        public static readonly float[] Fps = { 24f, 24f, 12f, 12f }, Sway = { 0.08f, 0.12f, 0.03f, 0.03f }, SwayHz = { 0.25f, 0.2f, 0.1f, 0.1f };
         /// <summary>Sheets around the car and over the roof; most haze pieces and specks.</summary>
         public const int Sheets = 16, RoofSheets = 2, MaxHaze = 4, MaxSpecks = 8, MaxFeathers = 8;
-        /// <summary>Light aura's sheets around the car, wider to cover the same ring; it has none over the roof, and half the haze and particles.</summary>
+        /// <summary>Sheets around the car of a light aura and of Halo, wider to cover the same ring, with none over the roof; a light aura has half the haze and particles too.</summary>
         public const int LightSheets = 8;
         /// <summary>Ring around the car's box, m outside it.</summary>
         public const float RingMin = 0.1f, RingMax = 0.3f;
@@ -100,10 +100,13 @@ namespace DriftPhysics
         /// <summary>Fewer, wider sheets, and half the haze and particles, for fewer triangles.</summary>
         public bool Light;
         public AuraParticles Particles;
+        /// <summary>Halo's; none in other styles.</summary>
+        public readonly HaloRings Halo;
 
         public CarAura(Random random)
         {
             this.random = random;
+            Halo = new HaloRings(random);
         }
 
         /// <summary>Moves the pieces on by dt, for a car at the world's middle, facing north: min and max are its box.</summary>
@@ -117,6 +120,11 @@ namespace DriftPhysics
         {
             Vector3 min = car.Min, max = car.Max;
             level = Math.Max(0f, Math.Min(1f, level));
+            if (Style != AuraStyle.Halo)
+            {
+                Halo.Rings.Clear();
+            }
+            Halo.Update(dt, Style == AuraStyle.Halo && level > 0f, Light);
             if (min != placedMin || max != placedMax || Style != placedStyle || Light != placedLight || !Wisps.Exists(w => w.Part == AuraPart.Sheet))
             {
                 PlaceSheets(min, max);
@@ -149,7 +157,8 @@ namespace DriftPhysics
             placedLight = Light;
             Wisps.RemoveAll(w => w.Part == AuraPart.Sheet);
             float carHeight = max.Z - min.Z, around = 2f * (max.X - min.X + max.Y - min.Y);
-            int sheets = Light ? LightSheets : Sheets, roofSheets = Light ? 0 : RoofSheets;
+            bool few = Light || Style == AuraStyle.Halo;
+            int sheets = few ? LightSheets : Sheets, roofSheets = few ? 0 : RoofSheets;
             for (int i = 0; i < sheets + roofSheets; i++)
             {
                 bool roof = i >= sheets;

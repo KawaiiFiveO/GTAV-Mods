@@ -1118,7 +1118,7 @@ namespace DriftPhysics
         void AddAuraItems(DriftMenu m)
         {
             m.AddToggle("Aura", "Light rising around the car on the triggers below.", () => auraFx.On, SetAura);
-            m.AddChoice("Style", "Plasma: flows up like a liquid. Aurora: slowly rising glow with brushed strands. Cloud: a softer cloud, slower and steadier.", Enum.GetNames(typeof(AuraStyle)),
+            m.AddChoice("Style", "Plasma: flows up like a liquid. Aurora: slowly rising glow with brushed strands. Cloud: a softer cloud, slower and steadier. Halo: silky rings that rise, widen, and fade.", Enum.GetNames(typeof(AuraStyle)),
                 () => (int)auraFx.Style, i => Save("Aura", "Style", (auraFx.Style = (AuraStyle)i).ToString()));
             m.AddChoice("Color", "The aura's color.", Enum.GetNames(typeof(AuraColor)),
                 () => (int)auraFx.ColorChoice, i => Save("Aura", "Color", (auraFx.ColorChoice = (AuraColor)i).ToString()));
