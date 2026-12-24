@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.InteropServices;
 using GTA;
 
@@ -80,21 +79,13 @@ namespace DriftPhysics
 
         static readonly Dictionary<int, string> names = new Dictionary<int, string>();
 
-        /// <summary>Collects known handling names: INI sections, vanilla-handlings.txt, and vanilla model names.</summary>
-        public static void LoadNames(Config config, string dataDir)
+        /// <summary>Collects known handling names: INI sections and vanilla model names.</summary>
+        public static void LoadNames(Config config)
         {
             names.Clear();
             foreach (string name in Enum.GetNames(typeof(VehicleHash)))
             {
                 Add(name);
-            }
-            string vanilla = Path.Combine(dataDir, "vanilla-handlings.txt");
-            if (File.Exists(vanilla))
-            {
-                foreach (string line in File.ReadAllLines(vanilla))
-                {
-                    Add(line.Trim());
-                }
             }
             // Added last, so the user's spelling wins.
             foreach (string name in config.HandlingSections)
@@ -105,7 +96,7 @@ namespace DriftPhysics
 
         static void Add(string name)
         {
-            if (name.Length > 0 && !name.StartsWith(";", StringComparison.Ordinal))
+            if (name.Length > 0)
             {
                 names[Joaat(name)] = name.ToUpperInvariant();
             }

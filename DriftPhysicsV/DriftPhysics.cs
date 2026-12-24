@@ -171,7 +171,7 @@ namespace DriftPhysics
             PadInput.Reset(config.PadComboOrder);
             saver.On = config.SaveChanges;
             telemetry.Overlay = config.OverlayAtStart;
-            HandlingInfo.LoadNames(config, dataDir);
+            HandlingInfo.LoadNames(config);
             slidePower.Load(config.Ini);
             yawAssist.Load(config.Ini);
             steeringAssist.Load(config.Ini);
