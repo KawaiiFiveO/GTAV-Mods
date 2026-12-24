@@ -16,6 +16,8 @@
     <ProjectReference Include="../DriftPhysicsV/DriftPhysicsV.csproj" />
     <!-- MergeIniTests runs it with MSBuild. -->
     <None Include="../DriftPhysicsV/MergeIni.targets" Link="MergeIni.targets" CopyToOutputDirectory="PreserveNewest" />
+    <!-- DefaultsTests compares it with the code's fallbacks. -->
+    <None Include="../DriftPhysicsV/DriftPhysicsV.ini" Link="DriftPhysicsV.ini" CopyToOutputDirectory="PreserveNewest" />
     <!-- Copied to the output: GTA.Math and ScriptSettings run outside the game. -->
     <Reference Include="ScriptHookVDotNet3">
       <HintPath>$(GameDir)\ScriptHookVDotNet3.dll</HintPath>

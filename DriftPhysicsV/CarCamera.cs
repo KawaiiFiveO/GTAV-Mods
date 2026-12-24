@@ -351,7 +351,7 @@ namespace DriftPhysics
             motion.DampRate = Clamp(ini.GetValue("CarCamera", "LockedDamping", 1f), 0.1f, 10f) * 3f;
             motion.Side = Parse(ini.GetValue("CarCamera", "Side", "Left"), ShotSide.Left);
             motion.OrbitSpeed = Clamp(ini.GetValue("CarCamera", "OrbitSpeed", 12f), -90f, 90f);
-            motion.DroneRate = Clamp(ini.GetValue("CarCamera", "DroneResponse", 1.5f), 0.2f, 5f) * 3.5f;
+            motion.DroneRate = Clamp(ini.GetValue("CarCamera", "DroneResponse", 2f), 0.2f, 5f) * 3.5f;
             FlyingStyle = Parse(ini.GetValue("CarCamera", "DroneFlyingStyle", "Locked"), DroneStyle.Locked);
             CameraStyle = Parse(ini.GetValue("CarCamera", "DroneCameraStyle", "Orbit"), DroneStyle.Orbit);
             string control = ini.GetValue("CarCamera", "DroneControl", "Flying").Trim();

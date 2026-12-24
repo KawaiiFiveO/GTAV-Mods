@@ -28,7 +28,7 @@ namespace DriftPhysics
         bool soundsMissing;
 
         public NitroSound Sound = NitroSound.Custom;
-        public float SoundVolume = 0.4f;
+        public float SoundVolume = 0.2f;
         public bool Flames = true;
         /// <summary>DriftFX's drawn flame in place of the game's; [Nitro] FlameStyle.</summary>
         public bool DrawnFlames;
@@ -72,7 +72,7 @@ namespace DriftPhysics
         public void Load(IniFile ini)
         {
             Sound = Enum.TryParse(ini.GetValue("Nitro", "Sound", "Custom").Trim(), true, out NitroSound sound) ? sound : NitroSound.Custom;
-            SoundVolume = Clamp01(ini.GetValue("Nitro", "SoundVolume", 0.4f));
+            SoundVolume = Clamp01(ini.GetValue("Nitro", "SoundVolume", 0.2f));
             Flames = ini.GetValue("Nitro", "Flames", true);
             DrawnFlames = ini.GetValue("Nitro", "FlameStyle", "Game").Trim().Equals("DriftFX", StringComparison.OrdinalIgnoreCase);
             ScreenEffect = EffectName(ini.GetValue("Nitro", "ScreenEffect", DefaultEffect));

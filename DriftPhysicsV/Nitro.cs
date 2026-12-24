@@ -52,9 +52,9 @@ namespace DriftPhysics
         public bool On;
         /// <summary>Charges in a full tank, 1 to MaxCharges; 0 fires the tank while the key is held.</summary>
         public int Charges;
-        public float EmptyCooldown = 2f, PassiveFill, PassiveDelay = 1f, TrickFill = 11f;
+        public float EmptyCooldown = 2f, PassiveFill = 30f, PassiveDelay = 0.5f, TrickFill = 20f;
         public bool DriftTrick = true, AirTrick = true, NearMissTrick = true;
-        public float NearMissTime = 1f;
+        public float NearMissTime = 0.5f;
         /// <summary>False ignores nitro in drift mode, as NFSU2's drift events have none.</summary>
         public bool InDrift = true;
 
@@ -96,13 +96,13 @@ namespace DriftPhysics
             On = ini.GetValue("Nitro", "Enabled", false);
             Charges = Math.Max(0, Math.Min(MaxCharges, ini.GetValue("Nitro", "Charges", 0)));
             EmptyCooldown = Math.Max(0f, ini.GetValue("Nitro", "EmptyCooldown", 2f));
-            PassiveFill = Math.Max(0f, ini.GetValue("Nitro", "PassiveFill", 0f));
-            PassiveDelay = Math.Max(0f, ini.GetValue("Nitro", "PassiveDelay", 1f));
-            TrickFill = Math.Max(0f, ini.GetValue("Nitro", "TrickFill", 11f));
+            PassiveFill = Math.Max(0f, ini.GetValue("Nitro", "PassiveFill", 30f));
+            PassiveDelay = Math.Max(0f, ini.GetValue("Nitro", "PassiveDelay", 0.5f));
+            TrickFill = Math.Max(0f, ini.GetValue("Nitro", "TrickFill", 20f));
             DriftTrick = ini.GetValue("Nitro", "Drift", true);
             AirTrick = ini.GetValue("Nitro", "AirTime", true);
             NearMissTrick = ini.GetValue("Nitro", "NearMiss", true);
-            NearMissTime = Math.Max(0f, ini.GetValue("Nitro", "NearMissTime", 1f));
+            NearMissTime = Math.Max(0f, ini.GetValue("Nitro", "NearMissTime", 0.5f));
             InDrift = ini.GetValue("Nitro", "InDrift", true);
         }
 
