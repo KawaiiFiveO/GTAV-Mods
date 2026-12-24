@@ -3,7 +3,8 @@
 usage: rpf.py list <archive>
        rpf.py extract <archive> <out_dir> [substring-filter ...]
        rpf.py pack <folder> <archive>
-Nested .rpf archives are descended into automatically. Pack stores plain files only, no resources such as .ytd.
+Nested .rpf archives are descended into automatically. Extract skips files whose path leads out of out_dir. Pack stores
+plain files only, no resources such as .ytd.
 """
 import os
 import struct
@@ -133,6 +134,14 @@ def read_folder(folder):
     return files
 
 
+def destination(out_dir, full):
+    """Where an archive's file goes in out_dir; None when a name in its path, such as .., leads elsewhere."""
+    parts = full.split("/")
+    if any(p in ("", ".", "..") or any(c in p for c in "\\:\0") for p in parts):
+        return None
+    return os.path.join(out_dir, *parts)
+
+
 def main():
     cmd, path = sys.argv[1], sys.argv[2]
     if cmd == "pack":
@@ -150,7 +159,10 @@ def main():
         for full, kind, content in items:
             if content is None or (filters and not any(f in full.lower() for f in filters)):
                 continue
-            dest = os.path.join(out_dir, *full.split("/"))
+            dest = destination(out_dir, full)
+            if dest is None:
+                print("skipped, not a path in out_dir:", ascii(full), file=sys.stderr)
+                continue
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             open(dest, "wb").write(content)
             print("extracted", full)
