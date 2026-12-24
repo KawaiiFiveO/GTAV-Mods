@@ -229,6 +229,10 @@ namespace DriftPhysics
             }
             VehicleRespawn.Update();
             bool hasCar = state.Update(Game.Player.Character.CurrentVehicle, config.MinSlipSpeed);
+            if (hasCar)
+            {
+                layer.Keep(state.Handling.MemoryAddress);
+            }
             if (hasCar && state.Vehicle.Driver == Game.Player.Character && layer.EnsureApplied(state.Vehicle))
             {
                 // An add-on handling got rules on first sight; fields read at spawn need a new car.

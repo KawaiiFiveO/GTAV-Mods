@@ -61,6 +61,12 @@ namespace DriftPhysics
 
         public bool Enabled = true;
 
+        /// <param name="vanilla">Vanilla handlings, for tests; null to find them from the game's models.</param>
+        public HandlingLayer(IEnumerable<IntPtr> vanilla = null)
+        {
+            this.vanilla = vanilla == null ? null : new HashSet<IntPtr>(vanilla);
+        }
+
         /// <summary>
         /// Heavy over the policy's values: brake force at most BrakeMost, as deceleration follows brake force alone, not
         /// the car's; clutch change rates times Clutch, 1 leaving them as they are.
@@ -295,6 +301,12 @@ namespace DriftPhysics
             source = "unknown";
             return null;
         }
+
+        /// <summary>
+        /// Keeps the values as loaded of the player's car's handling; each frame, before the assists write to it, as the layer
+        /// can first change it while they do.
+        /// </summary>
+        public void Keep(IntPtr address) => EntryFor(address);
 
         /// <summary>
         /// For an add-on handling seen on the player's car for the first time: records it and applies AddOnPolicy or its
