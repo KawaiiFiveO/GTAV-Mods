@@ -1,5 +1,5 @@
 // Dash cam's road model, without game calls: the body's small motion on a rough road, which the game's road surfaces
-// lack. Calibrated against comma2k19's gyro by tools/dashcam_motion/check.py. Plan: references/dashcam-realism-plan.md.
+// lack. Calibrated against comma2k19's gyro by tools/dashcam_motion/check.py.
 
 using System;
 

@@ -1,4 +1,4 @@
-// Exhaust flames' drawing and sound. Plan: references/car-aura-plan.md, milestone 4.
+// Exhaust flames' drawing and sound.
 
 using System;
 using System.Collections.Generic;

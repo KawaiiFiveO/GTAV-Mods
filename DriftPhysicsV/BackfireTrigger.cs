@@ -1,4 +1,4 @@
-// When the exhaust backfires. Plan: references/car-aura-plan.md, milestone 4.
+// When the exhaust backfires.
 
 using System;
 using System.Collections.Generic;

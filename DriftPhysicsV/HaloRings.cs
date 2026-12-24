@@ -1,4 +1,4 @@
-// Halo aura's rings, with no game calls. Plan: references/car-aura-plan.md, milestone 6.
+// Halo aura's rings, with no game calls.
 
 using System;
 using System.Collections.Generic;

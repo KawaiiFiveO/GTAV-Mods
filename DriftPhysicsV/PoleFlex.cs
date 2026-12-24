@@ -1,4 +1,4 @@
-// Pole cam's flex, without game calls. Plan: references/dashcam-realism-plan.md.
+// Pole cam's flex, without game calls.
 
 using System;
 using GTA.Math;

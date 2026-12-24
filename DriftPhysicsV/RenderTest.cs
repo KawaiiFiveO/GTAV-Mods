@@ -1,4 +1,4 @@
-// Dash cam realism's render test, milestone 1, in the Debug submenu. Plan: references/dashcam-realism-plan.md.
+// Dash cam realism's render test, in the Debug submenu.
 
 using System;
 using System.Linq;

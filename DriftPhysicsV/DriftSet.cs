@@ -41,7 +41,6 @@ namespace DriftPhysics
     /// NFSU2's drift set, in drift mode: RWD cars send DriveBiasShift of their drive to the front, FWD cars to the
     /// rear and lose tire grip. The drive bias fields change in the player's handling, and the newly driven wheels are
     /// set as driving wheels on the player's car. Also scales downforce with slip angle, in both modes.
-    /// See references/nfsu2-physics.md, Event parameter sets and Downforce.
     /// </summary>
     sealed class DriftSet
     {

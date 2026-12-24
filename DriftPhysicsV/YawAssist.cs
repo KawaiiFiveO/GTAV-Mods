@@ -71,7 +71,7 @@ namespace DriftPhysics
     /// NFSU2's yaw assist: rotation damping and alignment toward the front wheels, between 4 and 108 km/h.
     /// Roll and pitch damping instead rise with speed, with no upper limit.
     /// Torques become angular velocity changes through the inertia of a solid box the model's size, as NFSU2 builds
-    /// it from the car's length, width, and height. See references/nfsu2-physics.md, Yaw assist and Rotation inertia.
+    /// it from the car's length, width, and height.
     /// </summary>
     sealed class YawAssist
     {

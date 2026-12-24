@@ -1,4 +1,4 @@
-// Car aura's motion, with no game calls. Plan: references/car-aura-plan.md.
+// Car aura's motion, with no game calls.
 
 using System;
 using System.Collections.Generic;

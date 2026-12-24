@@ -1,5 +1,4 @@
-// Replay files: takes saved to and loaded from scripts/DriftPhysics/replays/. Milestone 6 of
-// references/car-camera-plan.md.
+// Replay files: takes saved to and loaded from scripts/DriftPhysics/replays/.
 
 using System;
 using System.Collections.Generic;

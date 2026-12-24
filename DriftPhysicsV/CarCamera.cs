@@ -1,4 +1,4 @@
-// Car Camera: a script camera for car shots, on the game's cinematic buttons. Plan: references/car-camera-plan.md.
+// Car Camera: a script camera for car shots, on the game's cinematic buttons.
 
 using System;
 using System.Collections.Generic;

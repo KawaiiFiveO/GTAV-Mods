@@ -81,7 +81,6 @@ namespace DriftPhysics
     /// keyboard input. The steering lock is set from the target and the steering input, and trimmed by a correction
     /// learned from the measured wheel angle, which covers the game's own steering reduction.
     /// Writes fSteeringLock of the player's handling, shared by every car with that handling.
-    /// See references/nfsu2-physics.md, Steering.
     /// </summary>
     sealed class SteeringAssist
     {

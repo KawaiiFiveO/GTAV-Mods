@@ -1,4 +1,4 @@
-// Car aura's drawing. Plan: references/car-aura-plan.md.
+// Car aura's drawing.
 
 using System;
 using System.Collections.Generic;

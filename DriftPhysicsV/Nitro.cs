@@ -123,7 +123,6 @@ namespace DriftPhysics
             return (m.IsCar || m.IsBike || m.IsQuadBike) && !m.IsBicycle;
         }
 
-        /// <summary>Fills the player's vehicle's tank.</summary>
         /// <summary>Sets the current vehicle's tank, 0 to 1, as at a replay's start.</summary>
         public void SetLevel(float level)
         {
@@ -136,6 +135,7 @@ namespace DriftPhysics
             }
         }
 
+        /// <summary>Fills the player's vehicle's tank.</summary>
         public void Fill()
         {
             if (Vehicle != null && levels.TryGetValue(Vehicle.Handle, out CarLevel car))

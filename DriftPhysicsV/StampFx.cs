@@ -1,4 +1,4 @@
-// Dash cam's telemetry stamp: burned into the picture, exported, or both. Plan: references/dashcam-realism-plan.md.
+// Dash cam's telemetry stamp: burned into the picture, exported, or both.
 
 using System;
 using System.Diagnostics;

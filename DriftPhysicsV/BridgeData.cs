@@ -1,4 +1,4 @@
-// Dash cam shader's values from the game, without game calls. Plan: references/dashcam-realism-plan.md.
+// Dash cam shader's values from the game, without game calls.
 
 using System;
 using System.Collections.Generic;

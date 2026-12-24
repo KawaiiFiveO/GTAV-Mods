@@ -1,5 +1,4 @@
 // Replay: takes of the player's driving, played back under the game's physics for Car Camera shots.
-// Plan: references/car-camera-plan.md.
 
 using System;
 using System.Globalization;

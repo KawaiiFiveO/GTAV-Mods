@@ -1,4 +1,4 @@
-// Taillight glow on the road and bumper at night. Plan: references/dashcam-realism-plan.md.
+// Taillight glow on the road and bumper at night.
 
 using System;
 using GTA;

@@ -1,5 +1,5 @@
 // Dash cam's Mount motion, without game calls: camera fixed to the car's body on a mount that wobbles, with the body's
-// motion on a rough road from RoadModel. Plan: references/dashcam-realism-plan.md.
+// motion on a rough road from RoadModel.
 
 using System;
 using GTA.Math;

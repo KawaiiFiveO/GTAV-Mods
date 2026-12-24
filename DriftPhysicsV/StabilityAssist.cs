@@ -111,7 +111,6 @@ namespace DriftPhysics
     /// grip balance fades out.
     /// Also edge of grip, a GTA-side addition: rear grip trims while the front tires are at their peak, so the rear
     /// steps out, and a soft limit of rear grip and yaw damping holds the slide below BandEnd degrees.
-    /// See references/nfsu2-physics.md, Stability assist.
     /// </summary>
     sealed class StabilityAssist
     {

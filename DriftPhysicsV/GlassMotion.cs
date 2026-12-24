@@ -1,4 +1,4 @@
-// Car's motion for the drops on the dash cam's glass, without game calls. Plan: references/dashcam-realism-plan.md.
+// Car's motion for the drops on the dash cam's glass, without game calls.
 
 using System;
 using GTA.Math;

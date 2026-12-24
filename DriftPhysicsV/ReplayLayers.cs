@@ -1,5 +1,5 @@
 // Replay cars: layers of takes played by spawned cars, their effects during playback, and the sync overlay for recording
-// against them. Milestone 7 of references/car-camera-plan.md.
+// against them.
 
 using System;
 using System.Globalization;

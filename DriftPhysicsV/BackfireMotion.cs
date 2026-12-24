@@ -1,4 +1,4 @@
-// Exhaust flames' and sparks' motion. Plan: references/car-aura-plan.md, milestone 4.
+// Exhaust flames' and sparks' motion.
 
 using System;
 using System.Collections.Generic;

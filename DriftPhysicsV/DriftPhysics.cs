@@ -1,5 +1,4 @@
 // DriftPhysics: NFSU2-style driving physics for GTA V Legacy and Enhanced, ScriptHookVDotNet v3.
-// Design and order of work: driving-physics-plan.md at the workspace root.
 
 using System;
 using System.Globalization;

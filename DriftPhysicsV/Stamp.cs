@@ -1,4 +1,4 @@
-// Dash cam's telemetry stamp, without game calls. Plan: references/dashcam-realism-plan.md.
+// Dash cam's telemetry stamp, without game calls.
 
 using System;
 using System.Collections.Generic;

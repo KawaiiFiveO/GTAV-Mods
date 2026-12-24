@@ -1,4 +1,4 @@
-// Dash cam's night look in the game. Plan: references/dashcam-realism-plan.md.
+// Dash cam's night look in the game.
 
 using System;
 using GTA;

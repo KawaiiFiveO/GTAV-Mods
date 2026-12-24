@@ -1,4 +1,4 @@
-// Dash cam's ReShade effects: the bridge to DashCam.fx. Plan: references/dashcam-realism-plan.md.
+// Dash cam's ReShade effects: the bridge to DashCam.fx.
 
 using System;
 using System.Drawing;

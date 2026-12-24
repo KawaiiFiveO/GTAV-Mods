@@ -7,7 +7,6 @@ namespace DriftPhysics
 {
     /// <summary>
     /// CHandlingData fields by handling.meta name, in handling.meta units, for build 3725.
-    /// Layout and units: references/gta5-handling-memory.md.
     /// </summary>
     static class HandlingFields
     {

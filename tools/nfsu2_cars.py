@@ -3,7 +3,7 @@
 usage: nfsu2_cars.py <GLOBALB.BUN> [+0xOFFSET ...]
 
 Reads CarTypeInfo (chunk 0x00034600: 8 bytes of padding, then 0x890-byte records). Each record's
-physics block starts at +0x110; offsets given are physics-block offsets, as in references/nfsu2-physics.md.
+physics block starts at +0x110; offsets given are physics-block offsets.
 Default columns: rear drive fraction (+0x1C0), stability base (+0x280), stability collision strength (+0x284).
 """
 import struct

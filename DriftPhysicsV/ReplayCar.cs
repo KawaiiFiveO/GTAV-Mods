@@ -1,5 +1,4 @@
-// Replay cars: spawned cars that play a take, with a clone of the player driving. Plan:
-// references/car-camera-plan.md.
+// Replay cars: spawned cars that play a take, with a clone of the player driving.
 
 using System;
 using System.Collections.Generic;

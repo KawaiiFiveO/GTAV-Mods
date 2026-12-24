@@ -113,7 +113,7 @@ namespace DriftPhysics
     /// <summary>
     /// NFSU2's drift assist: rear grip that falls as the car slides, and yaw damping against rotation further into
     /// the slide; and momentum, a GTA-side addition. Scaled by the drift blend. The rear grip factor goes to the
-    /// stability assist, which writes rear grip for both modes. See references/nfsu2-physics.md, Drift assist.
+    /// stability assist, which writes rear grip for both modes.
     /// </summary>
     sealed class DriftAssist
     {

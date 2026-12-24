@@ -1,4 +1,4 @@
-// Car Camera's shots: where each puts the camera around the car, without game calls. Plan: references/car-camera-plan.md.
+// Car Camera's shots: where each puts the camera around the car, without game calls.
 
 using System;
 using GTA.Math;

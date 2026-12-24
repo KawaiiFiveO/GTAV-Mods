@@ -13,7 +13,7 @@ namespace DriftPhysics
         /// <summary>CHandlingData offset of the handling name's hash. Checked by each handling dump.</summary>
         public const int NameHashOffset = 0x8;
 
-        /// <summary>CHandlingData offset of the rear drive bias, 2(1 − fDriveBiasFront); see references/gta5-handling-memory.md.</summary>
+        /// <summary>CHandlingData offset of the rear drive bias, 2(1 − fDriveBiasFront).</summary>
         const int DriveBiasRearOffset = 0x4C;
 
         /// <summary>Fields the handling layer changes, in handling.meta units.</summary>
