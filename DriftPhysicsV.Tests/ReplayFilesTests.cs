@@ -151,6 +151,103 @@ namespace DriftPhysics.Tests
             }
         }
 
+        [Theory]
+        [InlineData(int.MinValue)]
+        [InlineData(-1)]
+        public void LoadRejectsNegativeFrameCount(int count)
+        {
+            Assert.Throws<InvalidDataException>(() => LoadChanged(CountAt, BitConverter.GetBytes(count)));
+        }
+
+        [Theory]
+        [InlineData(4)]
+        [InlineData(int.MaxValue)]
+        public void LoadOfFewerFramesThanCountedThrowsEndOfStream(int count)
+        {
+            Assert.Throws<EndOfStreamException>(() => LoadChanged(CountAt, BitConverter.GetBytes(count)));
+        }
+
+        [Fact]
+        public void LoadRejectsDamagedNameLength()
+        {
+            // 7 bits a byte, low first: five bytes are too long for a length, and four give 268 million characters.
+            foreach (byte[] length in new[] { new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0x07 }, new byte[] { 0xFF, 0xFF, 0xFF, 0x7F } })
+            {
+                Exception e = Record.Exception(() => LoadChanged(NameAt, length));
+                Assert.True(e is IOException || e is InvalidDataException, $"{BitConverter.ToString(length)}: {e?.GetType().Name ?? "no exception"}");
+            }
+        }
+
+        [Fact]
+        public void LoadsVersion1WithoutGears()
+        {
+            using (var dir = new TempDir())
+            {
+                string path = dir.File(ReplayFiles.Save(dir.Path, "run", Take(3), null) + ".dpvreplay");
+                byte[] bytes = File.ReadAllBytes(path);
+                // Header without a look, then frames with the gear in their last byte.
+                const int header = 17;
+                int frame = (bytes.Length - header) / 3;
+                var old = new List<byte>(new ArraySegment<byte>(bytes, 0, header));
+                for (int i = 0; i < 3; i++)
+                {
+                    old.AddRange(new ArraySegment<byte>(bytes, header + i * frame, frame - 1));
+                }
+                byte[] changed = old.ToArray();
+                BitConverter.GetBytes(1).CopyTo(changed, 4);
+                File.WriteAllBytes(path, changed);
+
+                List<ReplayFrame> loaded = ReplayFiles.Load(path, out _);
+                Assert.Equal(new[] { -1, -1, -1 }, loaded.ConvertAll(f => (int)f.Gear));
+                Assert.Equal(Take(3).ConvertAll(f => f.Position), loaded.ConvertAll(f => f.Position));
+            }
+        }
+
+        [Theory]
+        [InlineData("nul")]
+        [InlineData("AUX")]
+        [InlineData("com1")]
+        [InlineData("LPT9.run")]
+        [InlineData("con .run")]
+        [InlineData("COM¹")]
+        [InlineData("conin$")]
+        public void ReservedNameIsDateAndTime(string name)
+        {
+            using (var dir = new TempDir())
+            {
+                Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d$", ReplayFiles.Save(dir.Path, name, Take(2), null));
+            }
+        }
+
+        [Fact]
+        public void NamesThatStartWithReservedOnesAreKept()
+        {
+            using (var dir = new TempDir())
+            {
+                foreach (string name in new[] { "console", "nul 2", "com10", "auxiliary run" })
+                {
+                    Assert.Equal(name, ReplayFiles.Save(dir.Path, name, Take(2), null));
+                    Assert.True(File.Exists(dir.File(name + ".dpvreplay")), name);
+                }
+            }
+        }
+
+        /// <summary>Places in a file: the frame count, after the tag and version; and the look's name, after its model.</summary>
+        const int CountAt = 8, NameAt = 21;
+
+        /// <summary>Loads a file of three frames, with bytes in place of its own from at.</summary>
+        static void LoadChanged(int at, byte[] bytes)
+        {
+            using (var dir = new TempDir())
+            {
+                string path = dir.File(ReplayFiles.Save(dir.Path, "run", Take(3), Look("Futo")) + ".dpvreplay");
+                byte[] file = File.ReadAllBytes(path);
+                bytes.CopyTo(file, at);
+                File.WriteAllBytes(path, file);
+                ReplayFiles.Load(path, out _);
+            }
+        }
+
         /// <summary>Take of count frames, 0.1 s apart, with a different value in every field.</summary>
         static List<ReplayFrame> Take(int count)
         {

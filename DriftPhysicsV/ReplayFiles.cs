@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using GTA.Math;
 
 namespace DriftPhysics
@@ -29,6 +30,10 @@ namespace DriftPhysics
         const string Extension = ".dpvreplay";
         const uint Tag = 0x52565044; // "DPVR"
         public const int Version = 2;
+        /// <summary>Bytes of a frame in version 1; version 2 adds its gear.</summary>
+        const int FrameSize = 77;
+        /// <summary>Names of Windows devices, which no file can have, with any extension.</summary>
+        static readonly Regex Reserved = new Regex(@"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³]) *(\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         /// <summary>Files the menu lists, newest first.</summary>
         public const int Listed = 20;
 
@@ -36,14 +41,14 @@ namespace DriftPhysics
         public static string DefaultName() => DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// Saves a take under name, cleaned of characters a file name can't have, or the date and time when none is left;
-        /// a number is added when the name is taken. Returns the file's name without its extension.
+        /// Saves a take under name, cleaned of characters a file name can't have, or the date and time when none is left or
+        /// Windows reserves the name; a number is added when the name is taken. Returns the file's name without its extension.
         /// </summary>
         public static string Save(string dir, string name, List<ReplayFrame> take, VehicleLook look)
         {
             Directory.CreateDirectory(dir);
             name = new string((name ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim().TrimEnd('.');
-            if (name.Length == 0)
+            if (name.Length == 0 || Reserved.IsMatch(name))
             {
                 name = DefaultName();
             }
@@ -111,12 +116,32 @@ namespace DriftPhysics
             return list;
         }
 
-        /// <summary>Loads a take; throws InvalidDataException with a message for the player when the file can't be read.</summary>
+        /// <summary>
+        /// Loads a take; throws InvalidDataException with a message for the player when the file isn't a take, and
+        /// EndOfStreamException when it is cut short.
+        /// </summary>
         public static List<ReplayFrame> Load(string path, out VehicleLook look)
         {
             using (var r = new BinaryReader(File.OpenRead(path)))
             {
-                int version = ReadHeader(r, out int count, out _, out look);
+                int version, count;
+                try
+                {
+                    version = ReadHeader(r, out count, out _, out look);
+                }
+                catch (Exception e) when (e is FormatException || e is OutOfMemoryException || e is ArgumentException)
+                {
+                    // BinaryReader.ReadString throws these for a damaged length.
+                    throw new InvalidDataException("the file is damaged.", e);
+                }
+                if (count < 0)
+                {
+                    throw new InvalidDataException("the file is damaged.");
+                }
+                if (count > (r.BaseStream.Length - r.BaseStream.Position) / (version >= 2 ? FrameSize + 1 : FrameSize))
+                {
+                    throw new EndOfStreamException();
+                }
                 var take = new List<ReplayFrame>(count);
                 for (int i = 0; i < count; i++)
                 {
