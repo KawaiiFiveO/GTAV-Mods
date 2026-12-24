@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
-using GTA;
 using GTA.Math;
-using GTA.Native;
 
 namespace DriftPhysics
 {
@@ -76,7 +73,6 @@ namespace DriftPhysics
     sealed class YawAssist
     {
         readonly PerHandling<YawAssistSettings> settings = new PerHandling<YawAssistSettings>("YawAssist", YawAssistSettings.Read);
-        readonly Dictionary<int, Vector3> modelSizes = new Dictionary<int, Vector3>();
 
         /// <summary>In-game toggle.</summary>
         public bool On = true;
@@ -90,20 +86,19 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar)
         {
             Player = default;
-            if (!On || !hasCar || state.Vehicle.Driver != Game.Player.Character)
+            if (!On || !hasCar || !state.PlayerDrives)
             {
                 return;
             }
             YawAssistSettings s = settings.For(state.HandlingName);
-            float dt = Game.LastFrameTime;
+            float dt = state.Dt;
             if (!s.Enabled || dt <= 0f || (state.InAir && !s.InAir))
             {
                 return;
             }
 
-            Vehicle v = state.Vehicle;
             // Inertia ÷ mass of a solid box the model's size, as NFSU2's; X right (pitch), Y forward (roll), Z up (yaw).
-            Vector3 size = ModelSize(v);
+            Vector3 size = state.Size;
             float ix = Math.Max(0.1f, (size.Y * size.Y + size.Z * size.Z) / 12f);
             float iy = Math.Max(0.1f, (size.X * size.X + size.Z * size.Z) / 12f);
             float iz = Math.Max(0.1f, (size.X * size.X + size.Y * size.Y) / 12f);
@@ -165,18 +160,6 @@ namespace DriftPhysics
         static bool Lifted(VehicleState s, int a, int b)
         {
             return s.Wheels[a].Exists && s.Wheels[b].Exists && !s.Wheels[a].Contact && !s.Wheels[b].Contact;
-        }
-
-        Vector3 ModelSize(Vehicle v)
-        {
-            int hash = v.Model.Hash;
-            if (!modelSizes.TryGetValue(hash, out Vector3 size))
-            {
-                var (min, max) = v.Model.Dimensions;
-                size = max - min;
-                modelSizes[hash] = size;
-            }
-            return size;
         }
     }
 }

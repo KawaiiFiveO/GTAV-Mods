@@ -1,5 +1,4 @@
 using System;
-using GTA;
 using GTA.Math;
 
 namespace DriftPhysics
@@ -147,14 +146,14 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar, float driftBlend, float driftRear, bool entryArmed)
         {
             Player = default;
-            if (!hasCar || state.Vehicle.Driver != Game.Player.Character)
+            if (!hasCar || !state.PlayerDrives)
             {
                 Restore();
                 return;
             }
             StabilityAssistSettings s = settings.For(state.HandlingName);
-            rearGrip.Track(state.Handling.MemoryAddress);
-            frontGrip.Track(state.Handling.MemoryAddress);
+            rearGrip.Track(state.HandlingAddress);
+            frontGrip.Track(state.HandlingAddress);
             float gripShare = 1f - driftBlend;
 
             float stability = gripShare > 0f && s.Enabled ? StabilityFactor(state, s) : 1f;
@@ -197,7 +196,7 @@ namespace DriftPhysics
         float EdgeFactor(VehicleState state, float gripShare, bool entryArmed)
         {
             EdgeSettings e = edgeSettings.For(state.HandlingName);
-            float dt = Game.LastFrameTime;
+            float dt = state.Dt;
             if (!EdgeOn || !e.Enabled || entryArmed || state.LocalVelocity.Y <= 1f || state.InAir || state.Speed < e.MinSpeed)
             {
                 edgeTrim = 0f;
@@ -206,7 +205,7 @@ namespace DriftPhysics
             float fade = state.Speed >= e.FullSpeed ? 1f : MathUtil.Ramp(state.Speed, e.MinSpeed, e.FullSpeed, 0f, 1f);
             Player.EdgeFade = fade;
             GripBalanceSettings b = balanceSettings.For(state.HandlingName);
-            float peak = state.Handling.TractionCurveLateral / MathUtil.Rad;
+            float peak = state.PeakSlipAngle;
             bool atLimit = AxleSlip(state, VehicleState.LF, VehicleState.RF) >= b.FrontSlipFactor * peak;
             edgeTrim = atLimit ? Math.Min(1f, edgeTrim + e.TrimRise * dt) : Math.Max(0f, edgeTrim - e.TrimFall * dt);
 
@@ -229,13 +228,12 @@ namespace DriftPhysics
         /// <summary>NFSU2's stability assist factor on rear grip.</summary>
         float StabilityFactor(VehicleState state, StabilityAssistSettings s)
         {
-            Vehicle v = state.Vehicle;
-            if (v.HasCollided && TouchingCar(v))
+            if (state.HitVehicle)
             {
-                lastHitTime = Game.GameTime;
+                lastHitTime = state.Time;
             }
             // Collision pulse: rises 0 to 1 over 0.4 s, holds to 1 s, falls to 0 at 2 s.
-            float t = (Game.GameTime - (long)lastHitTime) / 1000f;
+            float t = (state.Time - (long)lastHitTime) / 1000f;
             float pulse = t < 0f ? 0f : t < 0.4f ? t / 0.4f : t < 1f ? 1f : t < 2f ? 2f - t : 0f;
             bool reverse = state.Gear == 0;
             float strength = reverse ? s.Base + s.Collision : s.Base + s.Collision * pulse;
@@ -245,11 +243,11 @@ namespace DriftPhysics
             float boost = Math.Min(s.MaxBoost, strength * state.Speed / s.FullSpeed * slipRad);
             if (s.Pitch)
             {
-                boost += Math.Abs(v.ForwardVector.Z);
+                boost += Math.Abs(state.Forward.Z);
             }
 
             // Holding the handbrake fades the boost to half at 20 per second; releasing restores it at 1 per second.
-            float dt = Game.LastFrameTime;
+            float dt = state.Dt;
             handbrakeFade = state.HandbrakeInput ? Math.Max(0.5f, handbrakeFade - 20f * dt) : Math.Min(1f, handbrakeFade + dt);
             if (state.HandbrakeInput && Math.Abs(state.SlipAngle) < 20f)
             {
@@ -264,8 +262,8 @@ namespace DriftPhysics
         float BalanceBoost(VehicleState state)
         {
             GripBalanceSettings b = balanceSettings.For(state.HandlingName);
-            float dt = Game.LastFrameTime;
-            float peak = state.Handling.TractionCurveLateral / MathUtil.Rad;
+            float dt = state.Dt;
+            float peak = state.PeakSlipAngle;
             float front = AxleSlip(state, VehicleState.LF, VehicleState.RF);
             float rear = AxleSlip(state, VehicleState.LR, VehicleState.RR);
             bool understeer = b.Enabled && state.LocalVelocity.Y > 1f && !state.InAir
@@ -297,19 +295,6 @@ namespace DriftPhysics
             frontGrip.Restore();
             handbrakeFade = 1f;
             frontBoost = 0f;
-        }
-
-        /// <summary>True when the car touches another vehicle; checked only on frames with a collision.</summary>
-        static bool TouchingCar(Vehicle v)
-        {
-            foreach (Vehicle other in World.GetNearbyVehicles(v.Position, 10f))
-            {
-                if (other != v && other.Exists() && v.IsTouching(other))
-                {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }

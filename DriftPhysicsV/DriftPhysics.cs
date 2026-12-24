@@ -230,7 +230,7 @@ namespace DriftPhysics
             bool hasCar = state.Update(Game.Player.Character.CurrentVehicle, config.MinSlipSpeed);
             if (hasCar)
             {
-                layer.Keep(state.Handling.MemoryAddress);
+                layer.Keep(state.HandlingAddress);
             }
             if (hasCar && state.Vehicle.Driver == Game.Player.Character && layer.EnsureApplied(state.Vehicle))
             {

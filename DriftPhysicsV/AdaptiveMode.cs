@@ -1,5 +1,4 @@
 using System;
-using GTA;
 
 namespace DriftPhysics
 {
@@ -123,7 +122,7 @@ namespace DriftPhysics
                 return;
             }
             AdaptiveModeSettings s = settings.For(state.HandlingName);
-            long now = Game.GameTime;
+            long now = state.Time;
             float slide = Math.Abs(state.SlipAngle);
 
             if (state.BrakeInput > 0.5f)
@@ -139,7 +138,7 @@ namespace DriftPhysics
                 kickLeft = s.KickTime;
             }
             throttleWasFull = full;
-            kickLeft = full ? Math.Max(0f, kickLeft - Game.LastFrameTime) : 0f;
+            kickLeft = full ? Math.Max(0f, kickLeft - state.Dt) : 0f;
             KickTorque = kickLeft > 0f ? s.KickTorque : 0f;
             if (state.ThrottleInput < 0.5f)
             {
@@ -189,7 +188,7 @@ namespace DriftPhysics
             }
 
             // The drift ends once the slide stays small, or the car slows down.
-            float dt = Game.LastFrameTime;
+            float dt = state.Dt;
             calmTime = slide < s.ExitSlide ? calmTime + dt : 0f;
             if (calmTime >= s.ExitTime || state.Speed < s.ExitSpeed || state.LocalVelocity.Y <= 0f)
             {

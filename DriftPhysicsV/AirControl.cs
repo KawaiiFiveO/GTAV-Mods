@@ -1,4 +1,3 @@
-using GTA;
 using GTA.Math;
 
 namespace DriftPhysics
@@ -55,20 +54,19 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar)
         {
             Player = default;
-            bool wasTracking = tracking && hasCar && state.Vehicle.Handle == lastHandle;
+            bool wasTracking = tracking && hasCar && state.Handle == lastHandle;
             tracking = false;
-            if (!On || !hasCar || state.Vehicle.Driver != Game.Player.Character || !state.InAir)
+            if (!On || !hasCar || !state.PlayerDrives || !state.InAir)
             {
                 return;
             }
             AirControlSettings s = settings.For(state.HandlingName);
-            Vehicle v = state.Vehicle;
-            if (!s.Enabled || v.HasCollided)
+            if (!s.Enabled || state.HasCollided)
             {
                 return;
             }
             tracking = true;
-            lastHandle = v.Handle;
+            lastHandle = state.Handle;
             state.AirYawScale = s.Yaw;
             if (!wasTracking)
             {
@@ -77,7 +75,7 @@ namespace DriftPhysics
             }
 
             Vector3 change = state.WorldSpin - state.AppliedWorldSpin;
-            float x = Vector3.Dot(change, v.RightVector), y = Vector3.Dot(change, v.ForwardVector), z = Vector3.Dot(change, v.UpVector);
+            float x = Vector3.Dot(change, state.Right), y = Vector3.Dot(change, state.Forward), z = Vector3.Dot(change, state.Up);
             var removed = new Vector3(x * (1f - s.Pitch), y * (1f - s.Roll), z * (1f - s.Yaw));
             state.SpinDelta -= removed;
             Player.Active = true;

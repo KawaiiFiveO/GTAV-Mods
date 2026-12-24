@@ -1,5 +1,4 @@
 using System;
-using GTA;
 
 namespace DriftPhysics
 {
@@ -119,7 +118,7 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar)
         {
             Player = default;
-            if (!hasCar || state.Vehicle.Driver != Game.Player.Character)
+            if (!hasCar || !state.PlayerDrives)
             {
                 Restore();
                 return;
@@ -131,21 +130,21 @@ namespace DriftPhysics
                 return;
             }
 
-            if (state.Handling.MemoryAddress != lastHandling)
+            if (state.HandlingAddress != lastHandling)
             {
                 Restore();
-                lastHandling = state.Handling.MemoryAddress;
+                lastHandling = state.HandlingAddress;
             }
-            steeringLock.Track(state.Handling.MemoryAddress);
+            steeringLock.Track(state.HandlingAddress);
             float baseDeg = steeringLock.Base / MathUtil.Rad;
             if (lockDeg <= 0f)
             {
                 lockDeg = baseDeg;
                 slipCap = baseDeg;
             }
-            float dt = Game.LastFrameTime;
+            float dt = state.Dt;
             float speedCurve = Points(SpeedCurveSpeeds, SpeedCurveValues, state.Speed);
-            float peakDeg = state.Handling.TractionCurveLateral / MathUtil.Rad;
+            float peakDeg = state.PeakSlipAngle;
 
             float slide = Math.Abs(state.SlipAngle);
             float latchAngle = !state.DriftMode && EdgeLatchAngle > 0f ? Math.Min(s.LatchAngle, EdgeLatchAngle) : s.LatchAngle;
@@ -187,8 +186,7 @@ namespace DriftPhysics
             limit = Math.Min(limit, slipCap);
 
             // Wheel angle to aim for.
-            bool gamepad = Game.LastInputMethod == InputMethod.GamePad;
-            float shaped = s.InputCurve && gamepad ? Points(CurveInput, CurveOutput, input) : input;
+            float shaped = s.InputCurve && state.Gamepad ? Points(CurveInput, CurveOutput, input) : input;
             float wheelTarget = countersteering
                 ? Math.Min(s.MaxLock, slide * MathUtil.Ramp(input, 0f, 1f, s.FactorMin, s.FactorMax))
                 : shaped * limit;
@@ -197,7 +195,7 @@ namespace DriftPhysics
             // speed. Analog input has none, so countersteering keeps up with the stick.
             float signedTarget = Math.Sign(state.SteerInput) * wheelTarget;
             bool rateLimited = false;
-            if (s.SteerSpeedLimit && !gamepad)
+            if (s.SteerSpeedLimit && !state.Gamepad)
             {
                 if (Math.Sign(signedTarget) != Math.Sign(lastTarget))
                 {

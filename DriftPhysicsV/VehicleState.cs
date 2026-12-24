@@ -19,7 +19,10 @@ namespace DriftPhysics
         public string Surface;
     }
 
-    /// <summary>The player's car, measured once per frame. Shared by telemetry and the physics modules.</summary>
+    /// <summary>
+    /// The player's car, measured once per frame. Shared by telemetry and the physics modules, which take the frame's time and
+    /// everything about the car from here, so tests can run them without the game.
+    /// </summary>
     sealed class VehicleState
     {
         public const int LF = 0, RF = 1, LR = 2, RR = 3;
@@ -34,6 +37,18 @@ namespace DriftPhysics
         public Vehicle Vehicle;
         public HandlingData Handling;
         public string ModelName = "", HandlingName = "";
+        /// <summary>Car's handle, 0 for none, and its handling's place in memory.</summary>
+        public int Handle;
+        public IntPtr HandlingAddress;
+        /// <summary>Handling's peak-grip slip angle, degrees, and share of drive to the front wheels, 0 to 1.</summary>
+        public float PeakSlipAngle, DriveBiasFront;
+        /// <summary>Model's width, length, and height, m.</summary>
+        public Vector3 Size;
+        /// <summary>Frame's length, s, and game time, ms.</summary>
+        public float Dt;
+        public int Time;
+        /// <summary>The player drives the car, and used a gamepad last.</summary>
+        public bool PlayerDrives, Gamepad;
         /// <summary>Drift blend, 0 grip settings to 1 drift settings, and whether it is past half; set by the script each frame.</summary>
         public float DriftBlend;
         public bool DriftMode;
@@ -41,6 +56,34 @@ namespace DriftPhysics
         public HandlingPolicy Policy;
         /// <summary>The handling's class and diagnostics, set by the script.</summary>
         public HandlingLayer.Diagnosis Diagnosis;
+
+        /// <summary>Car's axes in the world.</summary>
+        public Vector3 Right = Vector3.UnitX, Forward = Vector3.UnitY, Up = Vector3.UnitZ;
+        /// <summary>The car hit something this frame.</summary>
+        public bool HasCollided;
+        /// <summary>It hit another vehicle; only for a car the player drives.</summary>
+        public bool HitVehicle;
+
+        Vector3 velocity;
+        /// <summary>
+        /// Car's velocity in the world, m/s, read from the game each time, as engine braking changes it during the frame. Without
+        /// a Vehicle, as in tests, the last one set.
+        /// </summary>
+        public Vector3 Velocity
+        {
+            get => Vehicle is null ? velocity : Vehicle.Velocity;
+            set
+            {
+                if (Vehicle is null)
+                {
+                    velocity = value;
+                }
+                else
+                {
+                    Vehicle.Velocity = value;
+                }
+            }
+        }
 
         /// <summary>Velocity in the car's frame, m/s: X right, Y forward, Z up.</summary>
         public Vector3 LocalVelocity;
@@ -95,9 +138,6 @@ namespace DriftPhysics
 
         public readonly WheelState[] Wheels = new WheelState[4];
 
-        int lastHandle;
-        IntPtr lastHandling;
-
         /// <summary>Measures vehicle; returns false when there is no car to measure.</summary>
         public bool Update(Vehicle vehicle, float minSlipSpeed)
         {
@@ -105,24 +145,37 @@ namespace DriftPhysics
             Handling = null;
             if (vehicle == null || !vehicle.Exists() || !vehicle.Model.IsCar)
             {
-                lastHandle = 0;
+                Handle = 0;
                 return false;
             }
             HandlingData handling = vehicle.HandlingData;
             if (!handling.IsValid)
             {
-                lastHandle = 0;
+                Handle = 0;
                 return false;
             }
             Vehicle = vehicle;
             Handling = handling;
-            if (vehicle.Handle != lastHandle || Handling.MemoryAddress != lastHandling)
+            if (vehicle.Handle != Handle || Handling.MemoryAddress != HandlingAddress)
             {
-                lastHandle = vehicle.Handle;
-                lastHandling = Handling.MemoryAddress;
+                Handle = vehicle.Handle;
+                HandlingAddress = Handling.MemoryAddress;
                 ModelName = HandlingInfo.ModelName(vehicle);
                 HandlingName = HandlingInfo.Name(vehicle, Handling);
+                var (min, max) = vehicle.Model.Dimensions;
+                Size = max - min;
             }
+            PeakSlipAngle = HandlingInfo.Degrees(Handling.TractionCurveLateral);
+            DriveBiasFront = HandlingInfo.DriveBiasFront(Handling);
+            Dt = Game.LastFrameTime;
+            Time = Game.GameTime;
+            PlayerDrives = vehicle.Driver == Game.Player.Character;
+            Gamepad = Game.LastInputMethod == InputMethod.GamePad;
+            Right = vehicle.RightVector;
+            Forward = vehicle.ForwardVector;
+            Up = vehicle.UpVector;
+            HasCollided = vehicle.HasCollided;
+            HitVehicle = PlayerDrives && HasCollided && TouchingCar(vehicle);
 
             LocalVelocity = Function.Call<Vector3>(Hash.GET_ENTITY_SPEED_VECTOR, vehicle, true);
             Speed = LocalVelocity.Length();
@@ -192,6 +245,19 @@ namespace DriftPhysics
                 w.SlipAngle = hub < minSlipSpeed ? 0f : Deg(Math.Atan2(right, forward));
             }
             return true;
+        }
+
+        /// <summary>True when the car touches another vehicle.</summary>
+        static bool TouchingCar(Vehicle v)
+        {
+            foreach (Vehicle other in World.GetNearbyVehicles(v.Position, 10f))
+            {
+                if (other != v && other.Exists() && v.IsTouching(other))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>Adds SpinDelta to the car's angular velocity, in one call for all modules.</summary>

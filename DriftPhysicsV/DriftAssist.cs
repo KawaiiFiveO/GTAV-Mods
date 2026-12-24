@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using GTA;
 using GTA.Math;
 
 namespace DriftPhysics
@@ -132,7 +131,7 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar)
         {
             Player = default;
-            if (Blend <= 0f || !hasCar || state.Vehicle.Driver != Game.Player.Character)
+            if (Blend <= 0f || !hasCar || !state.PlayerDrives)
             {
                 lastSpeed = -1f;
                 return;
@@ -145,7 +144,7 @@ namespace DriftPhysics
             }
             UpdateMomentum(state, s);
 
-            float rearDrive = 1f - HandlingInfo.DriveBiasFront(state.Handling);
+            float rearDrive = 1f - state.DriveBiasFront;
             Drivetrain drivetrain = rearDrive < 0.2f ? Drivetrain.Fwd : rearDrive > 0.8f ? Drivetrain.Rwd : Drivetrain.Awd;
             Player.Active = true;
             Player.Class = drivetrain;
@@ -167,7 +166,7 @@ namespace DriftPhysics
                 float rate = Blend * kDamp * s.DampingStrength * Points(DampingAngles, s.DampingCurve, Math.Min(slipDeg, 90f));
                 Player.YawDampRate = rate;
                 float wz = state.LocalSpin.Z;
-                state.SpinDelta += new Vector3(0f, 0f, wz * ((float)Math.Exp(-rate * Game.LastFrameTime) - 1f));
+                state.SpinDelta += new Vector3(0f, 0f, wz * ((float)Math.Exp(-rate * state.Dt) - 1f));
             }
         }
 
@@ -185,7 +184,6 @@ namespace DriftPhysics
         /// </summary>
         void UpdateMomentum(VehicleState state, DriftAssistSettings s)
         {
-            Vehicle v = state.Vehicle;
             float slide = Math.Abs(state.SlipAngle);
             bool sliding = s.Momentum && !state.InAir && slide >= s.MomentumMinSlide && state.ThrottleInput >= s.MomentumMinThrottle
                 && state.BrakeInput < 0.1f && !state.HandbrakeInput;
@@ -198,7 +196,7 @@ namespace DriftPhysics
             float loss = lastSpeed - speed;
             if (loss > 0f)
             {
-                float dt = Game.LastFrameTime;
+                float dt = state.Dt;
                 float strength = Blend * MathUtil.Ramp(slide, s.MomentumMinSlide, s.MomentumFullSlide, 0f, 1f);
                 float fast = MathUtil.Ramp(speed, s.MomentumFadeStart, s.MomentumFadeEnd, 0f, 1f);
                 float refund = loss * strength * (s.MomentumRefund + (s.MomentumRefundFast - s.MomentumRefund) * fast);
@@ -210,9 +208,9 @@ namespace DriftPhysics
 
                 // Up × velocity points to the left of travel, toward the nose while slip > 0. Scaled back to the same speed,
                 // so turning adds none.
-                Vector3 velocity = v.Velocity;
-                Vector3 turned = velocity + Vector3.Cross(v.UpVector, velocity) * (Math.Sign(state.SlipAngle) * turn / speed);
-                v.Velocity = turned * ((speed + refund) / turned.Length());
+                Vector3 velocity = state.Velocity;
+                Vector3 turned = velocity + Vector3.Cross(state.Up, velocity) * (Math.Sign(state.SlipAngle) * turn / speed);
+                state.Velocity = turned * ((speed + refund) / turned.Length());
                 speed += refund;
                 Player.Momentum = dt > 0f ? refund / dt : 0f;
                 Player.MomentumTurn = dt > 0f ? turn / dt : 0f;

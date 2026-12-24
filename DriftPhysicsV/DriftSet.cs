@@ -66,13 +66,13 @@ namespace DriftPhysics
         public void Update(VehicleState state, bool hasCar, float driftBlend)
         {
             Player = default;
-            if (!hasCar || state.Vehicle.Driver != Game.Player.Character)
+            if (!hasCar || !state.PlayerDrives)
             {
                 Restore();
                 return;
             }
             DriftSetSettings s = settings.For(state.HandlingName);
-            IntPtr address = state.Handling.MemoryAddress;
+            IntPtr address = state.HandlingAddress;
 
             // Downforce from slip angle: f = max(0, cos slip); drift mode f⁴, grip mode f², at least GripMin.
             downforce.Track(address);
@@ -120,7 +120,11 @@ namespace DriftPhysics
             {
                 biasFront.Set(2f * newV);
                 biasRear.Set(2f * (1f - newV));
-                SetDrivingWheels(state.Vehicle, newV);
+                // Null in tests.
+                if (state.Vehicle != null)
+                {
+                    SetDrivingWheels(state.Vehicle, newV);
+                }
             }
             if (fwd && s.FwdGripScale != 1f)
             {
