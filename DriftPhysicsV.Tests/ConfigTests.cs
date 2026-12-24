@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Windows.Forms;
 using Xunit;
 using Control = GTA.Control;
 
@@ -28,6 +29,60 @@ namespace DriftPhysics.Tests
             {
                 Assert.Equal(new[] { Control.ScriptRB, Control.ScriptPadDown }, c.MenuPad);
                 Assert.Empty(c.NitroPad);
+            });
+        }
+
+        [Theory]
+        [InlineData("F11", Keys.F11)]
+        [InlineData("ctrl + f11", Keys.Control | Keys.F11)]
+        [InlineData("Alt+Shift+K", Keys.Alt | Keys.Shift | Keys.K)]
+        [InlineData("OemOpenBrackets", Keys.OemOpenBrackets)]
+        public void ReadsKeysWithModifiers(string text, Keys expected)
+        {
+            Assert.True(Config.TryParseKey(text, out Keys key));
+            Assert.Equal(expected, key);
+            Assert.True(Config.TryParseKey(Config.KeyName(key), out Keys again));
+            Assert.Equal(key, again);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("Ctrl")]
+        [InlineData("Ctrl+")]
+        [InlineData("F99")]
+        public void RejectsTextWithoutAKey(string text)
+        {
+            Assert.False(Config.TryParseKey(text, out _));
+        }
+
+        [Fact]
+        public void NoneUnbindsAKeyAndUnreadableGivesTheDefault()
+        {
+            Keys menu = Keys.None, log = Keys.None;
+            WithConfig("", c => (menu, log) = (c.MenuKey, c.LogKey));
+            WithConfig("[Keys]\nMenu = none\nLog = F99\n", c =>
+            {
+                Assert.Equal(Keys.None, c.MenuKey);
+                Assert.Equal(log, c.LogKey);
+            });
+            Assert.NotEqual(Keys.None, menu);
+        }
+
+        [Fact]
+        public void ListsHandlingSectionsInOrder()
+        {
+            WithConfig("[Handling.FD]\nPolicy = profile\n; [Handling.COMMENT]\n  [Handling.er34 ]\n[HandlingLayer]\n",
+                c => Assert.Equal(new[] { "FD", "er34" }, c.HandlingSections));
+        }
+
+        [Fact]
+        public void LimitsShares()
+        {
+            WithConfig("[Telemetry]\nGaugeRevBeepVolume = 3\nGaugeRevBeepSustain = -1\nGaugeSwayAmount = -2\n", c =>
+            {
+                Assert.Equal(1f, c.GaugeRevBeepVolume);
+                Assert.Equal(0f, c.GaugeRevBeepSustain);
+                Assert.Equal(0f, c.GaugeSwayAmount);
             });
         }
 
