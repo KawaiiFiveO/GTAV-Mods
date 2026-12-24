@@ -102,7 +102,7 @@ namespace DriftPhysics.Tests
             Assert.Equal(0, HaloRings.LeaveOut(new[] { 40, 40, 40 }, 120));
             Assert.Equal(1, HaloRings.LeaveOut(new[] { 40, 40, 40 }, 119));
             Assert.Equal(3, HaloRings.LeaveOut(new[] { 40, 40, 40 }, 10));
-            Assert.Equal(0, HaloRings.LeaveOut(new int[0], 0));
+            Assert.Equal(0, HaloRings.LeaveOut(Array.Empty<int>(), 0));
         }
 
         [Fact]

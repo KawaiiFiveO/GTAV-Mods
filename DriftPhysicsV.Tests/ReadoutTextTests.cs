@@ -19,7 +19,7 @@ namespace DriftPhysics.Tests
             var wrapped = ReadoutText.Wrap(line, ReadoutText.MaxLine);
             Assert.True(wrapped.Count > 1);
             Assert.All(wrapped, l => Assert.True(l.Length <= ReadoutText.MaxLine));
-            Assert.All(wrapped, l => Assert.Equal(l.Split('~').Length % 2, 1));
+            Assert.All(wrapped, l => Assert.Equal(1, l.Split('~').Length % 2));
             Assert.Equal(line.Replace(" ", ""), string.Concat(wrapped).Replace(" ", ""));
         }
 

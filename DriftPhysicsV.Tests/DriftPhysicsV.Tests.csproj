@@ -10,6 +10,8 @@
     <!-- Same analyzers as DriftPhysicsV, culture rules included. -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Two versions of System.Collections.Immutable, the test runner's and one ScriptHookVDotNet.dll asks for; no test uses it. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
   </PropertyGroup>
 
   <ItemGroup>

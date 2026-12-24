@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -19,7 +20,7 @@ namespace DriftPhysics.Tests
         static (int, byte[]) At(int at, string pattern, int target)
         {
             string rel = BitConverter.ToString(BitConverter.GetBytes(target - (at + 3 + 5))).Replace('-', ' ');
-            return (at, Array.ConvertAll(string.Format(pattern, rel).Split(' '), b => Convert.ToByte(b, 16)));
+            return (at, Array.ConvertAll(string.Format(CultureInfo.InvariantCulture, pattern, rel).Split(' '), b => Convert.ToByte(b, 16)));
         }
 
         static GearSite[] Find(params (int At, byte[] Bytes)[] parts)
