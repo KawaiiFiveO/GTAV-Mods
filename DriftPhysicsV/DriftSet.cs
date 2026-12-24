@@ -189,8 +189,8 @@ namespace DriftPhysics
 
         public void Restore()
         {
-            RestoreSet();
             downforce.Restore();
+            RestoreSet();
         }
     }
 }

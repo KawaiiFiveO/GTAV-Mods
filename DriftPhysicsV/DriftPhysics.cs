@@ -126,34 +126,36 @@ namespace DriftPhysics
 
         void OnAborted(object sender, EventArgs e)
         {
-            saver.Flush();
-            // Runs on a script reload too: undo in-game handling edits, since the next instance can't.
-            nitroFx.StopFiring(true);
-            nitroFx.ClearSpeedo();
-            driftFx.Dispose();
-            npcTrails.Stop();
-            replay.Dispose();
-            carCamera.Dispose();
-            renderTest.Clear();
-            auraFx.Dispose();
-            ReleaseLaunch();
-            backfireFx.Dispose();
-            nightLook.Clear();
-            stamp.Dispose();
-            audio.Dispose();
-            telemetry.Dispose();
-            TrailTrace.Stop();
-            CameraTrace.Stop();
-            CameraStopTrace.Stop();
-            CameraSwitchTrace.Stop();
-            steeringAssist.Restore();
-            driftAssist.Restore();
-            stabilityAssist.Restore();
-            driftSet.Restore();
-            policeBumpFix.Restore();
-            manual.Restore();
-            editor.Apply(null, null, "reset");
-            layer.RestoreAll();
+            // Runs on a script reload too: game memory first, since the next instance takes what it finds as the game's own.
+            // ScriptHookVDotNet logs what the steps throw.
+            Cleanup.Run(
+                steeringAssist.Restore,
+                driftAssist.Restore,
+                stabilityAssist.Restore,
+                driftSet.Restore,
+                policeBumpFix.Restore,
+                manual.Restore,
+                () => editor.Apply(null, null, "reset"),
+                layer.RestoreAll,
+                saver.Flush,
+                () => nitroFx.StopFiring(true),
+                () => nitroFx.ClearSpeedo(),
+                driftFx.Dispose,
+                npcTrails.Stop,
+                replay.Dispose,
+                carCamera.Dispose,
+                renderTest.Clear,
+                auraFx.Dispose,
+                ReleaseLaunch,
+                backfireFx.Dispose,
+                nightLook.Clear,
+                stamp.Dispose,
+                audio.Dispose,
+                telemetry.Dispose,
+                () => TrailTrace.Stop(),
+                () => CameraTrace.Stop(),
+                () => CameraStopTrace.Stop(),
+                () => CameraSwitchTrace.Stop());
         }
 
         void LoadSettings()

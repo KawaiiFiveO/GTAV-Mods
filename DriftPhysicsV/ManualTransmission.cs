@@ -289,8 +289,8 @@ namespace DriftPhysics
 
         public void Restore()
         {
-            HoldStill(null, StillPedal.None);
             hook.Restore();
+            HoldStill(null, StillPedal.None);
         }
 
         /// <summary>Gearbox code state, for the Debug menu.</summary>
