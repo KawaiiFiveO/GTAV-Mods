@@ -123,18 +123,34 @@ namespace DriftPhysics
             return s;
         }
 
-        /// <summary>Gamepad buttons joined with +; empty for none.</summary>
+        /// <summary>
+        /// Gamepad buttons joined with +; empty for none. With one that can't be read, all are fallback's: the others alone would
+        /// be another combination.
+        /// </summary>
         static Control[] GetPad(IniFile ini, string name, string fallback)
         {
-            var pad = new List<Control>();
-            foreach (string part in ini.GetValue("Keys", name, fallback).Split('+'))
+            return TryParsePad(ini.GetValue("Keys", name, fallback), out Control[] pad) || TryParsePad(fallback, out pad) ? pad : Array.Empty<Control>();
+        }
+
+        static bool TryParsePad(string text, out Control[] pad)
+        {
+            pad = Array.Empty<Control>();
+            if (string.IsNullOrWhiteSpace(text))
             {
-                if (Enum.TryParse(part.Trim(), true, out Control action))
+                return true;
+            }
+            string[] parts = text.Split('+');
+            var actions = new Control[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                // Enum.TryParse joins names separated by commas into another value.
+                if (parts[i].Contains(",") || !Enum.TryParse(parts[i].Trim(), true, out actions[i]) || !Enum.IsDefined(typeof(Control), actions[i]))
                 {
-                    pad.Add(action);
+                    return false;
                 }
             }
-            return pad.ToArray();
+            pad = actions;
+            return true;
         }
 
         /// <summary>The key set for name; "None" leaves it unbound; missing or unreadable gives fallback.</summary>
