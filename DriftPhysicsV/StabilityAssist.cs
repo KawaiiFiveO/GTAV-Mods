@@ -24,7 +24,7 @@ namespace DriftPhysics
                 Base = ini.GetValue(section, prefix + "Base", d.Base),
                 Collision = ini.GetValue(section, prefix + "Collision", d.Collision),
                 MaxBoost = ini.GetValue(section, prefix + "MaxBoost", d.MaxBoost),
-                FullSpeed = ini.GetValue(section, prefix + "FullSpeed", d.FullSpeed),
+                FullSpeed = Math.Max(0.1f, ini.GetValue(section, prefix + "FullSpeed", d.FullSpeed)),
                 Pitch = ini.GetValue(section, prefix + "Pitch", d.Pitch),
             };
         }

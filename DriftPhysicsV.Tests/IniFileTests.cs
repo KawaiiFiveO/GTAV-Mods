@@ -31,6 +31,19 @@ namespace DriftPhysics.Tests
             });
         }
 
+        [Theory]
+        [InlineData("NaN")]
+        [InlineData("Infinity")]
+        [InlineData("-Infinity")]
+        public void FallsBackWhenNotFinite(string text)
+        {
+            WithIni("[A]\nScale = " + text + "\n", ini =>
+            {
+                Assert.Equal(2f, ini.GetValue("A", "Scale", 2f));
+                Assert.Equal(2.0, ini.GetValue("A", "Scale", 2.0));
+            });
+        }
+
         [Fact]
         public void ReadsOtherTypes()
         {

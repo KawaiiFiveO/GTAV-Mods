@@ -22,7 +22,7 @@ namespace DriftPhysics
             {
                 Enabled = ini.GetValue(section, prefix + "Enabled", d.Enabled),
                 DriveBiasShift = ini.GetValue(section, prefix + "DriveBiasShift", d.DriveBiasShift),
-                FwdGripScale = ini.GetValue(section, prefix + "FwdGripScale", d.FwdGripScale),
+                FwdGripScale = Math.Max(0.1f, ini.GetValue(section, prefix + "FwdGripScale", d.FwdGripScale)),
                 Downforce = ini.GetValue(section, prefix + "Downforce", d.Downforce),
                 GripMin = ini.GetValue(section, prefix + "GripMin", d.GripMin),
             };
