@@ -172,11 +172,11 @@ namespace DriftPhysics
             On = ini.GetValue("Aura", "Enabled", false);
             Style = Parse(ini.GetValue("Aura", "Style", "Plasma"), AuraStyle.Plasma);
             ColorChoice = Parse(ini.GetValue("Aura", "Color", "Purple"), AuraColor.Purple);
-            Strength = CarShots.Clamp(ini.GetValue("Aura", "Strength", 0.75f), 0.25f, 1f);
+            Strength = MathUtil.Clamp(ini.GetValue("Aura", "Strength", 0.75f), 0.25f, 1f);
             Particles = Parse(ini.GetValue("Aura", "Particles", "Specks"), AuraParticles.Specks);
             Lights = Math.Max(0, Math.Min(4, ini.GetValue("Aura", "PaintLights", 3)));
-            lightRange = CarShots.Clamp(ini.GetValue("Aura", "LightRange", 4f), 0.1f, 50f);
-            lightIntensity = CarShots.Clamp(ini.GetValue("Aura", "LightIntensity", 0.25f), 0f, 100f);
+            lightRange = MathUtil.Clamp(ini.GetValue("Aura", "LightRange", 4f), 0.1f, 50f);
+            lightIntensity = MathUtil.Clamp(ini.GetValue("Aura", "LightIntensity", 0.25f), 0f, 100f);
         }
 
         static T Parse<T>(string text, T fallback) where T : struct

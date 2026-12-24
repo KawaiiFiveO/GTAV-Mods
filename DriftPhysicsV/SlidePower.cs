@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using GTA;
 using GTA.Math;
 using GTA.Native;
+using static DriftPhysics.MathUtil;
 
 namespace DriftPhysics
 {
@@ -220,12 +221,5 @@ namespace DriftPhysics
             }
             return r;
         }
-
-        static float Map(float x, float inMin, float inMax, float outMin, float outMax)
-        {
-            return inMax == inMin ? outMax : (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
-        }
-
-        static float Clamp(float x, float min, float max) => x < min ? min : x > max ? max : x;
     }
 }

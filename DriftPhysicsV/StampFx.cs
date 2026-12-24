@@ -80,12 +80,12 @@ namespace DriftPhysics
             string date = ini.GetValue("Stamp", "Date", "").Trim();
             startDate = DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime d)
                 ? d : (DateTime?)null;
-            clock.Rate = CarShots.Clamp(ini.GetValue("Stamp", "Rate", 1f), 0.2f, 30f);
-            clock.Lag = CarShots.Clamp(ini.GetValue("Stamp", "Lag", 1f), 0f, 5f);
-            size = CarShots.Clamp(ini.GetValue("Stamp", "Size", 1.5f), 0.5f, 5f) / 100f;
-            margin = CarShots.Clamp(ini.GetValue("Stamp", "Margin", 2.5f), 0f, 20f) / 100f;
-            stripOpacity = CarShots.Clamp(ini.GetValue("Stamp", "StripOpacity", 1f), 0f, 1f);
-            shadow = CarShots.Clamp(ini.GetValue("Stamp", "Shadow", 0.5f), 0f, 1f);
+            clock.Rate = MathUtil.Clamp(ini.GetValue("Stamp", "Rate", 1f), 0.2f, 30f);
+            clock.Lag = MathUtil.Clamp(ini.GetValue("Stamp", "Lag", 1f), 0f, 5f);
+            size = MathUtil.Clamp(ini.GetValue("Stamp", "Size", 1.5f), 0.5f, 5f) / 100f;
+            margin = MathUtil.Clamp(ini.GetValue("Stamp", "Margin", 2.5f), 0f, 20f) / 100f;
+            stripOpacity = MathUtil.Clamp(ini.GetValue("Stamp", "StripOpacity", 1f), 0f, 1f);
+            shadow = MathUtil.Clamp(ini.GetValue("Stamp", "Shadow", 0.5f), 0f, 1f);
         }
 
         static TEnum Parse<TEnum>(string text, TEnum fallback) where TEnum : struct

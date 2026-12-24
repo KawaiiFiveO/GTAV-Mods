@@ -10,6 +10,7 @@ using GTA;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
+using static DriftPhysics.MathUtil;
 using Control = GTA.Control;
 
 namespace DriftPhysics
@@ -1912,7 +1913,5 @@ namespace DriftPhysics
         {
             return Enum.TryParse(text.Trim(), true, out T value) && Enum.IsDefined(typeof(T), value) ? value : fallback;
         }
-
-        static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
     }
 }

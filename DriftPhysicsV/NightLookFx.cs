@@ -101,7 +101,7 @@ namespace DriftPhysics
             appliedStrength = float.NaN;
         }
 
-        static float Hour(IniFile ini, string key, float fallback) => CarShots.Clamp(ini.GetValue("DashCam", key, fallback), 0f, 24f);
+        static float Hour(IniFile ini, string key, float fallback) => MathUtil.Clamp(ini.GetValue("DashCam", key, fallback), 0f, 24f);
 
         static T Parse<T>(string text, T fallback) where T : struct
         {

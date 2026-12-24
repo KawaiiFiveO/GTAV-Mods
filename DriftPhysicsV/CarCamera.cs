@@ -9,6 +9,7 @@ using GTA;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
+using static DriftPhysics.MathUtil;
 using Control = GTA.Control;
 
 namespace DriftPhysics
@@ -1638,7 +1639,5 @@ namespace DriftPhysics
         }
 
         static bool IsKeyHeld(Keys key) => key != Keys.None && Game.IsKeyPressed(key & Keys.KeyCode);
-
-        static float Clamp(float value, float min, float max) => CarShots.Clamp(value, min, max);
     }
 }

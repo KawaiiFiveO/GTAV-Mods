@@ -64,7 +64,7 @@ namespace DriftPhysics
                 {
                     return fallback;
                 }
-                values[i] = CarShots.Clamp(v, min, max);
+                values[i] = MathUtil.Clamp(v, min, max);
             }
             return values;
         }
@@ -169,7 +169,7 @@ namespace DriftPhysics
             lastSpin = spin;
             // Specific force the mount feels, as an accelerometer: level and at rest, straight up at g.
             Vector3 force = body.TransposedTimes(accel + new Vector3(0f, 0f, Gravity));
-            force = new Vector3(CarShots.Clamp(force.X, -MaxForce, MaxForce), CarShots.Clamp(force.Y, -MaxForce, MaxForce), CarShots.Clamp(force.Z - Gravity, -MaxForce, MaxForce));
+            force = new Vector3(MathUtil.Clamp(force.X, -MaxForce, MaxForce), MathUtil.Clamp(force.Y, -MaxForce, MaxForce), MathUtil.Clamp(force.Z - Gravity, -MaxForce, MaxForce));
 
             // Kick on a sudden vertical jolt, as on a hard bump or landing.
             upForce += (force.Z - upForce) * (1f - (float)Math.Exp(-2f * dt));
@@ -220,7 +220,7 @@ namespace DriftPhysics
         /// <summary>Heading, pitch, and roll, deg, as the game's rotation order 2.</summary>
         public void ToEuler(out float heading, out float pitch, out float roll)
         {
-            pitch = (float)(Math.Asin(CarShots.Clamp(M21, -1f, 1f)) * 180.0 / Math.PI);
+            pitch = (float)(Math.Asin(MathUtil.Clamp(M21, -1f, 1f)) * 180.0 / Math.PI);
             heading = (float)(Math.Atan2(-M01, M11) * 180.0 / Math.PI);
             roll = (float)(Math.Atan2(-M20, M22) * 180.0 / Math.PI);
         }

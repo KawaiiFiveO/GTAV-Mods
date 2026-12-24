@@ -2,6 +2,7 @@
 
 using System;
 using GTA.Math;
+using static DriftPhysics.MathUtil;
 
 namespace DriftPhysics
 {
@@ -523,7 +524,5 @@ namespace DriftPhysics
             degrees %= 360f;
             return degrees > 180f ? degrees - 360f : degrees < -180f ? degrees + 360f : degrees;
         }
-
-        public static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
     }
 }

@@ -142,12 +142,12 @@ namespace DriftPhysics
         {
             ColorChoice = Enum.TryParse(ini.GetValue("Backfire", "Color", "Sodium").Trim(), true, out BackfireColor color) && Enum.IsDefined(typeof(BackfireColor), color)
                 ? color : BackfireColor.Sodium;
-            ThroughSmoke = CarShots.Clamp(ini.GetValue("Backfire", "ThroughSmoke", 0.3f), 0f, 1f);
+            ThroughSmoke = MathUtil.Clamp(ini.GetValue("Backfire", "ThroughSmoke", 0.3f), 0f, 1f);
             Tone = Enum.TryParse(ini.GetValue("Backfire", "Tone", "Bright").Trim(), true, out BackfireTone tone) && Enum.IsDefined(typeof(BackfireTone), tone) ? tone : BackfireTone.Bright;
-            Volume = CarShots.Clamp(ini.GetValue("Backfire", "Volume", 0.2f), 0f, 1f);
-            FlameDelay = CarShots.Clamp(ini.GetValue("Backfire", "FlameDelay", 0.08f), 0f, 0.5f);
-            LightRange = CarShots.Clamp(ini.GetValue("Backfire", "LightRange", 3f), 0.1f, 50f);
-            LightIntensity = CarShots.Clamp(ini.GetValue("Backfire", "LightIntensity", 1f), 0f, 100f);
+            Volume = MathUtil.Clamp(ini.GetValue("Backfire", "Volume", 0.2f), 0f, 1f);
+            FlameDelay = MathUtil.Clamp(ini.GetValue("Backfire", "FlameDelay", 0.08f), 0f, 0.5f);
+            LightRange = MathUtil.Clamp(ini.GetValue("Backfire", "LightRange", 3f), 0.1f, 50f);
+            LightIntensity = MathUtil.Clamp(ini.GetValue("Backfire", "LightIntensity", 1f), 0f, 100f);
             cars.Load(ini);
             // Finds the car's settings again.
             carHandle = 0;
@@ -412,7 +412,7 @@ namespace DriftPhysics
                 return;
             }
             across.Normalize();
-            float age = s.Age / s.Life, length = CarShots.Clamp(speed * SparkStretch, SparkShort, SparkLong) * s.Size;
+            float age = s.Age / s.Life, length = MathUtil.Clamp(speed * SparkStretch, SparkShort, SparkLong) * s.Size;
             float place = age * (colors.Length - 1);
             int i = Math.Min(colors.Length - 2, (int)place);
             Vector3 x = along * (length / 2f / speed), y = across * (SparkHeight * s.Size * (1f - 0.6f * age) / 2f), at = s.Position;

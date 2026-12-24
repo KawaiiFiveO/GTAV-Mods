@@ -39,8 +39,8 @@ namespace DriftPhysics
             {
                 Frequency = MountPreset.List(ini, section, "BodyFrequency", fallback.Frequency, 0.3f, 5f),
                 Damping = MountPreset.List(ini, section, "BodyDamping", fallback.Damping, 0.05f, 2f),
-                HopFrequency = CarShots.Clamp(hop[0], 3f, 30f),
-                HopDamping = CarShots.Clamp(hop[1], 0.05f, 2f),
+                HopFrequency = MathUtil.Clamp(hop[0], 3f, 30f),
+                HopDamping = MathUtil.Clamp(hop[1], 0.05f, 2f),
             };
         }
     }
@@ -164,7 +164,7 @@ namespace DriftPhysics
             float h = dt / steps;
             float wh = 2f * (float)Math.PI * Body.HopFrequency;
             float wo = 2f * (float)Math.PI * FrequencyLimit;
-            float target = CarShots.Clamp(touching, 0f, 1f), ease = 1f - (float)Math.Exp(-ContactRate * h);
+            float target = MathUtil.Clamp(touching, 0f, 1f), ease = 1f - (float)Math.Exp(-ContactRate * h);
             for (int s = 0; s < steps; s++)
             {
                 distance += speed * h;
@@ -203,12 +203,12 @@ namespace DriftPhysics
 
         /// <summary>sqrt(G(n0)), m^1.5, scaled, for a share rough of the wheels on rough ground.</summary>
         float ProfileHeight(float rough) =>
-            (float)Math.Sqrt(Math.Max(0f, Roughness * (1f + (RoughGround - 1f) * CarShots.Clamp(rough, 0f, 1f))) * 1e-6) * Scale;
+            (float)Math.Sqrt(Math.Max(0f, Roughness * (1f + (RoughGround - 1f) * MathUtil.Clamp(rough, 0f, 1f))) * 1e-6) * Scale;
 
         /// <summary>Each mode's input from the wheels: bounce, m; pitch, roll, and yaw, rad.</summary>
         void Inputs()
         {
-            float wb = CarShots.Clamp(Wheelbase, 0.5f, MaxWheelbase), tw = CarShots.Clamp(TrackWidth, 0.5f, MaxTrackWidth);
+            float wb = MathUtil.Clamp(Wheelbase, 0.5f, MaxWheelbase), tw = MathUtil.Clamp(TrackWidth, 0.5f, MaxTrackWidth);
             input[0] = (wheel[0] + wheel[1] + wheel[2] + wheel[3]) / 4f;
             input[1] = (wheel[0] + wheel[1] - wheel[2] - wheel[3]) / 2f / wb;
             input[2] = (wheel[0] - wheel[1] + wheel[2] - wheel[3]) / 2f / tw;
@@ -218,7 +218,7 @@ namespace DriftPhysics
         /// <summary>Road's height under wheel i, m.</summary>
         float Height(int i)
         {
-            double at = distance - (i >= 2 ? CarShots.Clamp(Wheelbase, 0.5f, MaxWheelbase) : 0f);
+            double at = distance - (i >= 2 ? MathUtil.Clamp(Wheelbase, 0.5f, MaxWheelbase) : 0f);
             float[] track = i % 2 == 0 ? left : right;
             double index = Math.Min(Math.Max(at / Spacing, head - Samples + 1), head - 1);
             long k = (long)Math.Floor(index);

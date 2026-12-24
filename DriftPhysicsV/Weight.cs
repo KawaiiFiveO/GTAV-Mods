@@ -21,8 +21,8 @@ namespace DriftPhysics
         public void Load(IniFile ini)
         {
             Preset = Enum.TryParse(ini.GetValue("Weight", "Preset", "Normal").Trim(), true, out WeightPreset p) ? p : WeightPreset.Normal;
-            BrakeForce = CarShots.Clamp(ini.GetValue("Weight", "BrakeForce", 0.15f), 0.05f, 2f);
-            Clutch = CarShots.Clamp(ini.GetValue("Weight", "Clutch", 0.75f), 0.1f, 1f);
+            BrakeForce = MathUtil.Clamp(ini.GetValue("Weight", "BrakeForce", 0.15f), 0.05f, 2f);
+            Clutch = MathUtil.Clamp(ini.GetValue("Weight", "Clutch", 0.75f), 0.1f, 1f);
         }
 
         /// <summary>Each frame; driving is the player at the wheel of state's car.</summary>

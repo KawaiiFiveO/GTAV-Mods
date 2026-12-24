@@ -37,7 +37,7 @@ namespace DriftPhysics
                 ? GlowCars.Others : GlowCars.All;
             Road = Light(ini, "GlowRoad", DefaultRoad);
             Bumper = Light(ini, "GlowBumper", DefaultBumper);
-            BrakeScale = CarShots.Clamp(ini.GetValue("LightTrails", "GlowBrake", 1.2f), 1f, 10f);
+            BrakeScale = MathUtil.Clamp(ini.GetValue("LightTrails", "GlowBrake", 1.2f), 1f, 10f);
         }
 
         /// <summary>Takes the player's settings, for a replay car.</summary>
@@ -93,7 +93,7 @@ namespace DriftPhysics
             float[] v = MountPreset.List(ini, "LightTrails", key, fallback, -2f, 100f);
             return new[]
             {
-                CarShots.Clamp(v[0], -2f, 5f), CarShots.Clamp(v[1], -1f, 3f), CarShots.Clamp(v[2], 0.1f, 50f), CarShots.Clamp(v[3], 0f, 100f),
+                MathUtil.Clamp(v[0], -2f, 5f), MathUtil.Clamp(v[1], -1f, 3f), MathUtil.Clamp(v[2], 0.1f, 50f), MathUtil.Clamp(v[3], 0f, 100f),
             };
         }
     }

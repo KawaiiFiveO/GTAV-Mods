@@ -9,6 +9,7 @@ using GTA;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
+using static DriftPhysics.MathUtil;
 
 namespace DriftPhysics
 {
@@ -531,7 +532,5 @@ namespace DriftPhysics
             Function.Call(Hash.DRAW_POLY, a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z, (int)color.R, (int)color.G, (int)color.B, (int)color.A);
             return true;
         }
-
-        static float Clamp(float x, float low, float high) => x < low ? low : x > high ? high : x;
     }
 }

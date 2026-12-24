@@ -45,10 +45,10 @@ namespace DriftPhysics
                 .Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
             Modifier = Math.Min(Modifier, Modifiers.Length - 1);
             flaresModifier = ini.GetValue("Debug", "TestFlaresModifier", "NO_coronas").Trim();
-            glowBack = CarShots.Clamp(ini.GetValue("Debug", "TestGlowBack", 0.4f), -2f, 5f);
-            glowHeight = CarShots.Clamp(ini.GetValue("Debug", "TestGlowHeight", 0.15f), -1f, 3f);
-            glowRange = CarShots.Clamp(ini.GetValue("Debug", "TestGlowRange", 5f), 0.1f, 50f);
-            glowIntensity = CarShots.Clamp(ini.GetValue("Debug", "TestGlowIntensity", 1.5f), 0f, 100f);
+            glowBack = MathUtil.Clamp(ini.GetValue("Debug", "TestGlowBack", 0.4f), -2f, 5f);
+            glowHeight = MathUtil.Clamp(ini.GetValue("Debug", "TestGlowHeight", 0.15f), -1f, 3f);
+            glowRange = MathUtil.Clamp(ini.GetValue("Debug", "TestGlowRange", 5f), 0.1f, 50f);
+            glowIntensity = MathUtil.Clamp(ini.GetValue("Debug", "TestGlowIntensity", 1.5f), 0f, 100f);
         }
 
         /// <summary>DashCam.fx's tests that are on.</summary>

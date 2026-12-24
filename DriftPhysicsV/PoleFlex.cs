@@ -92,7 +92,7 @@ namespace DriftPhysics
             lastSpin = spin;
 
             Vector3 load = body.TransposedTimes(accel) + Vector3.Cross(alpha, tip) + roadAccel * RoadScale;
-            float loadUp = CarShots.Clamp(load.Z, -MaxLoad, MaxLoad) * Scale, loadSide = CarShots.Clamp(load.X, -MaxLoad, MaxLoad) * Scale;
+            float loadUp = MathUtil.Clamp(load.Z, -MaxLoad, MaxLoad) * Scale, loadSide = MathUtil.Clamp(load.X, -MaxLoad, MaxLoad) * Scale;
             Load = load;
             LoadLimited = Math.Abs(load.Z) > MaxLoad || Math.Abs(load.X) > MaxLoad;
             float wu = 2f * (float)Math.PI * Frequency[0], ws = 2f * (float)Math.PI * Frequency[1];
@@ -106,8 +106,8 @@ namespace DriftPhysics
                 side += sideRate * h;
             }
             BendLimited = Math.Abs(up) > MaxBend || Math.Abs(side) > MaxBend;
-            up = CarShots.Clamp(up, -MaxBend, MaxBend);
-            side = CarShots.Clamp(side, -MaxBend, MaxBend);
+            up = MathUtil.Clamp(up, -MaxBend, MaxBend);
+            side = MathUtil.Clamp(side, -MaxBend, MaxBend);
         }
 
         /// <summary>Tip's move from the body's motion on the road, m, in the car's frame, as if the pole were rigid.</summary>

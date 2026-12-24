@@ -66,17 +66,17 @@ namespace DriftPhysics
             On = ini.GetValue("DashCam", "ReShade", false);
             Lens = Enum.TryParse(ini.GetValue("DashCam", "Lens", "Rectilinear").Trim(), true, out DashLens lens) && Enum.IsDefined(typeof(DashLens), lens)
                 ? lens : DashLens.Rectilinear;
-            FisheyeFov = CarShots.Clamp(ini.GetValue("DashCam", "FisheyeFov", 115f), 90f, 180f);
-            LampClip = CarShots.Clamp(ini.GetValue("DashCam", "LampClip", 1f), 0f, 1f);
-            Glare = CarShots.Clamp(ini.GetValue("DashCam", "Glare", 1f), 0f, 1f);
+            FisheyeFov = MathUtil.Clamp(ini.GetValue("DashCam", "FisheyeFov", 115f), 90f, 180f);
+            LampClip = MathUtil.Clamp(ini.GetValue("DashCam", "LampClip", 1f), 0f, 1f);
+            Glare = MathUtil.Clamp(ini.GetValue("DashCam", "Glare", 1f), 0f, 1f);
             RainOn = ini.GetValue("DashCam", "Rain", true);
-            RainAmount = CarShots.Clamp(ini.GetValue("DashCam", "RainAmount", 1f), 0f, 2f);
-            DropFocus = CarShots.Clamp(ini.GetValue("DashCam", "DropFocus", 0.5f), 0f, 1f);
+            RainAmount = MathUtil.Clamp(ini.GetValue("DashCam", "RainAmount", 1f), 0f, 2f);
+            DropFocus = MathUtil.Clamp(ini.GetValue("DashCam", "DropFocus", 0.5f), 0f, 1f);
             Glass = Enum.TryParse(ini.GetValue("DashCam", "Glass", "Repellent").Trim(), true, out DashGlass glass) && Enum.IsDefined(typeof(DashGlass), glass)
                 ? glass : DashGlass.Repellent;
             Wipers = Enum.TryParse(ini.GetValue("DashCam", "Wipers", "Auto").Trim(), true, out WiperSetting wiper) && Enum.IsDefined(typeof(WiperSetting), wiper)
                 ? wiper : WiperSetting.Auto;
-            wipers.Speed = CarShots.Clamp(ini.GetValue("DashCam", "WiperSpeed", 0.7f), 0.1f, 2f);
+            wipers.Speed = MathUtil.Clamp(ini.GetValue("DashCam", "WiperSpeed", 0.7f), 0.1f, 2f);
             WiperSide = Enum.TryParse(ini.GetValue("DashCam", "WiperSide", "Auto").Trim(), true, out WiperSide side) && Enum.IsDefined(typeof(WiperSide), side)
                 ? side : WiperSide.Auto;
         }

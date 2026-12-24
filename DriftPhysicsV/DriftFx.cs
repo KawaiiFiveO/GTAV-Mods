@@ -8,6 +8,7 @@ using GTA;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
+using static DriftPhysics.MathUtil;
 
 namespace DriftPhysics
 {
@@ -1123,8 +1124,6 @@ namespace DriftPhysics
             text.Position = new PointF(500f, 10f);
             text.Draw();
         }
-
-        static float Clamp(float x, float low, float high) => x < low ? low : x > high ? high : x;
 
         public void Dispose()
         {
