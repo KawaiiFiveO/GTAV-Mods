@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using GTA.Math;
 using Xunit;
 
 namespace DriftPhysics.Tests
@@ -95,7 +96,7 @@ namespace DriftPhysics.Tests
         {
             var look = new ScreenLook { Look = LookChoice.PalmCityAuto };
             Settle(look, LookView.Normal, 0.5f, 0.5f);
-            look.UpdateRain(true, 1f, ScreenLook.RainFadeTime);
+            look.UpdateRain(true, 1f, Vector3.Zero, Vector3.Zero, ScreenLook.RainFadeTime);
             look.Reset();
             Assert.Equal(0f, Total(look));
             Assert.Equal(1f, look.ScreenRain);
@@ -120,13 +121,13 @@ namespace DriftPhysics.Tests
             var look = new ScreenLook { RainAmount = 1f };
             for (float t = 0f; t < ScreenLook.RainFadeTime + 2 * Dt; t += Dt)
             {
-                look.UpdateRain(true, 1f, Dt);
+                look.UpdateRain(true, 1f, Vector3.Zero, Vector3.Zero, Dt);
             }
             Assert.Equal(1f, look.ScreenRain);
-            look.UpdateRain(true, 0f, Dt);
+            look.UpdateRain(true, 0f, Vector3.Zero, Vector3.Zero, Dt);
             Assert.InRange(look.ScreenRain, 0.9f, 0.999f);
             Assert.True(look.Shows);
-            look.UpdateRain(false, 1f, Dt);
+            look.UpdateRain(false, 1f, Vector3.Zero, Vector3.Zero, Dt);
             Assert.Equal(0f, look.ScreenRain);
             Assert.False(look.Shows);
         }
@@ -135,8 +136,82 @@ namespace DriftPhysics.Tests
         public void RainIsHeldToItsMost()
         {
             var look = new ScreenLook { RainAmount = ScreenLook.MostRain };
-            look.UpdateRain(true, 5f, 10f);
+            look.UpdateRain(true, 5f, Vector3.Zero, Vector3.Zero, 10f);
             Assert.Equal(ScreenLook.MostRain, look.ScreenRain);
+        }
+
+        static readonly Vector3 North = new Vector3(0f, 0f, 0f);
+
+        [Theory]
+        [InlineData(0f, 0f, 36f, 0f)]
+        [InlineData(0f, 90f, 0f, 36f)]
+        [InlineData(0f, -90f, 0f, -36f)]
+        [InlineData(0f, 180f, 0f, 0f)]
+        [InlineData(0f, 60f, 18f, 31.177f)]
+        [InlineData(-60f, 0f, 18f, 0f)]
+        public void RainTakesTheCarsMotionByTheView(float pitch, float heading, float ahead, float right)
+        {
+            // 10 m/s north; heading 0 looks north, and turns left.
+            var look = new ScreenLook();
+            look.UpdateRain(true, 1f, new Vector3(0f, 10f, 0f), new Vector3(pitch, 0f, heading), Dt);
+            Assert.Equal(ahead, look.RainSpeed, 2);
+            Assert.Equal(right, look.RainSide, 2);
+            Assert.Equal(0f, look.RainCorner);
+        }
+
+        [Fact]
+        public void RainFollowsACrashSmoothly()
+        {
+            var look = new ScreenLook();
+            look.UpdateRain(true, 1f, new Vector3(0f, 15f, 0f), North, Dt);
+            look.UpdateRain(true, 1f, Vector3.Zero, North, Dt);
+            Assert.InRange(look.RainSpeed, 30f, 53f);
+            for (float t = 0f; t < 2f; t += Dt)
+            {
+                look.UpdateRain(true, 1f, Vector3.Zero, North, Dt);
+            }
+            Assert.InRange(look.RainSpeed, 0f, 0.5f);
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(-1f)]
+        public void ACornerPushesByItsForce(float side)
+        {
+            // A 1 g turn at 30 m/s, right for 1, with the camera behind the car.
+            var look = new ScreenLook();
+            float turn = side * 9.81f / 30f, angle = 0f;
+            for (float t = 0f; t < 1f; t += Dt)
+            {
+                var velocity = new Vector3(30f * (float)Math.Sin(angle), 30f * (float)Math.Cos(angle), 0f);
+                look.UpdateRain(true, 1f, velocity, new Vector3(0f, 0f, -angle * 180f / (float)Math.PI), Dt);
+                angle += turn * Dt;
+            }
+            Assert.InRange(look.RainCorner * side, 0.9f, 1.05f);
+            Assert.InRange(look.RainSide, -1f, 1f);
+        }
+
+        [Fact]
+        public void BrakingIsNoCornerInAnyView()
+        {
+            var look = new ScreenLook();
+            var across = new Vector3(0f, 0f, 60f);
+            for (float speed = 30f; speed > 5f; speed -= 20f * Dt)
+            {
+                look.UpdateRain(true, 1f, new Vector3(0f, speed, 0f), across, Dt);
+                Assert.InRange(look.RainCorner, -0.01f, 0.01f);
+            }
+        }
+
+        [Fact]
+        public void ATeleportStartsTheMotionOver()
+        {
+            var look = new ScreenLook();
+            look.UpdateRain(true, 1f, new Vector3(0f, 50f, 0f), North, Dt);
+            look.UpdateRain(true, 1f, new Vector3(20f, 0f, 0f), North, Dt);
+            Assert.Equal(72f, look.RainSide, 2);
+            Assert.Equal(0f, look.RainSpeed, 2);
+            Assert.Equal(0f, look.RainCorner);
         }
 
         [Fact]

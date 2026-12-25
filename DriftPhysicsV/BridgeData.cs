@@ -54,7 +54,10 @@ namespace DriftPhysics
         public float RenderFov, FisheyeFov;
         /// <summary>Night's share, and the lamp centers' and glare's strengths, 0 to 1.</summary>
         public float Darkness, LampClip, Glare;
-        /// <summary>Car's speed forward and sideways, km/h; its acceleration forward and sideways, g.</summary>
+        /// <summary>
+        /// Car's speed forward and sideways, km/h; its acceleration forward and sideways, g. With rain on the screen, all are
+        /// by the view, and AccelSide is only the force that turns the car.
+        /// </summary>
         public float Speed, SideSpeed, AccelForward, AccelSide;
         /// <summary>Rain on the glass and the wiper's phase, 0 to 1; the wiper's mode.</summary>
         public float Rain, WiperPhase;

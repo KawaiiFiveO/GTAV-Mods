@@ -152,6 +152,9 @@ namespace DriftPhysics
                 data.Night = Look.Night;
                 data.NightClouds = Look.NightClouds;
                 data.ScreenRain = Look.ScreenRain;
+                data.Speed = Look.RainSpeed;
+                data.SideSpeed = Look.RainSide;
+                data.AccelSide = Look.RainCorner;
                 data.LookFlags = Look.FadedBlacks ? LookFlags.FadedBlacks : LookFlags.None;
             }
             if (tests.HudMask)
@@ -206,7 +209,8 @@ namespace DriftPhysics
         void UpdateScreenRain(LookView view, float test, Vehicle car)
         {
             bool shows = car != null && car.Exists() && (test >= 0f || (On && Look.RainIn(view) && !(view == LookView.Normal && FirstPerson())));
-            Look.UpdateRain(shows, !shows ? 0f : test >= 0f ? test : RainLevel(car), Game.LastFrameTime);
+            Look.UpdateRain(shows, !shows ? 0f : test >= 0f ? test : RainLevel(car), shows ? car.Velocity : Vector3.Zero,
+                shows ? Function.Call<Vector3>(Hash.GET_FINAL_RENDERED_CAM_ROT, 2) : Vector3.Zero, Game.LastFrameTime);
         }
 
         /// <summary>The game's camera is at the driver's eyes.</summary>

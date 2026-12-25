@@ -221,7 +221,7 @@ namespace DashCam
     // Rain on the screen: a grid of cells, each with one drop at a time, at a new place each time it comes
     // back, every ScreenLandMin to ScreenLandMax s; the share of cells in use at rain level 1; a drop's radius, as a share
     // of the screen's height, and time on the screen, s, from the smallest to the largest; the share of that time it fades
-    // over; and how far it slides down before it stops, and how fast, 1/s. A drop stays inside its cell.
+    // over; and how far it slides down before it stops, and how fast, 1/s, less at speed.
     static const int ScreenCellsX = 16;
     static const int ScreenCellsY = 9;
     static const float ScreenLandMin = 0.9;
@@ -232,6 +232,21 @@ namespace DashCam
     static const float ScreenFade = 0.3;
     static const float ScreenSlide = 0.010;
     static const float ScreenSlideRate = 4.0;
+    // Speed toward the view, km/h, that quickens the drops, from and most; and how much sooner they're replaced then.
+    static const float ScreenPaceFrom = 30.0;
+    static const float ScreenPaceFull = 200.0;
+    static const float ScreenPaceMost = 2.6;
+    // Airflow over the lens, which carries the drops: outward from ScreenAhead, the place the car is headed, by this many
+    // times their distance from it a second at ScreenFlowSpeed, km/h, toward the view, eased in from ScreenCalm to
+    // ScreenWindy of the screen's height away; and sideways, in heights a second, for each km/h across the view. In a
+    // corner, sideways too, for each g toward its inside.
+    static const float2 ScreenAhead = float2(0.5, 0.45);
+    static const float ScreenFlow = 0.75;
+    static const float ScreenFlowSpeed = 315.0;
+    static const float ScreenCalm = 0.05;
+    static const float ScreenWindy = 0.35;
+    static const float ScreenAcross = 0.005;
+    static const float ScreenCorner = 0.08;
     // Sky's shine on a drop on the screen, as a multiple of DropShine.
     static const float ScreenShine = 0.35;
     // Looks: number of each, for Curves. Tone curves, 9 points each: brightness, the look's, and the curve's slope there.
@@ -327,6 +342,16 @@ namespace DashCam
     texture WetTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA8; };
     sampler Wet { Texture = WetTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
 
+    // Rain on the screen's time, s, which runs faster at speed.
+    texture ScreenClockTex { Width = 1; Height = 1; Format = R32F; };
+    sampler ScreenClock { Texture = ScreenClockTex; MagFilter = POINT; MinFilter = POINT; };
+    texture ScreenClockLastTex { Width = 1; Height = 1; Format = R32F; };
+    sampler ScreenClockLast { Texture = ScreenClockLastTex; MagFilter = POINT; MinFilter = POINT; };
+    // Rain on the screen: each cell's drop's place, in shares of the screen, and its turn.
+    texture ScreenPlacesTex { Width = ScreenCellsX; Height = ScreenCellsY; Format = RGBA32F; };
+    sampler ScreenPlaces { Texture = ScreenPlacesTex; MagFilter = POINT; MinFilter = POINT; };
+    texture ScreenPlacesLastTex { Width = ScreenCellsX; Height = ScreenCellsY; Format = RGBA32F; };
+    sampler ScreenPlacesLast { Texture = ScreenPlacesLastTex; MagFilter = POINT; MinFilter = POINT; };
     // Rainy day look's meter: the frame's average brightness, smoothed; 0 with the look off.
     texture MeterTex { Width = 1; Height = 1; Format = R32F; };
     sampler Meter { Texture = MeterTex; MagFilter = POINT; MinFilter = POINT; };
@@ -362,6 +387,8 @@ namespace DashCam
     uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
     uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: whole from"; > = 0.72;
     uniform bool DebugSky < ui_category = "Debug"; ui_label = "Sky debug"; > = false;
+    uniform float ScreenDriftScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Drift at speed"; ui_tooltip = "How fast drops move outward as you drive fast."; > = 1.0;
+    uniform float ScreenPushScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Push in corners and slides"; ui_tooltip = "How fast drops move sideways."; > = 1.0;
     uniform float HudKeep < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "HUD"; ui_label = "Keep the HUD's colors"; ui_tooltip = "The HUD's text, lines, and solid panels are left out of the looks."; > = 1.0;
     // Looks: brightness; contrast, as a share of the tone curve; saturation; tint, as a multiple of the color added; the
     // sky's change; and darker corners. Night also has how far orange light goes to white, and how much a clear night's
@@ -1635,41 +1662,122 @@ namespace DashCam
         return tex2Dlod(Hud, float4(uv, 0.0, 0.0)).x * (1.0 - middle);
     }
 
-    // Frame with rain on the screen: round, sharp drops that come at full size, slide down a little, hold, and fade.
-    float3 ScreenDrops(float2 uv, float3 color, float rain)
+    // How far the car's speed quickens rain on the screen, 0 to 1.
+    float ScreenPace()
     {
-        float2 grid = float2(ScreenCellsX, ScreenCellsY);
-        int2 cell = int2(floor(uv * grid));
+        return saturate((Hundredths(FieldSpeed) - ScreenPaceFrom) / (ScreenPaceFull - ScreenPaceFrom));
+    }
+
+    float4 PS_KeepScreenClock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(ScreenClock, int2(0, 0));
+    }
+
+    // Wraps every 10000 s, where every drop is replaced once.
+    float4 PS_ScreenClock(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        float t = tex2Dfetch(ScreenClockLast, int2(0, 0)).x;
+        if (ScreenRain() > 0.0)
+        {
+            t += GameDt() * lerp(1.0, ScreenPaceMost, ScreenPace());
+        }
+        return float4(t >= 10000.0 ? t - 10000.0 : t, 0.0, 0.0, 0.0);
+    }
+
+    // A cell's drop at this time: its turn, a number for each drop the cell has had; its age and life, s of ScreenClock;
+    // and its size, 0 to 1.
+    struct ScreenDrop
+    {
+        int turn;
+        float age;
+        float life;
+        float size;
+    };
+
+    ScreenDrop DropOf(int2 cell)
+    {
         float period = lerp(ScreenLandMin, ScreenLandMax, Hash(cell, 41));
-        float turns = tex2Dfetch(Clock, int2(0, 0)).x / period + Hash(cell, 42);
-        // A new drop's numbers each turn.
-        int turn = int(floor(turns)) * 8 + 1000;
+        float turns = tex2Dfetch(ScreenClock, int2(0, 0)).x / period + Hash(cell, 42);
+        ScreenDrop drop;
+        drop.turn = int(floor(turns)) * 8 + 1000;
+        drop.age = frac(turns) * period;
+        drop.size = Hash(cell, drop.turn + 1) * Hash(cell, drop.turn + 2);
+        drop.life = lerp(ScreenLife.x, ScreenLife.y, sqrt(drop.size));
+        return drop;
+    }
+
+    float4 PS_KeepScreenDrops(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(ScreenPlaces, int2(pos.xy));
+    }
+
+    // Each cell's drop: its place on the screen, and its turn. A new one starts at a random place in its cell, then slides
+    // down a little and goes with the airflow, larger ones faster.
+    float4 PS_ScreenPlaces(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        int2 cell = int2(pos.xy);
+        float4 last = tex2Dfetch(ScreenPlacesLast, cell);
+        if (ScreenRain() <= 0.0)
+        {
+            return last;
+        }
+        ScreenDrop drop = DropOf(cell);
+        if (int(round(last.z)) != drop.turn)
+        {
+            float2 start = float2(Hash(cell, drop.turn + 3), Hash(cell, drop.turn + 4));
+            return float4((float2(cell) + start) / float2(ScreenCellsX, ScreenCellsY), drop.turn, 0.0);
+        }
+        float2 aspect = float2(Aspect, 1.0);
+        float2 away = (last.xy - ScreenAhead) * aspect;
+        float ahead = Hundredths(FieldSpeed) / ScreenFlowSpeed;
+        float2 flow = away * ScreenFlow * ahead * sqrt(ahead) * smoothstep(ScreenCalm, ScreenWindy, length(away)) * ScreenDriftScale;
+        flow.x -= (Signed(FieldSideSpeed, 100.0) * ScreenAcross + Signed(FieldAccelSide, 1000.0) * ScreenCorner) * ScreenPushScale;
+        flow *= lerp(0.7, 1.2, sqrt(drop.size));
+        flow.y += ScreenSlide * ScreenSlideRate * exp(-ScreenSlideRate * drop.age) * Hash(cell, drop.turn + 5) * (1.0 - ScreenPace());
+        return float4(last.xy + flow * GameDt() / aspect, drop.turn, 0.0);
+    }
+
+    // A square around each drop, 6 vertices each: dir is the place in it from the drop's middle, in radii, and drop the
+    // middle, its opacity, and its radius.
+    void VS_ScreenDrops(in uint id : SV_VertexID, out float4 position : SV_Position, out float2 dir : TEXCOORD0, out nointerpolation float4 drop : TEXCOORD1)
+    {
+        position = float4(-2.0, -2.0, 0.0, 1.0);
+        dir = float2(0.0, 0.0);
+        drop = float4(0.0, 0.0, 0.0, 0.0);
+        float rain = ScreenRain();
+        // The dash cam's glass has its own rain.
+        if (rain <= 0.0 || (Flags() & FlagRain) != 0)
+        {
+            return;
+        }
+        int i = int(id / 6u);
+        int2 cell = int2(i % ScreenCellsX, i / ScreenCellsX);
+        ScreenDrop now = DropOf(cell);
         // Cells drop out one by one as rain lets up, each fading.
-        float used = saturate((rain * ScreenShare - Hash(cell, turn)) * 10.0);
-        float size = Hash(cell, turn + 1);
-        size *= Hash(cell, turn + 2);
-        float age = frac(turns) * period;
-        float life = lerp(ScreenLife.x, ScreenLife.y, sqrt(size));
-        if (used <= 0.0 || age >= life)
+        float used = saturate((rain * ScreenShare - Hash(cell, now.turn)) * 10.0);
+        if (used <= 0.0 || now.age >= now.life)
         {
-            return color;
+            return;
         }
-        float radius = lerp(ScreenRadius.x, ScreenRadius.y, size) * lerp(LightSize, 1.0, sqrt(saturate(rain)));
-        // Room for the largest drop at the cell's sides, and for its slide below.
-        float2 room = float2(ScreenRadius.y / Aspect, ScreenRadius.y) * grid;
-        float2 place = lerp(room, 1.0 - room - float2(0.0, ScreenSlide * grid.y), float2(Hash(cell, turn + 3), Hash(cell, turn + 4)));
-        float2 center = (float2(cell) + place) / grid;
-        center.y += ScreenSlide * (1.0 - exp(-ScreenSlideRate * age)) * Hash(cell, turn + 5);
-        float2 dir = (uv - center) * float2(Aspect, 1.0) / radius;
+        float radius = lerp(ScreenRadius.x, ScreenRadius.y, now.size) * lerp(LightSize, 1.0, sqrt(saturate(rain)));
+        uint corner = id % 6u;
+        dir = float2(corner == 1u || corner == 2u || corner == 4u ? 1.0 : -1.0, corner == 2u || corner == 4u || corner == 5u ? 1.0 : -1.0);
+        drop = float4(tex2Dfetch(ScreenPlaces, cell).xy, used * (1.0 - smoothstep(1.0 - ScreenFade, 1.0, now.age / now.life)), radius);
+        float2 place = drop.xy + dir * radius / float2(Aspect, 1.0);
+        position = float4(place * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    }
+
+    // Rain on the screen: round, sharp drops, behind the HUD and the stamp.
+    float4 PS_ScreenDrops(float4 pos : SV_Position, float2 dir : TEXCOORD0, nointerpolation float4 drop : TEXCOORD1) : SV_Target
+    {
+        float2 uv = pos.xy * BUFFER_PIXEL_SIZE;
+        float4 stamp = StampArea();
         float r = length(dir);
-        if (r >= 1.0)
-        {
-            return color;
-        }
-        // Edge blended over 1.5 px; behind the HUD.
-        float cover = saturate((1.0 - r) * radius * BUFFER_HEIGHT / 1.5) * used * (1.0 - smoothstep(1.0 - ScreenFade, 1.0, age / life));
+        // Edge blended over 1.5 px.
+        float cover = saturate((1.0 - r) * drop.w * BUFFER_HEIGHT / 1.5) * drop.z;
+        cover *= InStrip(uv, stamp) ? 0.0 : InStamp(uv, stamp) ? 1.0 - StampText(int2(pos.xy), stamp) : 1.0;
         cover *= (1.0 - HudAt(uv)) * ((Flags() & FlagFisheye) != 0 ? 1.0 : 1.0 - PanelAt(uv));
-        return lerp(color, saturate(DropSeen(center, dir, sqrt(1.0 - r * r), 0.0, 0.0, ScreenShine)), cover);
+        return float4(saturate(DropSeen(drop.xy, dir, sqrt(saturate(1.0 - r * r)), 0.0, 0.0, ScreenShine)), cover);
     }
 
     // Frame with water on the glass, flat on the screen after the fisheye: specks and large drops, joined into blobs,
@@ -1682,12 +1790,6 @@ namespace DashCam
         float4 stamp = StampArea();
         if ((Flags() & FlagRain) == 0 || InStrip(uv, stamp))
         {
-            float rain = ScreenRain();
-            if ((Flags() & FlagRain) == 0 && rain > 0.0 && !InStrip(uv, stamp))
-            {
-                float3 drops = ScreenDrops(uv, color, rain);
-                color = InStamp(uv, stamp) ? lerp(drops, color, StampText(int2(pos.xy), stamp)) : drops;
-            }
             return float4(color, 1.0);
         }
         float3 dry = color;
@@ -2360,6 +2462,30 @@ namespace DashCam
             PixelShader = PS_Clock;
             RenderTarget = ClockTex;
         }
+        pass KeepScreenClock
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepScreenClock;
+            RenderTarget = ScreenClockLastTex;
+        }
+        pass ScreenClock
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_ScreenClock;
+            RenderTarget = ScreenClockTex;
+        }
+        pass KeepScreenDrops
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepScreenDrops;
+            RenderTarget = ScreenPlacesLastTex;
+        }
+        pass ScreenPlaces
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_ScreenPlaces;
+            RenderTarget = ScreenPlacesTex;
+        }
         pass KeepDrops
         {
             VertexShader = PostProcessVS;
@@ -2417,6 +2543,18 @@ namespace DashCam
             VertexShader = PostProcessVS;
             PixelShader = PS_Wet;
             RenderTarget = WetTex;
+        }
+        // 6 vertices for each of ScreenCellsX by ScreenCellsY drops.
+        pass ScreenDrops
+        {
+            VertexCount = 864;
+            PrimitiveTopology = TRIANGLELIST;
+            VertexShader = VS_ScreenDrops;
+            PixelShader = PS_ScreenDrops;
+            RenderTarget = WetTex;
+            BlendEnable = true;
+            SrcBlend = SRCALPHA;
+            DestBlend = INVSRCALPHA;
         }
         pass Bright
         {

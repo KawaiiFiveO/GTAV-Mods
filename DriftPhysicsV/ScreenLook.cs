@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using GTA.Math;
 
 namespace DriftPhysics
 {
@@ -48,6 +49,11 @@ namespace DriftPhysics
     {
         /// <summary>Time a look takes to fade fully in or out, and rain on the screen to start or stop, s.</summary>
         public const float FadeTime = 0.5f, RainFadeTime = 0.6f;
+        /// <summary>Time constant of the smoothing of the car's motion for rain on the screen, s.</summary>
+        const float RainMotionTime = 0.15f;
+        /// <summary>Most change in velocity in a frame that's driving, m/s; and most force in a corner that counts, g.</summary>
+        const float MaxChange = 20f, MaxCorner = 3f;
+        const float Gravity = 9.81f;
         /// <summary>Most rain on the screen, in rain levels.</summary>
         public const float MostRain = 2f;
 
@@ -73,6 +79,12 @@ namespace DriftPhysics
         public float NightClouds { get; private set; }
         /// <summary>Rain on the screen, 0 to MostRain.</summary>
         public float ScreenRain { get; private set; }
+        /// <summary>Car's motion for rain on the screen, smoothed: speed toward the view, and to its right, km/h.</summary>
+        public float RainSpeed { get; private set; }
+        public float RainSide { get; private set; }
+        /// <summary>Force that turns the car, to the view's right, g; 0 for braking and speeding up.</summary>
+        public float RainCorner { get; private set; }
+        Vector3 lastVelocity;
 
         /// <summary>A look or rain on the screen shows, or is fading.</summary>
         public bool Shows => ClearDay > 0f || RainyDay > 0f || Night > 0f || ScreenRain > 0f;
@@ -126,10 +138,38 @@ namespace DriftPhysics
 
         /// <summary>
         /// Moves rain on the screen on by dt, s, toward the game's rain level, 0 to 1; gone at once in a view without it.
+        /// Velocity is the car's, m/s, and rotation the camera's, deg, in the game's rotation order 2.
         /// </summary>
-        public void UpdateRain(bool shows, float level, float dt)
+        public void UpdateRain(bool shows, float level, Vector3 velocity, Vector3 rotation, float dt)
         {
+            double pitch = rotation.X * Math.PI / 180.0, heading = rotation.Z * Math.PI / 180.0;
+            var ahead = new Vector3((float)(-Math.Sin(heading) * Math.Cos(pitch)), (float)(Math.Cos(heading) * Math.Cos(pitch)), (float)Math.Sin(pitch));
+            var right = new Vector3((float)Math.Cos(heading), (float)Math.Sin(heading), 0f);
+            Vector3 change = velocity - lastVelocity;
+            lastVelocity = velocity;
+            // At the car's motion at once when rain starts, and after a teleport or a skip in a replay.
+            bool start = ScreenRain <= 0f || change.Length() > MaxChange;
+            float k = start ? 1f : 1f - (float)Math.Exp(-dt / RainMotionTime);
+            RainSpeed += (Math.Max(0f, Vector3.Dot(velocity, ahead)) * 3.6f - RainSpeed) * k;
+            RainSide += (Vector3.Dot(velocity, right) * 3.6f - RainSide) * k;
+            float corner = start || dt <= 0f ? 0f : Vector3.Dot(Across(change, velocity), right) / dt / Gravity;
+            RainCorner += (MathUtil.Clamp(corner, -MaxCorner, MaxCorner) - RainCorner) * k;
             ScreenRain = shows ? Toward(ScreenRain, Math.Min(MostRain, level * RainAmount), dt / RainFadeTime) : 0f;
+        }
+
+        /// <summary>
+        /// The part of a change in velocity that turns it, without braking or speeding up. In a slide, braking pulls against
+        /// the airflow that carries the drops.
+        /// </summary>
+        static Vector3 Across(Vector3 change, Vector3 velocity)
+        {
+            float speed = velocity.Length();
+            if (speed < 2f)
+            {
+                return Vector3.Zero;
+            }
+            Vector3 way = velocity / speed;
+            return change - way * Vector3.Dot(change, way);
         }
 
         /// <summary>No look at once, as with ReShade effects off.</summary>
