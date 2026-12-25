@@ -134,7 +134,8 @@ namespace DriftPhysics
 
         /// <summary>CVehicle offset of the car's own top speed, m/s, in Legacy build 3725.</summary>
         const int TopSpeedLimitOffset = 0x360;
-        static readonly bool Legacy = Game.FileVersion.Major == 1;
+        /// <summary>Read at the first use, in the game: ScriptHookVDotNet's version check scans the game's memory.</summary>
+        static readonly Lazy<bool> Legacy = new Lazy<bool>(() => Game.FileVersion.Major == 1);
 
         public readonly WheelState[] Wheels = new WheelState[4];
 
@@ -288,7 +289,7 @@ namespace DriftPhysics
 
         public static float ReadTopSpeedLimit(Vehicle vehicle)
         {
-            byte[] b = Legacy ? Memory.TryRead(vehicle.MemoryAddress + TopSpeedLimitOffset, 4) : null;
+            byte[] b = Legacy.Value ? Memory.TryRead(vehicle.MemoryAddress + TopSpeedLimitOffset, 4) : null;
             return b == null ? float.NaN : BitConverter.ToSingle(b, 0);
         }
     }
