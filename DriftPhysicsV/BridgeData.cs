@@ -26,6 +26,7 @@ namespace DriftPhysics
     {
         None = 0,
         FadedBlacks = 1,
+        TestHudMask = 2,
     }
 
     /// <summary>

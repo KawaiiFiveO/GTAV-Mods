@@ -118,7 +118,7 @@ namespace DriftPhysics
             UpdateLook(view, darkness);
             // The pause menu's map keeps its colors.
             bool look = Look.Shows && !Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE);
-            if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None && !look)
+            if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None && !look && !tests.HudMask)
             {
                 return;
             }
@@ -145,6 +145,10 @@ namespace DriftPhysics
                 data.Night = Look.Night;
                 data.NightClouds = Look.NightClouds;
                 data.LookFlags = Look.FadedBlacks ? LookFlags.FadedBlacks : LookFlags.None;
+            }
+            if (tests.HudMask)
+            {
+                data.LookFlags |= LookFlags.TestHudMask;
             }
             if ((flags & BridgeFlags.Rain) != 0)
             {

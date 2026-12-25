@@ -19,7 +19,7 @@ namespace DriftPhysics
         const Hash GetTimecycleModifierIndex = (Hash)0xFDF3D97C674AFB66;
         const Hash GetExtraTcModifier = (Hash)0xBB0527EC6341496D;
 
-        public bool Bridge, Drop;
+        public bool Bridge, Drop, HudMask;
         /// <summary>Fisheye's horizontal field of view, deg; 0 is off.</summary>
         public float Fisheye;
         /// <summary>Rain on the glass, 0 to 1, in place of the weather's; negative is off.</summary>

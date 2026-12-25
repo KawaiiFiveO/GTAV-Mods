@@ -47,6 +47,7 @@ namespace DashCam
     static const int FieldNightClouds = 22;
     static const int FieldLookFlags = 24;
     static const int LookFadedBlacks = 1;
+    static const int LookTestHudMask = 2;
     static const int Fields = 25;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
@@ -2065,6 +2066,11 @@ namespace DashCam
             color = saturate(color);
         }
         color = Look(int2(pos.xy), uv, color);
+        // Frame's alpha, where a game can leave the HUD's shape.
+        if (Ready() && (Field(FieldLookFlags) & LookTestHudMask) != 0)
+        {
+            color = tex2Dfetch(ReShade::BackBuffer, int2(pos.xy)).aaa;
+        }
         if ((flags & FlagTestDrop) != 0)
         {
             color = Drop(uv, color);
