@@ -560,6 +560,7 @@ namespace DriftPhysics
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
+            AddReShadeItems(m.AddMenu("ReShade", "Effects drawn by ReShade.", () => shaderBridge.On));
             AddPhysicsItems(m.AddMenu("Physics", "Preset, power, and switches for each part of the driving physics. The switches aren't saved: all are on when the game starts."));
             if (config.Debug)
             {
@@ -946,26 +947,30 @@ namespace DriftPhysics
                     nightLook.Retry();
                     Save("DashCam", "Coronas", (nightLook.Look.Coronas = (CoronaChoice)i).ToString());
                 });
-            DriftMenu reshadeMenu = m.AddMenu("ReShade", "Dash cam effects drawn by ReShade with DashCam.fx: the fisheye, glare, rain on the glass, and wipers.");
-            reshadeMenu.AddToggle("ReShade effects", "Overexposed taillights and glare at night, and the fisheye lens. Needs ReShade with DashCam.fx.",
-                () => shaderBridge.On, on => Save("DashCam", "ReShade", shaderBridge.On = on));
-            reshadeMenu.AddChoice("Dash cam lens", "Fisheye curves the dash cam's picture as a real dashcam's and hides the overlay. Needs ReShade effects.",
-                Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));
-            reshadeMenu.AddToggle("Rain on glass", "Drops on the dash cam's glass when it rains. Needs ReShade effects.",
-                () => shaderBridge.RainOn, on => Save("DashCam", "Rain", shaderBridge.RainOn = on));
-            reshadeMenu.AddChoice("Glass", "Repellent: water beads and blows off at speed. Plain: water stays until the wipers clear it.",
-                Enum.GetNames(typeof(DashGlass)), () => (int)shaderBridge.Glass, i => Save("DashCam", "Glass", (shaderBridge.Glass = (DashGlass)i).ToString()));
-            reshadeMenu.AddChoice("Wipers", "Wipers on the dash cam's glass, with rain on glass. Auto sets their speed from the rain and your speed.",
-                Enum.GetNames(typeof(WiperSetting)), () => (int)shaderBridge.Wipers, i => SetWipers((WiperSetting)i));
-            reshadeMenu.AddChoice("Wiper side", "Which way the wipers sweep. Auto: mirrored for a car with its driver on the right.",
-                Enum.GetNames(typeof(WiperSide)), () => (int)shaderBridge.WiperSide,
-                i => Save("DashCam", "WiperSide", (shaderBridge.WiperSide = (WiperSide)i).ToString()));
             m.AddToggle("D-pad distance", "On a gamepad, d-pad up and down move the camera closer or farther, instead of opening the phone or character wheel.",
                 () => carCamera.PadDistance, on => Save("CarCamera", "PadDistance", carCamera.PadDistance = on));
             m.AddToggle("Block game recording", "Turns off the Rockstar Editor's recording and action replay, and their prompts, for recording with other software.",
                 () => carCamera.BlockGameRecording, on => Save("CarCamera", "BlockGameRecording", carCamera.BlockGameRecording = on));
             m.AddChoice("Car", "Which car the camera follows in a replay with replay cars. Gamepad: LB." + KeyHint(config.CameraNextCarKey),
                 replay.CameraCarNames, () => replay.CameraCar, replay.SetCameraCar);
+        }
+
+        void AddReShadeItems(DriftMenu m)
+        {
+            m.AddToggle("ReShade effects", "Turns on the effects here, and overexposed taillights and glare at night on the dash cam. Needs ReShade with DashCam.fx.",
+                () => shaderBridge.On, on => Save("DashCam", "ReShade", shaderBridge.On = on));
+            DriftMenu dash = m.AddMenu("Dash cam", "The dash cam's lens, rain on its glass, and wipers.");
+            dash.AddChoice("Lens", "Fisheye curves the picture as a real dashcam's and hides the overlay.",
+                Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));
+            dash.AddToggle("Rain on glass", "Drops on the glass when it rains.",
+                () => shaderBridge.RainOn, on => Save("DashCam", "Rain", shaderBridge.RainOn = on));
+            dash.AddChoice("Glass", "Repellent: water beads and blows off at speed. Plain: water stays until the wipers clear it.",
+                Enum.GetNames(typeof(DashGlass)), () => (int)shaderBridge.Glass, i => Save("DashCam", "Glass", (shaderBridge.Glass = (DashGlass)i).ToString()));
+            dash.AddChoice("Wipers", "Wipers, with rain on glass. Auto sets their speed from the rain and your speed.",
+                Enum.GetNames(typeof(WiperSetting)), () => (int)shaderBridge.Wipers, i => SetWipers((WiperSetting)i));
+            dash.AddChoice("Wiper side", "Which way the wipers sweep. Auto: mirrored for a car with its driver on the right.",
+                Enum.GetNames(typeof(WiperSide)), () => (int)shaderBridge.WiperSide,
+                i => Save("DashCam", "WiperSide", (shaderBridge.WiperSide = (WiperSide)i).ToString()));
         }
 
         void AddTrailItems(DriftMenu m)
