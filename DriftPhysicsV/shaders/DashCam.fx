@@ -196,6 +196,13 @@ namespace DashCam
     static const float StampWhite = 0.94;
     static const float StampGrain = 0.06;
     static const float StampContrast = 0.2;
+    // Stars: radius of the circle around a pixel, as a share of the screen's height, and how much brighter than all of it
+    // a star is, from and whole from. Lights on far hills: brightness kept from, and whole from.
+    static const float StarRing = 0.007;
+    static const float StarFrom = 0.06;
+    static const float StarTo = 0.16;
+    static const float FarKeepFrom = 0.3;
+    static const float FarKeepTo = 0.7;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -256,16 +263,17 @@ namespace DashCam
     // MaxRadius, with a blue line to where it moves in a quarter second; the left wiper red and the right blue, by
     // cover, each arm darker; and the blades' smear yellow.
     uniform bool DebugWater < ui_label = "Water debug"; > = false;
-    // Night sky: darkened by SkyDarken with the night look at full strength; and what's far away by FarDarken, from
-    // FarFrom to FarTo in ReShade's linearized depth, as unlit hills. Parts brighter than SkyKeepFrom kept more, and from
-    // SkyKeepTo, as the moon and lights, kept whole. Sky debug tints the sky magenta and the far darkening blue, or the
-    // whole frame red where the depth buffer reads as sky at the screen's bottom edge and the darkening is off.
+    // Night sky: darkened by SkyDarken with the night look at full strength, aside from the moon, from MoonFrom's
+    // brightness and whole from MoonTo's, and stars; and what's far away by FarDarken, from FarFrom to FarTo in ReShade's
+    // linearized depth, as unlit hills, aside from their lights. Sky debug tints the sky magenta and the far darkening
+    // blue, or the whole frame red where the depth buffer reads as sky at the screen's bottom edge and the darkening is
+    // off.
     uniform float SkyDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky darkening"; > = 0.85;
     uniform float FarDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening"; > = 0.8;
     uniform float FarFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening from depth"; > = 0.6;
     uniform float FarTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening full at depth"; > = 0.85;
-    uniform float SkyKeepFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky: keep brighter than"; > = 0.3;
-    uniform float SkyKeepTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky: keep whole from"; > = 0.7;
+    uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
+    uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Moon: whole from"; > = 0.72;
     uniform bool DebugSky < ui_label = "Sky debug"; > = false;
 
     float3 BlockColor(int i)
@@ -368,7 +376,26 @@ namespace DashCam
         return !IsSky(float2(0.2, 0.97)) && !IsSky(float2(0.5, 0.97)) && !IsSky(float2(0.8, 0.97));
     }
 
-    // The night sky and what's far away darkened, in the night look's views, with their bright parts kept.
+    float Luma(float3 c)
+    {
+        return dot(c, float3(0.2126, 0.7152, 0.0722));
+    }
+
+    // Whether a pixel of the sky, of this luma, is the moon or a star, 0 to 1. Moonlit clouds are dimmer than the moon,
+    // and next to a pixel of cloud is another as bright; only a star is brighter than the whole circle around it.
+    float SkyLight(sampler s, float2 uv, float luma)
+    {
+        float around = 0.0;
+        [unroll]
+        for (int k = 0; k < 8; k++)
+        {
+            float2 offset = float2(cos(k * 0.785398), sin(k * 0.785398)) * StarRing / float2(Aspect, 1.0);
+            around = max(around, Luma(tex2Dlod(s, float4(uv + offset, 0.0, 0.0)).rgb));
+        }
+        return max(smoothstep(MoonFrom, max(MoonTo, MoonFrom + 0.01), luma), smoothstep(StarFrom, StarTo, luma - around));
+    }
+
+    // The night sky and what's far away darkened, in the night look's views, with their lights kept.
     float3 DarkSky(float2 uv, float3 color)
     {
         if (!Present() || (Flags() & FlagEffects) == 0)
@@ -380,18 +407,18 @@ namespace DashCam
             return DebugSky ? lerp(color, float3(1.0, 0.0, 0.0), 0.3) : color;
         }
         float cover = SkyCover(uv);
-        float far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(uv));
-        float amount = max(SkyDarken * cover, FarDarken * far);
-        if (amount <= 0.0)
+        float far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(uv)) * (1.0 - cover);
+        if (cover <= 0.0 && far <= 0.0)
         {
             return color;
         }
-        float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
-        float keep = smoothstep(SkyKeepFrom, max(SkyKeepTo, SkyKeepFrom + 0.01), luma);
-        color *= 1.0 - amount * Share(FieldNightLook) * (1.0 - keep);
+        float luma = Luma(color);
+        float sky = SkyDarken * cover * (1.0 - SkyLight(ReShade::BackBuffer, uv, luma));
+        float hills = FarDarken * far * (1.0 - smoothstep(FarKeepFrom, FarKeepTo, luma));
+        color *= 1.0 - (sky + hills) * Share(FieldNightLook);
         if (DebugSky)
         {
-            color = lerp(color, float3(0.0, 0.3, 1.0), 0.5 * far * (1.0 - cover));
+            color = lerp(color, float3(0.0, 0.3, 1.0), 0.5 * far);
             color = lerp(color, float3(1.0, 0.0, 1.0), 0.5 * cover);
         }
         return color;
