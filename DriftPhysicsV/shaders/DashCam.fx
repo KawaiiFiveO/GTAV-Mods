@@ -50,6 +50,7 @@ namespace DashCam
     static const int FieldLookFlags = 24;
     static const int LookFadedBlacks = 1;
     static const int LookTestHudMask = 2;
+    static const int LookHudHidden = 4;
     static const int Fields = 25;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
@@ -254,6 +255,17 @@ namespace DashCam
     // Black and white with faded blacks, as a recording's with video levels shown as full.
     static const float3 FadedBlack = float3(0.059, 0.057, 0.064);
     static const float3 FadedWhite = float3(0.915, 0.910, 0.925);
+    // HUD, found by the frame's alpha: 1 in the scene, and lower where something drawn over it is see-through, by up to a
+    // quarter for each layer. Solid parts are 1 too, and are found between see-through edges up to HudReach apart, in
+    // shares of the screen's height. How much the drop from 1 counts for; alpha below HudLeast, in a game that leaves it
+    // unset, isn't the HUD's. The mod's effects around the car, such as the aura, are marked too: none is looked for in
+    // the screen's middle, HudClear's left, top, right, and bottom, eased over HudClearEdge.
+    static const float HudReach = 0.005;
+    static const int HudTaps = 6;
+    static const float HudGain = 6.0;
+    static const float HudLeast = 0.3;
+    static const float4 HudClear = float4(0.22, 0.21, 0.77, 0.84);
+    static const float HudClearEdge = 0.02;
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -314,6 +326,12 @@ namespace DashCam
     texture MeterLastTex { Width = 1; Height = 1; Format = R32F; };
     sampler MeterLast { Texture = MeterLastTex; MagFilter = POINT; MinFilter = POINT; };
 
+    // Half size: what's drawn over the scene, 0 to 1.
+    texture HudAcrossTex { Width = BUFFER_WIDTH / 2; Height = BUFFER_HEIGHT / 2; Format = R8; };
+    sampler HudAcross { Texture = HudAcrossTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+    texture HudTex { Width = BUFFER_WIDTH / 2; Height = BUFFER_HEIGHT / 2; Format = R8; };
+    sampler Hud { Texture = HudTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
+
     uniform int FrameCount < source = "framecount"; >;
     // Time since the last frame, ms.
     uniform float FrameTime < source = "frametime"; >;
@@ -334,6 +352,7 @@ namespace DashCam
     uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
     uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: whole from"; > = 0.72;
     uniform bool DebugSky < ui_category = "Debug"; ui_label = "Sky debug"; > = false;
+    uniform float HudKeep < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "HUD"; ui_label = "Keep the HUD's colors"; ui_tooltip = "The HUD's text and lines are left out of the looks."; > = 1.0;
     // Looks: brightness; contrast, as a share of the tone curve; saturation; tint, as a multiple of the color added; the
     // sky's change; and darker corners. Night also has how far orange light goes to white, and how much a clear night's
     // sky, and hills in front of it, are darkened.
@@ -1571,6 +1590,13 @@ namespace DashCam
         return DropSeen(center, dir, h, flatness, soft, 1.0);
     }
 
+    // The HUD at a place on the screen, 0 to 1.
+    float HudAt(float2 uv)
+    {
+        float2 inside = smoothstep(HudClear.xy - HudClearEdge, HudClear.xy, uv) * (1.0 - smoothstep(HudClear.zw, HudClear.zw + HudClearEdge, uv));
+        return tex2Dlod(Hud, float4(uv, 0.0, 0.0)).x * (1.0 - inside.x * inside.y);
+    }
+
     // Frame with rain on the screen: round, sharp drops that come at full size, slide down a little, hold, and fade.
     float3 ScreenDrops(float2 uv, float3 color, float rain)
     {
@@ -1602,8 +1628,9 @@ namespace DashCam
         {
             return color;
         }
-        // Edge blended over 1.5 px.
+        // Edge blended over 1.5 px; behind the HUD.
         float cover = saturate((1.0 - r) * radius * BUFFER_HEIGHT / 1.5) * used * (1.0 - smoothstep(1.0 - ScreenFade, 1.0, age / life));
+        cover *= 1.0 - HudAt(uv);
         return lerp(color, saturate(DropSeen(center, dir, sqrt(1.0 - r * r), 0.0, 0.0, ScreenShine)), cover);
     }
 
@@ -1877,6 +1904,75 @@ namespace DashCam
         return 1.0 - t.y <= value / 255.0 ? bar : float3(0.08, 0.08, 0.08);
     }
 
+    // Whether the HUD is looked for: with a look, rain on the screen, or the test, where it isn't hidden, as by the fisheye.
+    bool HudWanted()
+    {
+        return Ready() && (Flags() & FlagFisheye) == 0 && (Field(FieldLookFlags) & LookHudHidden) == 0 && (Field(FieldClearDay) + Field(FieldRainyDay) + Field(FieldNight) + Field(FieldScreenRain) > 0
+            || (Field(FieldLookFlags) & LookTestHudMask) != 0);
+    }
+
+    // Most, or least, of the values along an axis within HudReach. The most across and down, then the least across and
+    // down, fill gaps narrower than twice that and leave the outline where it was.
+    float4 PS_HudMark(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if (!HudWanted())
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        float most = 0.0;
+        [unroll]
+        for (int i = -HudTaps; i <= HudTaps; i++)
+        {
+            float alpha = tex2Dlod(ReShade::BackBuffer, float4(uv.x + i * HudReach / HudTaps / Aspect, uv.y, 0.0, 0.0)).a;
+            most = max(most, alpha < HudLeast ? 0.0 : saturate((1.0 - alpha) * HudGain));
+        }
+        return float4(most, 0.0, 0.0, 0.0);
+    }
+
+    float4 PS_HudWiden(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        float most = 0.0;
+        if (HudWanted())
+        {
+            [unroll]
+            for (int i = -HudTaps; i <= HudTaps; i++)
+            {
+                most = max(most, tex2Dlod(HudAcross, float4(uv.x, uv.y + i * HudReach / HudTaps, 0.0, 0.0)).x);
+            }
+        }
+        return float4(most, 0.0, 0.0, 0.0);
+    }
+
+    float4 PS_HudNarrowAcross(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if (!HudWanted())
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        float least = 1.0;
+        [unroll]
+        for (int i = -HudTaps; i <= HudTaps; i++)
+        {
+            least = min(least, tex2Dlod(Hud, float4(uv.x + i * HudReach / HudTaps / Aspect, uv.y, 0.0, 0.0)).x);
+        }
+        return float4(least, 0.0, 0.0, 0.0);
+    }
+
+    float4 PS_HudNarrow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if (!HudWanted())
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        float least = 1.0;
+        [unroll]
+        for (int i = -HudTaps; i <= HudTaps; i++)
+        {
+            least = min(least, tex2Dlod(HudAcross, float4(uv.x, uv.y + i * HudReach / HudTaps, 0.0, 0.0)).x);
+        }
+        return float4(least, 0.0, 0.0, 0.0);
+    }
+
     float4 PS_KeepMeter(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         return tex2Dfetch(Meter, int2(0, 0));
@@ -2097,6 +2193,10 @@ namespace DashCam
             sky = cover * plain;
             far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(at)) * (1.0 - cover) * plain;
         }
+        // The HUD's bright parts keep their colors. Its shadows take the look, and so does orange light seen through it.
+        float2 hs = HueSaturation(color);
+        float orange = smoothstep(14.0, 26.0, hs.x) * (1.0 - smoothstep(62.0, 80.0, hs.x)) * (1.0 - smoothstep(0.62, 0.80, hs.y));
+        float hud = HudKeep * HudAt(uv) * smoothstep(0.50, 0.85, max(color.r, max(color.g, color.b))) * (1.0 - orange);
         float3 looked = color * (1.0 - whole);
         if (share.x > 0.0)
         {
@@ -2116,7 +2216,7 @@ namespace DashCam
         }
         // Noise of up to one step of 8 bits, against bands where the curves stretch the frame's steps; none in black.
         float noise = Random(p, 31) + Random(p, 32) - 1.0;
-        return saturate(looked + noise / 255.0 * whole * saturate(Luma(looked) * 64.0));
+        return lerp(saturate(looked + noise / 255.0 * whole * saturate(Luma(looked) * 64.0)), color, hud);
     }
 
     float4 PS_Final(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
@@ -2137,10 +2237,9 @@ namespace DashCam
             color = saturate(color);
         }
         color = Look(int2(pos.xy), uv, color);
-        // Frame's alpha, where a game can leave the HUD's shape.
         if (Ready() && (Field(FieldLookFlags) & LookTestHudMask) != 0)
         {
-            color = tex2Dfetch(ReShade::BackBuffer, int2(pos.xy)).aaa;
+            color = HudAt(uv);
         }
         if ((flags & FlagTestDrop) != 0)
         {
@@ -2166,6 +2265,30 @@ namespace DashCam
             VertexShader = PostProcessVS;
             PixelShader = PS_Lens;
             RenderTarget = LensTex;
+        }
+        pass HudMark
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_HudMark;
+            RenderTarget = HudAcrossTex;
+        }
+        pass HudWiden
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_HudWiden;
+            RenderTarget = HudTex;
+        }
+        pass HudNarrowAcross
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_HudNarrowAcross;
+            RenderTarget = HudAcrossTex;
+        }
+        pass HudNarrow
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_HudNarrow;
+            RenderTarget = HudTex;
         }
         pass KeepMeter
         {

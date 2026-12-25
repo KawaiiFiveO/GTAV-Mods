@@ -343,6 +343,7 @@ namespace DriftPhysics
             bool nightView = nightLook.InView(carCamera.Active, shown);
             stamp.Update(carCamera.Subject ?? state.Vehicle, nightView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
             float lookStrength = nightLook.Look.LookStrength;
+            shaderBridge.HudHidden = carCamera.HidesOverlay;
             shaderBridge.Update(dashCam ? LookView.DashCam : carCamera.Active ? LookView.CarCamera : LookView.Normal, lensFisheye, nightView, nightLook.Darkness,
                 lookStrength, renderTest, stamp.Area, carCamera.Subject ?? state.Vehicle);
             CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, nightView, lookStrength, lensFisheye, shaderBridge.On);
@@ -614,7 +615,7 @@ namespace DriftPhysics
         {
             m.AddToggle("Test bridge", "Shows the values the ReShade shader reads, as bars: green when exact.", () => renderTest.Bridge, on => renderTest.Bridge = on);
             m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
-            m.AddToggle("Test HUD mask", "Shows the frame's alpha channel as grey, to see whether the game marks the HUD in it.", () => renderTest.HudMask, on => renderTest.HudMask = on);
+            m.AddToggle("Test HUD mask", "Shows what the shader takes as the HUD, in white.", () => renderTest.HudMask, on => renderTest.HudMask = on);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
             m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),

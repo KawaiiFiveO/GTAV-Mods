@@ -27,6 +27,8 @@ namespace DriftPhysics
         None = 0,
         FadedBlacks = 1,
         TestHudMask = 2,
+        /// <summary>Car Camera hides the HUD, so the shader doesn't look for it.</summary>
+        HudHidden = 4,
     }
 
     /// <summary>

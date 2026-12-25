@@ -51,6 +51,8 @@ namespace DriftPhysics
         public WiperSide WiperSide = WiperSide.Auto;
 
         public readonly ScreenLook Look = new ScreenLook();
+        /// <summary>Car Camera hides the HUD in the view showing.</summary>
+        public bool HudHidden;
 
         readonly WiperClock wipers = new WiperClock();
 
@@ -151,6 +153,10 @@ namespace DriftPhysics
             if (tests.HudMask)
             {
                 data.LookFlags |= LookFlags.TestHudMask;
+            }
+            if (HudHidden)
+            {
+                data.LookFlags |= LookFlags.HudHidden;
             }
             if ((flags & BridgeFlags.Rain) != 0)
             {
