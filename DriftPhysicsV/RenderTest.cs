@@ -24,6 +24,8 @@ namespace DriftPhysics
         public float Fisheye;
         /// <summary>Rain on the glass, 0 to 1, in place of the weather's; negative is off.</summary>
         public float Rain = -1f;
+        /// <summary>Rain on the screen, 0 to 1, in place of the weather's, in every view in a car; negative is off.</summary>
+        public float ScreenRain = -1f;
         /// <summary>Index in Modifiers; -1 is off.</summary>
         public int Modifier = -1;
         public float ModifierStrength = 1f;

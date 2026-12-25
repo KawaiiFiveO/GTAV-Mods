@@ -1,7 +1,7 @@
 // DriftPhysicsV's shader, run by ReShade on the finished frame: reads the bridge that DriftPhysicsV draws along the
 // screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, rain on the glass, taillight centers
-// overexposed to white, and glare around bright lights; and the looks, in any view; with Debug > Render test's tests. The
-// bridge's layout matches DriftPhysicsV/BridgeData.cs.
+// overexposed to white, and glare around bright lights; and, in any view, the looks and rain on the screen; with Debug >
+// Render test's tests. The bridge's layout matches DriftPhysicsV/BridgeData.cs.
 
 #include "ReShade.fxh"
 
@@ -45,6 +45,8 @@ namespace DashCam
     static const int FieldRainyDay = 20;
     static const int FieldNight = 21;
     static const int FieldNightClouds = 22;
+    // Rain on the screen, in ten-thousandths of a rain level.
+    static const int FieldScreenRain = 23;
     static const int FieldLookFlags = 24;
     static const int LookFadedBlacks = 1;
     static const int LookTestHudMask = 2;
@@ -211,6 +213,22 @@ namespace DashCam
     static const float StarTo = 0.16;
     static const float FarKeepFrom = 0.3;
     static const float FarKeepTo = 0.7;
+    // Rain on the screen: a grid of cells, each with one drop at a time, at a new place each time it comes
+    // back, every ScreenLandMin to ScreenLandMax s; the share of cells in use at rain level 1; a drop's radius, as a share
+    // of the screen's height, and time on the screen, s, from the smallest to the largest; the share of that time it fades
+    // over; and how far it slides down before it stops, and how fast, 1/s. A drop stays inside its cell.
+    static const int ScreenCellsX = 16;
+    static const int ScreenCellsY = 9;
+    static const float ScreenLandMin = 0.9;
+    static const float ScreenLandMax = 1.7;
+    static const float ScreenShare = 0.6;
+    static const float2 ScreenRadius = float2(0.004, 0.013);
+    static const float2 ScreenLife = float2(0.35, 0.9);
+    static const float ScreenFade = 0.3;
+    static const float ScreenSlide = 0.010;
+    static const float ScreenSlideRate = 4.0;
+    // Sky's shine on a drop on the screen, as a multiple of DropShine.
+    static const float ScreenShine = 0.35;
     // Looks: number of each, for Curves. Tone curves, 9 points each: brightness, the look's, and the curve's slope there.
     static const int LookClearDay = 0;
     static const int LookRainyDay = 1;
@@ -1501,9 +1519,15 @@ namespace DashCam
         return float4(trail, smear, 0.0, 0.0);
     }
 
+    // Rain on the screen, in rain levels.
+    float ScreenRain()
+    {
+        return Ready() ? Field(FieldScreenRain) / 10000.0 : 0.0;
+    }
+
     float4 PS_SceneAcross(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
-        if ((Flags() & (FlagRain | FlagTestDrop)) == 0)
+        if ((Flags() & (FlagRain | FlagTestDrop)) == 0 && ScreenRain() <= 0.0)
         {
             return float4(0.0, 0.0, 0.0, 0.0);
         }
@@ -1512,7 +1536,7 @@ namespace DashCam
 
     float4 PS_SceneBlur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
-        if ((Flags() & (FlagRain | FlagTestDrop)) == 0)
+        if ((Flags() & (FlagRain | FlagTestDrop)) == 0 && ScreenRain() <= 0.0)
         {
             return float4(0.0, 0.0, 0.0, 0.0);
         }
@@ -1527,8 +1551,8 @@ namespace DashCam
     }
 
     // What a drop shows at a point: dir is the point's offset from its middle in radii, h the water's height there, 0 at
-    // the edge to 1 in the middle, and flatness 1 just after landing to 0 once round.
-    float3 DropSeen(float2 center, float2 dir, float h, float flatness, float soft)
+    // the edge to 1 in the middle, flatness 1 just after landing to 0 once round, and shiny a multiple of the sky's shine.
+    float3 DropSeen(float2 center, float2 dir, float h, float flatness, float soft, float shiny)
     {
         float slope = sqrt(saturate(1.0 - h * h)) * (1.0 - flatness);
         h = sqrt(1.0 - slope * slope);
@@ -1539,7 +1563,48 @@ namespace DashCam
         seen *= lerp(1.0, DropRim, smoothstep(1.0 - DropRimWidth, 1.0, slope));
         float3 normal = float3(away * slope, h);
         float shine = pow(saturate(dot(normal, normalize(float3(-0.25, -0.6, 0.75)))), lerp(ShineSharp, ShineSoft, soft));
-        return seen + Sky() * shine * DropShine * lerp(1.0, 0.5, soft);
+        return seen + Sky() * shine * DropShine * shiny * lerp(1.0, 0.5, soft);
+    }
+
+    float3 DropSeen(float2 center, float2 dir, float h, float flatness, float soft)
+    {
+        return DropSeen(center, dir, h, flatness, soft, 1.0);
+    }
+
+    // Frame with rain on the screen: round, sharp drops that come at full size, slide down a little, hold, and fade.
+    float3 ScreenDrops(float2 uv, float3 color, float rain)
+    {
+        float2 grid = float2(ScreenCellsX, ScreenCellsY);
+        int2 cell = int2(floor(uv * grid));
+        float period = lerp(ScreenLandMin, ScreenLandMax, Hash(cell, 41));
+        float turns = tex2Dfetch(Clock, int2(0, 0)).x / period + Hash(cell, 42);
+        // A new drop's numbers each turn.
+        int turn = int(floor(turns)) * 8 + 1000;
+        // Cells drop out one by one as rain lets up, each fading.
+        float used = saturate((rain * ScreenShare - Hash(cell, turn)) * 10.0);
+        float size = Hash(cell, turn + 1);
+        size *= Hash(cell, turn + 2);
+        float age = frac(turns) * period;
+        float life = lerp(ScreenLife.x, ScreenLife.y, sqrt(size));
+        if (used <= 0.0 || age >= life)
+        {
+            return color;
+        }
+        float radius = lerp(ScreenRadius.x, ScreenRadius.y, size) * lerp(LightSize, 1.0, sqrt(saturate(rain)));
+        // Room for the largest drop at the cell's sides, and for its slide below.
+        float2 room = float2(ScreenRadius.y / Aspect, ScreenRadius.y) * grid;
+        float2 place = lerp(room, 1.0 - room - float2(0.0, ScreenSlide * grid.y), float2(Hash(cell, turn + 3), Hash(cell, turn + 4)));
+        float2 center = (float2(cell) + place) / grid;
+        center.y += ScreenSlide * (1.0 - exp(-ScreenSlideRate * age)) * Hash(cell, turn + 5);
+        float2 dir = (uv - center) * float2(Aspect, 1.0) / radius;
+        float r = length(dir);
+        if (r >= 1.0)
+        {
+            return color;
+        }
+        // Edge blended over 1.5 px.
+        float cover = saturate((1.0 - r) * radius * BUFFER_HEIGHT / 1.5) * used * (1.0 - smoothstep(1.0 - ScreenFade, 1.0, age / life));
+        return lerp(color, saturate(DropSeen(center, dir, sqrt(1.0 - r * r), 0.0, 0.0, ScreenShine)), cover);
     }
 
     // Frame with water on the glass, flat on the screen after the fisheye: specks and large drops, joined into blobs,
@@ -1552,6 +1617,12 @@ namespace DashCam
         float4 stamp = StampArea();
         if ((Flags() & FlagRain) == 0 || InStrip(uv, stamp))
         {
+            float rain = ScreenRain();
+            if ((Flags() & FlagRain) == 0 && rain > 0.0 && !InStrip(uv, stamp))
+            {
+                float3 drops = ScreenDrops(uv, color, rain);
+                color = InStamp(uv, stamp) ? lerp(drops, color, StampText(int2(pos.xy), stamp)) : drops;
+            }
             return float4(color, 1.0);
         }
         float3 dry = color;
@@ -2082,7 +2153,7 @@ namespace DashCam
         return float4(color, 1.0);
     }
 
-    technique DashCam < ui_label = "DriftPhysicsV"; ui_tooltip = "DriftPhysicsV's looks and dash cam effects, with ReShade effects on in its ReShade menu. First in the list."; >
+    technique DashCam < ui_label = "DriftPhysicsV"; ui_tooltip = "DriftPhysicsV's looks, rain on the screen, and dash cam effects, with ReShade effects on in its ReShade menu. First in the list."; >
     {
         pass Clean
         {

@@ -619,6 +619,9 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
             m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestRains, renderTest.Rain)), i => renderTest.Rain = TestRains[i]);
+            m.AddChoice("Test rain on screen", "Rain on the screen at this level, in place of the weather's, in every view in a car.",
+                TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestRains, renderTest.ScreenRain)), i => renderTest.ScreenRain = TestRains[i]);
             m.AddChoice("Test modifier", "Timecycle modifier from the INI's TestModifiers.", () => new[] { "Off" }.Concat(renderTest.Modifiers).ToArray(),
                 () => renderTest.Modifier + 1, i => renderTest.Modifier = i - 1);
             m.AddChoice("Modifier strength", "Test modifier's strength.", TestStrengths.Select(Choice).ToArray(),
@@ -977,6 +980,8 @@ namespace DriftPhysics
             m.AddChoice("Look strength", "How far the look changes the game's colors.", Array.ConvertAll(strengths, s => s * 100f + "%"),
                 () => Array.IndexOf(strengths, look.Strength), i => Save("Look", "Strength", (look.Strength = strengths[i]).ToString("0.0#", CultureInfo.InvariantCulture)));
             m.AddToggle("Faded blacks", "Blacks turn dark grey, as in a washed-out recording.", () => look.FadedBlacks, on => Save("Look", "FadedBlacks", look.FadedBlacks = on));
+            m.AddChoice("Rain on screen", "Small drops that fade, when it rains and you're in a car. None in first person or on the dash cam.",
+                new[] { "Off", "Normal views", "Car Camera", "Both" }, () => (int)look.Rain, i => Save("Look", "ScreenRain", (look.Rain = (ScreenRainViews)i).ToString()));
             DriftMenu dash = m.AddMenu("Dash cam", "The dash cam's lens, rain on its glass, and wipers.");
             dash.AddChoice("Lens", "Fisheye curves the picture as a real dashcam's and hides the overlay.",
                 Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));

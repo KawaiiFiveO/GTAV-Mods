@@ -24,7 +24,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// Draws the bridge that DashCam.fx reads, each frame an effect or Debug > Render test's test needs it: the fisheye on
-    /// the dash cam, overexposed taillights and glare in the night look's views, and the looks in any view.
+    /// the dash cam, overexposed taillights and glare in the night look's views, and the looks and rain on the screen in any view.
     /// </summary>
     sealed class ShaderBridge
     {
@@ -116,6 +116,7 @@ namespace DriftPhysics
                 motion.Reset();
             }
             UpdateLook(view, darkness);
+            UpdateScreenRain(view, tests.ScreenRain, (flags & BridgeFlags.Rain) == 0 ? car : null);
             // The pause menu's map keeps its colors.
             bool look = Look.Shows && !Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE);
             if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None && !look && !tests.HudMask)
@@ -144,6 +145,7 @@ namespace DriftPhysics
                 data.RainyDay = Look.RainyDay;
                 data.Night = Look.Night;
                 data.NightClouds = Look.NightClouds;
+                data.ScreenRain = Look.ScreenRain;
                 data.LookFlags = Look.FadedBlacks ? LookFlags.FadedBlacks : LookFlags.None;
             }
             if (tests.HudMask)
@@ -185,6 +187,24 @@ namespace DriftPhysics
                 return;
             }
             Look.Update(view, darkness, Look.For(view) != LookChoice.Off || Look.Shows ? Rainy() : 0f, Game.LastFrameTime);
+        }
+
+        /// <summary>
+        /// Rain on the screen around car, the one the camera shows, or null for none; at test's level in every view, 0 to 1,
+        /// or the game's when it's negative.
+        /// </summary>
+        void UpdateScreenRain(LookView view, float test, Vehicle car)
+        {
+            bool shows = car != null && car.Exists() && (test >= 0f || (On && Look.RainIn(view) && !(view == LookView.Normal && FirstPerson())));
+            Look.UpdateRain(shows, !shows ? 0f : test >= 0f ? test : RainLevel(car), Game.LastFrameTime);
+        }
+
+        /// <summary>The game's camera is at the driver's eyes.</summary>
+        static bool FirstPerson()
+        {
+            const int FirstPersonView = 4;
+            return Function.Call<int>(Hash.GET_CAM_VIEW_MODE_FOR_CONTEXT, Function.Call<int>(Hash.GET_CAM_ACTIVE_VIEW_MODE_CONTEXT)) == FirstPersonView
+                && !Function.Call<bool>(Hash.IS_CINEMATIC_CAM_RENDERING);
         }
 
         /// <summary>The rainy day look's share in the game's weather, 0 to 1.</summary>
