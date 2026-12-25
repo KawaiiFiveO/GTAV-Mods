@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Linq;
 using Xunit;
 
@@ -70,7 +71,7 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
-        public void LooksRainOnTheScreenAndLookFlagsLast()
+        public void LooksRainOnTheScreenAndLookFlags()
         {
             byte[] bytes = new BridgeData
             {
@@ -81,7 +82,21 @@ namespace DriftPhysics.Tests
             Assert.InRange(Field(bytes, 21), 16383, 16384);
             Assert.Equal(65535, Field(bytes, 22));
             Assert.Equal((int)(ScreenLook.MostRain * 10000f), Field(bytes, 23));
-            Assert.Equal((int)LookFlags.FadedBlacks, Field(bytes, BridgeData.Fields - 1));
+            Assert.Equal((int)LookFlags.FadedBlacks, Field(bytes, 24));
+        }
+
+        [Fact]
+        public void PanelsThenTheGaugeLast()
+        {
+            var panels = Enumerable.Range(1, BridgeData.MaxPanels + 1).Select(i => new RectangleF(0.1f * i, 0f, 0f, 1f)).ToArray();
+            byte[] bytes = new BridgeData { Panels = panels, Gauge = new RectangleF(0f, 0f, 0f, 0.5f) }.Encode();
+            Assert.Equal(6 + 2 * BridgeData.Fields, bytes.Length);
+            for (int i = 0; i < BridgeData.MaxPanels; i++)
+            {
+                Assert.InRange(Field(bytes, 25 + 4 * i), 65535 * 0.1f * (i + 1) - 1f, 65535 * 0.1f * (i + 1) + 1f);
+                Assert.Equal(65535, Field(bytes, 28 + 4 * i));
+            }
+            Assert.InRange(Field(bytes, BridgeData.Fields - 1), 32767, 32768);
         }
 
         [Theory]

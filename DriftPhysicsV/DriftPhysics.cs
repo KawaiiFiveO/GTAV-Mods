@@ -344,6 +344,7 @@ namespace DriftPhysics
             stamp.Update(carCamera.Subject ?? state.Vehicle, nightView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
             float lookStrength = nightLook.Look.LookStrength;
             shaderBridge.HudHidden = carCamera.HidesOverlay;
+            shaderBridge.Gauge = telemetry.GaugeArea;
             shaderBridge.Update(dashCam ? LookView.DashCam : carCamera.Active ? LookView.CarCamera : LookView.Normal, lensFisheye, nightView, nightLook.Darkness,
                 lookStrength, renderTest, stamp.Area, carCamera.Subject ?? state.Vehicle);
             CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, nightView, lookStrength, lensFisheye, shaderBridge.On);

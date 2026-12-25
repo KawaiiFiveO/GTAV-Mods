@@ -61,6 +61,8 @@ namespace DriftPhysics
         public NearMissDetector NearMiss;
         /// <summary>The gauge drew this frame, with the nitro level.</summary>
         public bool GaugeShown { get; private set; }
+        /// <summary>Where the gauge drew in the last Update, as shares of the screen, or Empty.</summary>
+        public RectangleF GaugeArea => GaugeShown ? gauge.Area : RectangleF.Empty;
 
         public Telemetry(string logDir, ScriptAudio audio)
         {

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 
 namespace DriftPhysics
 {
@@ -43,7 +44,8 @@ namespace DriftPhysics
         /// <summary>Colors that mark the bridge; rare in a frame.</summary>
         public static readonly byte[] Magic = { 0xD1, 0x7E, 0x29 };
         /// <summary>Two-byte fields after the header, in Encode's order.</summary>
-        public const int Fields = 25;
+        public const int Fields = 25 + 4 * (MaxPanels + 1);
+        public const int MaxPanels = 4;
 
         public BridgeFlags Flags;
         /// <summary>Drops' softness, 0 for sharp to 1 for a dashcam focused far away; in the header's spare byte.</summary>
@@ -70,6 +72,9 @@ namespace DriftPhysics
         /// <summary>Rain on the screen, 0 for none to ScreenLook.MostRain.</summary>
         public float ScreenRain;
         public LookFlags LookFlags;
+        /// <summary>HUD's solid panels, as shares of the screen, MaxPanels at most; and the gauge's area, or Empty.</summary>
+        public RectangleF[] Panels = Array.Empty<RectangleF>();
+        public RectangleF Gauge;
 
         /// <summary>
         /// Magic; version, flags, and DropFocus in 255ths; Fields values of two bytes, high first: FOVs in hundredths of a degree,
@@ -106,6 +111,11 @@ namespace DriftPhysics
             Add(bytes, NightClouds * 65535f);
             Add(bytes, ScreenRain * 10000f);
             Add(bytes, (int)LookFlags);
+            for (int i = 0; i < MaxPanels; i++)
+            {
+                Add(bytes, i < Panels.Length ? Panels[i] : RectangleF.Empty);
+            }
+            Add(bytes, Gauge);
             if ((Flags & BridgeFlags.TestBridge) != 0)
             {
                 for (int i = 0; i < 256; i++)
@@ -118,6 +128,14 @@ namespace DriftPhysics
 
         /// <summary>Blocks that carry the bytes; the last is padded with 0.</summary>
         public static int Blocks(int bytes) => (bytes + 2) / 3;
+
+        static void Add(List<byte> bytes, RectangleF area)
+        {
+            Add(bytes, area.X * 65535f);
+            Add(bytes, area.Y * 65535f);
+            Add(bytes, area.Width * 65535f);
+            Add(bytes, area.Height * 65535f);
+        }
 
         static void Add(List<byte> bytes, float value)
         {

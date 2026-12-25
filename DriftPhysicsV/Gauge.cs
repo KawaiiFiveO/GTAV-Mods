@@ -83,6 +83,8 @@ namespace DriftPhysics
         public bool Showing { get; private set; }
         /// <summary>The gauge drew this frame; set by Update.</summary>
         public bool Drawn { get; private set; }
+        /// <summary>Where it drew last, as shares of the screen.</summary>
+        public RectangleF Area { get; private set; }
         float visibility, time;
 
         // Last shown values, kept for the fade-out.
@@ -350,6 +352,8 @@ namespace DriftPhysics
             hud.Alpha = visibility;
             PointF c = Center(config);
             float k = config.GaugeScale, cx = c.X + sway.X * k, cy = c.Y + sway.Y * k;
+            // The health arc's glow reaches farthest.
+            Area = HudAreas.Around(cx, cy, T.HealthGlowHalf * k, hud.Width, HudDraw.Height);
             float dial = GaugeDial.Of(rpm);
             float dv = Angle(dial);
 

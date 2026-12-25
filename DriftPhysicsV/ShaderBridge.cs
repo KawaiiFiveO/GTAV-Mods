@@ -53,6 +53,8 @@ namespace DriftPhysics
         public readonly ScreenLook Look = new ScreenLook();
         /// <summary>Car Camera hides the HUD in the view showing.</summary>
         public bool HudHidden;
+        /// <summary>Where the gauge is, as shares of the screen, or Empty.</summary>
+        public RectangleF Gauge;
 
         readonly WiperClock wipers = new WiperClock();
 
@@ -140,6 +142,8 @@ namespace DriftPhysics
                 StampWidth = stampArea.Width,
                 StampHeight = stampArea.Height,
                 DropFocus = DropFocus,
+                Panels = HudAreas.Panels(AppDomain.CurrentDomain.GetData(HudAreas.PanelsKey), AppDomain.CurrentDomain.GetData(HudAreas.FrameKey), Game.FrameCount),
+                Gauge = Gauge,
             };
             if (look)
             {
