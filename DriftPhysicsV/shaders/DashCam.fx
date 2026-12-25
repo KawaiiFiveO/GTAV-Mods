@@ -219,14 +219,17 @@ namespace DashCam
     static const float FarKeepFrom = 0.3;
     static const float FarKeepTo = 0.7;
     // Rain on the screen: a grid of cells, each with one drop at a time, at a new place each time it comes
-    // back, every ScreenLandMin to ScreenLandMax s; the share of cells in use at rain level 1; a drop's radius, as a share
-    // of the screen's height, and time on the screen, s, from the smallest to the largest; the share of that time it fades
-    // over; and how far it slides down before it stops, and how fast, 1/s, less at speed.
+    // back, every ScreenLandMin to ScreenLandMax s; the share of cells in use at rain level 1, and the least in any rain
+    // from level ScreenLightRain, as Clearing's is 0.15; a drop's radius, as a share of the screen's height, and time on
+    // the screen, s, from the smallest to the largest; the share of that time it fades over; and how far it slides down
+    // before it stops, and how fast, 1/s, less at speed.
     static const int ScreenCellsX = 16;
     static const int ScreenCellsY = 9;
     static const float ScreenLandMin = 0.9;
     static const float ScreenLandMax = 1.7;
     static const float ScreenShare = 0.6;
+    static const float ScreenShareLeast = 0.24;
+    static const float ScreenLightRain = 0.1;
     static const float2 ScreenRadius = float2(0.004, 0.013);
     static const float2 ScreenLife = float2(0.35, 0.9);
     static const float ScreenFade = 0.3;
@@ -1754,7 +1757,8 @@ namespace DashCam
         int2 cell = int2(i % ScreenCellsX, i / ScreenCellsX);
         ScreenDrop now = DropOf(cell);
         // Cells drop out one by one as rain lets up, each fading.
-        float used = saturate((rain * ScreenShare - Hash(cell, now.turn)) * 10.0);
+        float share = max(rain * ScreenShare, saturate(rain / ScreenLightRain) * ScreenShareLeast);
+        float used = saturate((share - Hash(cell, now.turn)) * 10.0);
         if (used <= 0.0 || now.age >= now.life)
         {
             return;
