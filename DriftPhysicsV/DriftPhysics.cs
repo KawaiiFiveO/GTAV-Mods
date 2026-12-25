@@ -340,12 +340,12 @@ namespace DriftPhysics
             nightLook.Update(carCamera.Active, shown);
             carCamera.Darkness = nightLook.Darkness;
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
-            bool lookView = nightLook.InView(carCamera.Active, shown);
-            stamp.Update(carCamera.Subject ?? state.Vehicle, lookView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
+            bool nightView = nightLook.InView(carCamera.Active, shown);
+            stamp.Update(carCamera.Subject ?? state.Vehicle, nightView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
             float lookStrength = nightLook.Look.LookStrength;
-            shaderBridge.Update(dashCam, lensFisheye, lookView, nightLook.Darkness, lookStrength, renderTest.Tests, renderTest.Fisheye, stamp.Area,
-                carCamera.Subject ?? state.Vehicle, renderTest.Rain);
-            CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, lookView, lookStrength, lensFisheye, shaderBridge.On);
+            shaderBridge.Update(dashCam ? LookView.DashCam : carCamera.Active ? LookView.CarCamera : LookView.Normal, lensFisheye, nightView, nightLook.Darkness,
+                lookStrength, renderTest, stamp.Area, carCamera.Subject ?? state.Vehicle);
+            CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, nightView, lookStrength, lensFisheye, shaderBridge.On);
             // The fisheye would curve the overlay with the picture.
             bool overlayHidden = carCamera.HidesOverlay || lensFisheye > 0f;
             telemetry.Hidden = overlayHidden;
@@ -475,6 +475,11 @@ namespace DriftPhysics
             {
                 SetWipers((WiperSetting)(((int)shaderBridge.Wipers + 1) % Enum.GetValues(typeof(WiperSetting)).Length));
                 Notify("wipers " + shaderBridge.Wipers.ToString().ToLowerInvariant());
+            }
+            else if (!MenuOpen && key == config.LookKey)
+            {
+                SetLook((LookChoice)(((int)shaderBridge.Look.Look + 1) % LookNames.Length));
+                Notify("look " + (shaderBridge.Look.Look == LookChoice.Off ? "off" : LookNames[(int)shaderBridge.Look.Look]) + (shaderBridge.On ? "" : ", with ReShade effects off"));
             }
             else if (carCamera.Active && !MenuOpen && key == config.CameraResetKey)
             {
@@ -833,6 +838,8 @@ namespace DriftPhysics
         static readonly float[] TestClutches = { float.NaN, 0.25f, 0.5f, 0.75f };
         static readonly float[] TestTurbos = { float.NaN, -1f, 0f, 0.5f, 1f };
 
+        /// <summary>LookChoice's names in the menu.</summary>
+        static readonly string[] LookNames = { "Off", "Palm City (Auto)", "Palm City (Clear day)", "Palm City (Rainy day)", "Palm City (Night)" };
         static readonly float[] TestFisheyes = { 0f, 100f, 105f, 110f, 115f, 120f };
         static readonly float[] TestRains = { -1f, 0f, 0.25f, 0.5f, 1f };
         static readonly float[] TestStrengths = { 0.1f, 0.25f, 0.5f, 0.75f, 1f };
@@ -959,6 +966,16 @@ namespace DriftPhysics
         {
             m.AddToggle("ReShade effects", "Turns on the effects here, and overexposed taillights and glare at night on the dash cam. Needs ReShade with DashCam.fx.",
                 () => shaderBridge.On, on => Save("DashCam", "ReShade", shaderBridge.On = on));
+            ScreenLook look = shaderBridge.Look;
+            m.AddChoice("Look", "Changes the colors in the game's own views. Auto follows the hour and the weather.",
+                LookNames, () => (int)look.Look, i => SetLook((LookChoice)i));
+            m.AddChoice("Car Camera look", "The look in Car Camera, aside from the dash cam. Same: as in the game's own views.",
+                new[] { "Same" }.Concat(LookNames).ToArray(), () => (int)look.CarCameraLook,
+                i => Save("Look", "CarCameraLook", (look.CarCameraLook = (CarCameraLook)i).ToString()));
+            var strengths = new[] { 0.25f, 0.5f, 0.75f, 1f };
+            m.AddChoice("Look strength", "How far the look changes the game's colors.", Array.ConvertAll(strengths, s => s * 100f + "%"),
+                () => Array.IndexOf(strengths, look.Strength), i => Save("Look", "Strength", (look.Strength = strengths[i]).ToString("0.0#", CultureInfo.InvariantCulture)));
+            m.AddToggle("Faded blacks", "Blacks turn dark grey, as in a washed-out recording.", () => look.FadedBlacks, on => Save("Look", "FadedBlacks", look.FadedBlacks = on));
             DriftMenu dash = m.AddMenu("Dash cam", "The dash cam's lens, rain on its glass, and wipers.");
             dash.AddChoice("Lens", "Fisheye curves the picture as a real dashcam's and hides the overlay.",
                 Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));
@@ -1269,6 +1286,8 @@ namespace DriftPhysics
             stabilityAssist.EdgeOn = on;
             Notify("edge of grip " + OnOff(on));
         }
+
+        void SetLook(LookChoice look) => Save("Look", "Look", (shaderBridge.Look.Look = look).ToString());
 
         void SetWipers(WiperSetting setting) => Save("DashCam", "Wipers", (shaderBridge.Wipers = setting).ToString());
 

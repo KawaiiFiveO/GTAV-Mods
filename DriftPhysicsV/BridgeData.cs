@@ -21,6 +21,13 @@ namespace DriftPhysics
         WipersMirrored = 128,
     }
 
+    [Flags]
+    enum LookFlags : byte
+    {
+        None = 0,
+        FadedBlacks = 1,
+    }
+
     /// <summary>
     /// Values for the ReShade shader DashCam.fx in shaders/, as bytes in the colors of square blocks along the screen's top
     /// edge from its left corner, 3 to a block, red first. The first block is Magic. Layout matches DashCam.fx.
@@ -29,11 +36,11 @@ namespace DriftPhysics
     {
         /// <summary>Width and height of a block, px.</summary>
         public const int BlockPixels = 4;
-        public const byte Version = 4;
+        public const byte Version = 5;
         /// <summary>Colors that mark the bridge; rare in a frame.</summary>
         public static readonly byte[] Magic = { 0xD1, 0x7E, 0x29 };
         /// <summary>Two-byte fields after the header, in Encode's order.</summary>
-        public const int Fields = 19;
+        public const int Fields = 25;
 
         public BridgeFlags Flags;
         /// <summary>Drops' softness, 0 for sharp to 1 for a dashcam focused far away; in the header's spare byte.</summary>
@@ -55,11 +62,17 @@ namespace DriftPhysics
         public float CameraPitch;
         /// <summary>Night look's strength, 0 to 1; 0 with the night look off.</summary>
         public float NightLook;
+        /// <summary>Looks' strengths, 0 to 1; and rain clouds' share of the night look's sky.</summary>
+        public float ClearDay, RainyDay, Night, NightClouds;
+        /// <summary>Rain on the screen, 0 for none to ScreenLook.MostRain.</summary>
+        public float ScreenRain;
+        public LookFlags LookFlags;
 
         /// <summary>
         /// Magic; version, flags, and DropFocus in 255ths; Fields values of two bytes, high first: FOVs in hundredths of a degree,
         /// shares in 65535ths, speeds in hundredths of a km/h and accelerations in thousandths of a g from 32768 for 0,
-        /// FrameTime in hundredths of a ms, CameraPitch in hundredths of a degree from 32768 for 0; with TestBridge, each byte from 0 to 255.
+        /// FrameTime in hundredths of a ms, CameraPitch in hundredths of a degree from 32768 for 0, and ScreenRain in
+        /// ten-thousandths; with TestBridge, each byte from 0 to 255.
         /// </summary>
         public byte[] Encode()
         {
@@ -84,6 +97,12 @@ namespace DriftPhysics
             Add(bytes, StampHeight * 65535f);
             Add(bytes, 32768f + CameraPitch * 100f);
             Add(bytes, NightLook * 65535f);
+            Add(bytes, ClearDay * 65535f);
+            Add(bytes, RainyDay * 65535f);
+            Add(bytes, Night * 65535f);
+            Add(bytes, NightClouds * 65535f);
+            Add(bytes, ScreenRain * 10000f);
+            Add(bytes, (int)LookFlags);
             if ((Flags & BridgeFlags.TestBridge) != 0)
             {
                 for (int i = 0; i < 256; i++)

@@ -1,4 +1,4 @@
-// Dash cam's ReShade effects: the bridge to DashCam.fx.
+// ReShade effects: the bridge to DashCam.fx.
 
 using System;
 using System.Drawing;
@@ -24,7 +24,7 @@ namespace DriftPhysics
 
     /// <summary>
     /// Draws the bridge that DashCam.fx reads, each frame an effect or Debug > Render test's test needs it: the fisheye on
-    /// the dash cam, and overexposed taillights and glare in the night look's views.
+    /// the dash cam, overexposed taillights and glare in the night look's views, and the looks in any view.
     /// </summary>
     sealed class ShaderBridge
     {
@@ -49,6 +49,8 @@ namespace DriftPhysics
         public DashGlass Glass = DashGlass.Repellent;
         public WiperSetting Wipers = WiperSetting.Auto;
         public WiperSide WiperSide = WiperSide.Auto;
+
+        public readonly ScreenLook Look = new ScreenLook();
 
         readonly WiperClock wipers = new WiperClock();
 
@@ -79,26 +81,27 @@ namespace DriftPhysics
             wipers.Speed = MathUtil.Clamp(ini.GetValue("DashCam", "WiperSpeed", 0.7f), 0.1f, 2f);
             WiperSide = Enum.TryParse(ini.GetValue("DashCam", "WiperSide", "Auto").Trim(), true, out WiperSide side) && Enum.IsDefined(typeof(WiperSide), side)
                 ? side : WiperSide.Auto;
+            Look.Load(ini);
         }
 
         /// <summary>
-        /// Draws the bridge this frame, if anything needs it: dashCam is the dash cam showing, for the rain; lensFisheye the
-        /// fisheye of the shot showing, deg across the screen, 0 for none; lookView the night look's views, nightLook its
-        /// strength, 0 to 1, 0 with it off, for the night sky's darkening; tests Render
-        /// test's, with its test fisheye's field of view, deg, 0 for off; stampArea the stamp's,
-        /// kept above rain and wipers, a strip flat under the fisheye too; car the car the camera shows, for the drops; testRain Render test's rain level, 0 to
-        /// 1, or negative for off.
+        /// Draws the bridge this frame, if anything needs it: view is the view showing; lensFisheye the fisheye of the shot
+        /// showing, deg across the screen, 0 for none; nightView whether it's one of the night look's; darkness the night's
+        /// share at the hour, 0 to 1; nightLook the night look's strength, 0 to 1, 0 with it off, for the night sky's
+        /// darkening; tests Render test's; stampArea the stamp's, kept above rain and wipers, a strip flat under the fisheye
+        /// too; and car the car the camera shows, for the drops.
         /// </summary>
-        public void Update(bool dashCam, float lensFisheye, bool lookView, float darkness, float nightLook, BridgeFlags tests, float testFisheye,
-            RectangleF stampArea, Vehicle car, float testRain)
+        public void Update(LookView view, float lensFisheye, bool nightView, float darkness, float nightLook, RenderTest tests, RectangleF stampArea, Vehicle car)
         {
-            BridgeFlags flags = tests | (dashCam ? BridgeFlags.DashCam : BridgeFlags.None);
-            float fisheye = testFisheye > 0f ? testFisheye : FisheyeOn ? lensFisheye : 0f;
+            bool dashCam = view == LookView.DashCam;
+            float testRain = tests.Rain;
+            BridgeFlags flags = tests.Tests | (dashCam ? BridgeFlags.DashCam : BridgeFlags.None);
+            float fisheye = tests.Fisheye > 0f ? tests.Fisheye : FisheyeOn ? lensFisheye : 0f;
             if (fisheye > 0f)
             {
                 flags |= BridgeFlags.Fisheye;
             }
-            if (On && lookView)
+            if (On && nightView)
             {
                 flags |= BridgeFlags.Effects;
             }
@@ -112,7 +115,10 @@ namespace DriftPhysics
             {
                 motion.Reset();
             }
-            if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None)
+            UpdateLook(view, darkness);
+            // The pause menu's map keeps its colors.
+            bool look = Look.Shows && !Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE);
+            if ((flags & ~BridgeFlags.DashCam) == BridgeFlags.None && !look)
             {
                 return;
             }
@@ -132,6 +138,14 @@ namespace DriftPhysics
                 StampHeight = stampArea.Height,
                 DropFocus = DropFocus,
             };
+            if (look)
+            {
+                data.ClearDay = Look.ClearDay;
+                data.RainyDay = Look.RainyDay;
+                data.Night = Look.Night;
+                data.NightClouds = Look.NightClouds;
+                data.LookFlags = Look.FadedBlacks ? LookFlags.FadedBlacks : LookFlags.None;
+            }
             if ((flags & BridgeFlags.Rain) != 0)
             {
                 data.Speed = motion.Speed;
@@ -157,6 +171,26 @@ namespace DriftPhysics
                 wipers.Reset();
             }
             Draw(data.Encode());
+        }
+
+        void UpdateLook(LookView view, float darkness)
+        {
+            if (!On)
+            {
+                Look.Reset();
+                return;
+            }
+            Look.Update(view, darkness, Look.For(view) != LookChoice.Off || Look.Shows ? Rainy() : 0f, Game.LastFrameTime);
+        }
+
+        /// <summary>The rainy day look's share in the game's weather, 0 to 1.</summary>
+        static float Rainy()
+        {
+            var first = new OutputArgument();
+            var second = new OutputArgument();
+            var share = new OutputArgument();
+            Function.Call(Hash.GET_CURR_WEATHER_STATE, first, second, share);
+            return ScreenLook.Rainy(first.GetResult<int>(), second.GetResult<int>(), share.GetResult<float>());
         }
 
         /// <summary>Debug: the wipers' setting, mode running, speed factor, one stroke's time, s, and place in the sweep.</summary>

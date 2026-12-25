@@ -13,7 +13,7 @@ namespace DriftPhysics
     {
         public Keys ReplayInstantKey, ReplayTakeKey, ReplayPlayKey;
         public Keys CarCameraKey, CameraCloserKey, CameraFartherKey, CameraResetKey, CameraFixKey, CameraPreviousShotKey, CameraNextCarKey;
-        public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey;
+        public Keys MenuKey, OverlayKey, LogKey, MarkKey, NitroToggleKey, WipersKey, LookKey;
         public Keys ShiftUpKey, ShiftDownKey;
         /// <summary>Gamepad combinations count only when their last button is pressed last.</summary>
         public bool PadComboOrder;
@@ -63,6 +63,7 @@ namespace DriftPhysics
                 ShiftDownKey = GetKey(ini, "ShiftDown", Keys.OemOpenBrackets),
                 NitroToggleKey = GetKey(ini, "NitroToggle", Keys.None),
                 WipersKey = GetKey(ini, "Wipers", Keys.None),
+                LookKey = GetKey(ini, "Look", Keys.None),
                 NitroKey = GetKey(ini, "Nitro", Keys.ShiftKey),
                 ReplayInstantKey = GetKey(ini, "ReplayInstant", Keys.F9),
                 ReplayTakeKey = GetKey(ini, "ReplayTake", Keys.Control | Keys.F9),

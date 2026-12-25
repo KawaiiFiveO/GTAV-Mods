@@ -62,11 +62,26 @@ namespace DriftPhysics.Tests
         }
 
         [Fact]
-        public void CameraPitchThenNightLookLast()
+        public void CameraPitchThenNightLook()
         {
             byte[] bytes = new BridgeData { CameraPitch = -4.5f, NightLook = 0.5f }.Encode();
-            Assert.Equal(32768 - 450, Field(bytes, BridgeData.Fields - 2));
-            Assert.InRange(Field(bytes, BridgeData.Fields - 1), 32767, 32768);
+            Assert.Equal(32768 - 450, Field(bytes, 17));
+            Assert.InRange(Field(bytes, 18), 32767, 32768);
+        }
+
+        [Fact]
+        public void LooksRainOnTheScreenAndLookFlagsLast()
+        {
+            byte[] bytes = new BridgeData
+            {
+                ClearDay = 1f, RainyDay = 0.5f, Night = 0.25f, NightClouds = 1f, ScreenRain = ScreenLook.MostRain, LookFlags = LookFlags.FadedBlacks,
+            }.Encode();
+            Assert.Equal(65535, Field(bytes, 19));
+            Assert.InRange(Field(bytes, 20), 32767, 32768);
+            Assert.InRange(Field(bytes, 21), 16383, 16384);
+            Assert.Equal(65535, Field(bytes, 22));
+            Assert.Equal((int)(ScreenLook.MostRain * 10000f), Field(bytes, 23));
+            Assert.Equal((int)LookFlags.FadedBlacks, Field(bytes, BridgeData.Fields - 1));
         }
 
         [Theory]

@@ -1,7 +1,7 @@
-// DriftPhysicsV's dash cam shader, run by ReShade on the finished frame: reads the bridge that DriftPhysicsV draws along
-// the screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, rain on the glass, taillight
-// centers overexposed to white, and glare around bright lights; with Debug > Render test's tests. The bridge's layout matches
-// DriftPhysicsV/BridgeData.cs.
+// DriftPhysicsV's shader, run by ReShade on the finished frame: reads the bridge that DriftPhysicsV draws along the
+// screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, rain on the glass, taillight centers
+// overexposed to white, and glare around bright lights; and the looks, in any view; with Debug > Render test's tests. The
+// bridge's layout matches DriftPhysicsV/BridgeData.cs.
 
 #include "ReShade.fxh"
 
@@ -9,7 +9,7 @@ namespace DashCam
 {
     // Width and height of a bridge block, px; and the bridge's version.
     static const int Block = 4;
-    static const int Version = 4;
+    static const int Version = 5;
     static const int FlagTestBridge = 2;
     static const int FlagTestDrop = 4;
     static const int FlagFisheye = 8;
@@ -40,7 +40,14 @@ namespace DashCam
     static const int FieldCameraPitch = 17;
     // Night look's strength, 0 to 1; 0 with it off.
     static const int FieldNightLook = 18;
-    static const int Fields = 19;
+    // Looks' strengths, 0 to 1, and rain clouds' share of the night sky.
+    static const int FieldClearDay = 19;
+    static const int FieldRainyDay = 20;
+    static const int FieldNight = 21;
+    static const int FieldNightClouds = 22;
+    static const int FieldLookFlags = 24;
+    static const int LookFadedBlacks = 1;
+    static const int Fields = 25;
     static const int ByteRamp = 3 + 2 * Fields;
     static const int RampBytes = 256;
 
@@ -203,6 +210,31 @@ namespace DashCam
     static const float StarTo = 0.16;
     static const float FarKeepFrom = 0.3;
     static const float FarKeepTo = 0.7;
+    // Looks: number of each, for Curves. Tone curves, 9 points each: brightness, the look's, and the curve's slope there.
+    static const int LookClearDay = 0;
+    static const int LookRainyDay = 1;
+    static const int LookNight = 2;
+    static const int CurvePoints = 9;
+    static const float3 Curves[27] = {
+        float3(0.000, 0.0000, 0.353), float3(0.157, 0.0554, 0.559), float3(0.247, 0.1534, 1.048),
+        float3(0.447, 0.3534, 1.138), float3(0.540, 0.4720, 1.042), float3(0.643, 0.5625, 0.784),
+        float3(0.745, 0.6450, 0.887), float3(0.920, 0.8080, 1.249), float3(1.000, 0.9440, 1.700),
+        float3(0.000, 0.0000, 0.491), float3(0.110, 0.0540, 0.668), float3(0.160, 0.1005, 1.022),
+        float3(0.230, 0.1810, 1.338), float3(0.290, 0.2760, 1.186), float3(0.415, 0.3876, 0.729),
+        float3(0.540, 0.4910, 1.056), float3(0.760, 0.7880, 1.071), float3(1.000, 1.0000, 0.883),
+        float3(0.000, 0.0000, 0.468), float3(0.055, 0.0258, 0.590), float3(0.080, 0.0442, 0.856),
+        float3(0.130, 0.0975, 1.266), float3(0.176, 0.1689, 1.682), float3(0.224, 0.2571, 1.691),
+        float3(0.360, 0.4640, 1.363), float3(0.570, 0.7195, 0.880), float3(1.000, 1.0000, 0.652)
+    };
+    // Rainy day: the frame's average brightness it aims at, how far a brighter frame is darkened toward it, and the time
+    // the average is smoothed over, s.
+    static const float MeterTarget = 0.38;
+    static const float MeterShare = 0.55;
+    static const float MeterMost = 1.8;
+    static const float MeterTime = 2.0;
+    // Black and white with faded blacks, as a recording's with video levels shown as full.
+    static const float3 FadedBlack = float3(0.059, 0.057, 0.064);
+    static const float3 FadedWhite = float3(0.915, 0.910, 0.925);
     // 9-tap Gaussian's weights, middle first.
     static const float BlurWeights[5] = { 0.2270270, 0.1945946, 0.1216216, 0.0540541, 0.0162162 };
 
@@ -257,24 +289,56 @@ namespace DashCam
     texture WetTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA8; };
     sampler Wet { Texture = WetTex; AddressU = CLAMP; AddressV = CLAMP; MagFilter = LINEAR; MinFilter = LINEAR; };
 
+    // Rainy day look's meter: the frame's average brightness, smoothed; 0 with the look off.
+    texture MeterTex { Width = 1; Height = 1; Format = R32F; };
+    sampler Meter { Texture = MeterTex; MagFilter = POINT; MinFilter = POINT; };
+    texture MeterLastTex { Width = 1; Height = 1; Format = R32F; };
+    sampler MeterLast { Texture = MeterLastTex; MagFilter = POINT; MinFilter = POINT; };
+
     uniform int FrameCount < source = "framecount"; >;
+    // Time since the last frame, ms.
+    uniform float FrameTime < source = "frametime"; >;
     // In ReShade's settings for the effect: specks tinted red, large drops green, places where a drop past the search
     // around a pixel would reach magenta, and the drops' grid cyan; each drop's middle from yellow when small to red at
     // MaxRadius, with a blue line to where it moves in a quarter second; the left wiper red and the right blue, by
     // cover, each arm darker; and the blades' smear yellow.
-    uniform bool DebugWater < ui_label = "Water debug"; > = false;
+    uniform bool DebugWater < ui_category = "Debug"; ui_label = "Water debug"; > = false;
     // Night sky: darkened by SkyDarken with the night look at full strength, aside from the moon, from MoonFrom's
     // brightness and whole from MoonTo's, and stars; and what's far away by FarDarken, from FarFrom to FarTo in ReShade's
     // linearized depth, as unlit hills, aside from their lights. Sky debug tints the sky magenta and the far darkening
     // blue, or the whole frame red where the depth buffer reads as sky at the screen's bottom edge and the darkening is
     // off.
-    uniform float SkyDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night sky darkening"; > = 0.85;
-    uniform float FarDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening"; > = 0.8;
-    uniform float FarFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening from depth"; > = 0.6;
-    uniform float FarTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Night far darkening full at depth"; > = 0.85;
-    uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
-    uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_label = "Moon: whole from"; > = 0.72;
-    uniform bool DebugSky < ui_label = "Sky debug"; > = false;
+    uniform float SkyDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Dash cam night look"; ui_label = "Night sky darkening"; > = 0.85;
+    uniform float FarDarken < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Dash cam night look"; ui_label = "Night far darkening"; > = 0.8;
+    uniform float FarFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Dash cam night look"; ui_label = "Night far darkening from depth"; > = 0.6;
+    uniform float FarTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Dash cam night look"; ui_label = "Night far darkening full at depth"; > = 0.85;
+    uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
+    uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: whole from"; > = 0.72;
+    uniform bool DebugSky < ui_category = "Debug"; ui_label = "Sky debug"; > = false;
+    // Looks: brightness; contrast, as a share of the tone curve; saturation; tint, as a multiple of the color added; the
+    // sky's change; and darker corners. Night also has how far orange light goes to white, and how much a clear night's
+    // sky, and hills in front of it, are darkened.
+    uniform float ClearBrightness < ui_type = "slider"; ui_min = 0.5; ui_max = 1.5; ui_category = "Palm City (Clear day)"; ui_label = "Brightness"; > = 1.0;
+    uniform float ClearContrast < ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; ui_category = "Palm City (Clear day)"; ui_label = "Contrast"; > = 1.0;
+    uniform float ClearSaturation < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Clear day)"; ui_label = "Saturation"; > = 1.12;
+    uniform float ClearTint < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Clear day)"; ui_label = "Tint"; > = 1.0;
+    uniform float ClearSky < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Clear day)"; ui_label = "Blue sky"; > = 1.0;
+    uniform float ClearCorners < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Clear day)"; ui_label = "Darker corners"; > = 0.38;
+    uniform float RainyBrightness < ui_type = "slider"; ui_min = 0.5; ui_max = 1.5; ui_category = "Palm City (Rainy day)"; ui_label = "Brightness"; > = 1.0;
+    uniform float RainyContrast < ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; ui_category = "Palm City (Rainy day)"; ui_label = "Contrast"; > = 1.0;
+    uniform float RainySaturation < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Rainy day)"; ui_label = "Saturation"; > = 0.85;
+    uniform float RainyTint < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Rainy day)"; ui_label = "Tint"; > = 1.0;
+    uniform float RainySky < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Rainy day)"; ui_label = "Sky tint"; > = 0.8;
+    uniform float RainyCorners < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Rainy day)"; ui_label = "Darker corners"; > = 0.3;
+    uniform float NightBrightness < ui_type = "slider"; ui_min = 0.5; ui_max = 1.5; ui_category = "Palm City (Night)"; ui_label = "Brightness"; > = 1.0;
+    uniform float NightContrast < ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; ui_category = "Palm City (Night)"; ui_label = "Contrast"; > = 1.0;
+    uniform float NightSaturation < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Night)"; ui_label = "Saturation"; > = 0.95;
+    uniform float NightTint < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Palm City (Night)"; ui_label = "Tint"; > = 1.0;
+    uniform float NightLamps < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Night)"; ui_label = "Orange light to white"; > = 0.9;
+    uniform float NightSky < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Night)"; ui_label = "Sky tint"; > = 0.85;
+    uniform float NightSkyDark < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Night)"; ui_label = "Clear sky darkening"; > = 0.72;
+    uniform float NightHillsDark < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Night)"; ui_label = "Clear night far darkening"; > = 0.35;
+    uniform float NightCorners < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Palm City (Night)"; ui_label = "Darker corners"; > = 0.3;
 
     float3 BlockColor(int i)
     {
@@ -333,10 +397,15 @@ namespace DashCam
         return stamp.z >= 1.0 && InStamp(uv, stamp);
     }
 
-    // 0 with no bridge, or one of another version.
+    // Whether there's a bridge of this version.
+    bool Ready()
+    {
+        return Present() && Byte(ByteVersion) == Version;
+    }
+
     int Flags()
     {
-        return Present() && Byte(ByteVersion) == Version ? Byte(ByteFlags) : 0;
+        return Ready() ? Byte(ByteFlags) : 0;
     }
 
     // Blocks the bridge covers, the magic block included.
@@ -1736,6 +1805,248 @@ namespace DashCam
         return 1.0 - t.y <= value / 255.0 ? bar : float3(0.08, 0.08, 0.08);
     }
 
+    float4 PS_KeepMeter(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(Meter, int2(0, 0));
+    }
+
+    // Average of 16x9 places in the frame; at once when the look turns on.
+    float4 PS_Meter(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if (!Ready() || Field(FieldRainyDay) == 0)
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        float sum = 0.0;
+        [loop]
+        for (int i = 0; i < 144; i++)
+        {
+            sum += Luma(tex2Dlod(Lens, float4((float2(i % 16, i / 16) + 0.5) / float2(16.0, 9.0), 0.0, 0.0)).rgb);
+        }
+        float now = max(sum / 144.0, 0.001);
+        float last = tex2Dfetch(MeterLast, int2(0, 0)).x;
+        return float4(last > 0.0 ? lerp(last, now, 1.0 - exp(-FrameTime / 1000.0 / MeterTime)) : now, 0.0, 0.0, 0.0);
+    }
+
+    // A look's tone curve: a smooth line through its points, with their slopes.
+    float Curve(int look, float x)
+    {
+        x = saturate(x);
+        int i = look * CurvePoints;
+        [unroll]
+        for (int k = 1; k < CurvePoints - 1; k++)
+        {
+            i += x >= Curves[look * CurvePoints + k].x ? 1 : 0;
+        }
+        float3 a = Curves[i];
+        float3 b = Curves[i + 1];
+        float width = b.x - a.x;
+        float t = saturate((x - a.x) / width);
+        float t2 = t * t;
+        float t3 = t2 * t;
+        return (2.0 * t3 - 3.0 * t2 + 1.0) * a.y + (t3 - 2.0 * t2 + t) * width * a.z + (3.0 * t2 - 2.0 * t3) * b.y + (t3 - t2) * width * b.z;
+    }
+
+    // Hue, deg, 0 for red, and saturation, 0 to 1.
+    float2 HueSaturation(float3 c)
+    {
+        float top = max(c.r, max(c.g, c.b));
+        float range = top - min(c.r, min(c.g, c.b));
+        float hue = 0.0;
+        if (range > 0.00001)
+        {
+            hue = top == c.r ? (c.g - c.b) / range : top == c.g ? (c.b - c.r) / range + 2.0 : (c.r - c.g) / range + 4.0;
+            hue = 60.0 * (hue < 0.0 ? hue + 6.0 : hue);
+        }
+        return float2(hue, top > 0.0 ? range / max(top, 0.0001) : 0.0);
+    }
+
+    // One look's settings: orange and green are the saturation left in them, vivid orange from keepFrom to keepTo's
+    // saturation left as it is; shadow, mid, and high are the colors added by brightness.
+    struct Style
+    {
+        int look;
+        float brightness;
+        float contrast;
+        float saturation;
+        float orange;
+        float keepFrom;
+        float keepTo;
+        float green;
+        float tint;
+        float3 shadow;
+        float3 mid;
+        float3 high;
+        float corners;
+    };
+
+    // The frame's colors in a look, aside from the sky's.
+    float3 Toned(Style st, float3 c)
+    {
+        float2 hs = HueSaturation(c);
+        float luma = Luma(c);
+        // Vivid colors go by their brightest channel, so red paint and lamps, low in luma, aren't darkened.
+        float bright = lerp(luma, max(c.r, max(c.g, c.b)), smoothstep(0.45, 0.8, hs.y));
+        float orange = smoothstep(14.0, 26.0, hs.x) * (1.0 - smoothstep(62.0, 80.0, hs.x)) * (1.0 - smoothstep(st.keepFrom, st.keepTo, hs.y));
+        float green = smoothstep(62.0, 85.0, hs.x) * (1.0 - smoothstep(150.0, 175.0, hs.x));
+        c = lerp(luma, c, st.saturation * lerp(1.0, st.orange, orange) * lerp(1.0, st.green, green));
+        float x = bright * st.brightness;
+        if (st.look == LookRainyDay)
+        {
+            float meter = tex2Dfetch(Meter, int2(0, 0)).x;
+            x = pow(saturate(x), clamp(1.0 + MeterShare * (log(MeterTarget) / log(clamp(meter, 0.01, 0.95)) - 1.0), 1.0, MeterMost));
+        }
+        c *= lerp(x, Curve(st.look, x), st.contrast) / max(bright, 0.001);
+        // Added colors fade out toward black, so black bars and fades stay black, and in vivid colors.
+        c = saturate(c);
+        float y = Luma(c);
+        float low = 1.0 - smoothstep(0.08, 0.30, y);
+        float high = smoothstep(0.45, 0.85, y);
+        float3 added = low * st.shadow + high * st.high + (1.0 - low) * (1.0 - high) * st.mid;
+        return c + added * st.tint * saturate(y / 0.02) * (1.0 - 0.7 * smoothstep(0.35, 0.8, HueSaturation(c).y));
+    }
+
+    // A color at a brightness, in the sky's tint.
+    float3 Tinted(float3 tint, float luma)
+    {
+        return tint * (luma / Luma(tint));
+    }
+
+    float3 Finished(float3 c, float2 uv, float corners)
+    {
+        float r = length((uv - 0.5) * float2(1.25, 1.0)) / 0.8;
+        return saturate(c) * (1.0 - corners * smoothstep(0.35, 1.0, r));
+    }
+
+    // Clear day: shadows and mids deeper, clouds cream, and the sky's blue deepened, by how blue it is and toward the top.
+    float3 ClearDay(float3 color, float2 uv, float sky)
+    {
+        Style st;
+        st.look = LookClearDay;
+        st.brightness = ClearBrightness;
+        st.contrast = ClearContrast;
+        st.saturation = ClearSaturation;
+        st.orange = 1.0;
+        st.keepFrom = 0.0;
+        st.keepTo = 0.01;
+        st.green = 0.95;
+        st.tint = ClearTint;
+        st.shadow = float3(0.004, 0.0, 0.004);
+        st.mid = float3(0.0, 0.0, 0.0);
+        st.high = float3(0.012, 0.004, -0.022);
+        float3 c = Toned(st, color);
+        float excess = color.b - color.r;
+        float blue = saturate(excess * 3.2 + 0.3 * saturate(1.0 - uv.y / 0.45)) * smoothstep(-0.01, 0.03, excess);
+        blue = saturate(blue * ClearSky) * sky;
+        c = lerp(c, Tinted(float3(0.70, 1.06, 1.25), Luma(saturate(c)) * (1.0 - 0.38 * blue)), blue);
+        return Finished(c, uv, ClearCorners);
+    }
+
+    // Rainy day: darker, dull, and grey-violet, with a blue-violet sky.
+    float3 RainyDay(float3 color, float2 uv, float sky)
+    {
+        Style st;
+        st.look = LookRainyDay;
+        st.brightness = RainyBrightness;
+        st.contrast = RainyContrast;
+        st.saturation = RainySaturation;
+        st.orange = 0.45;
+        st.keepFrom = 0.42;
+        st.keepTo = 0.60;
+        st.green = 0.6;
+        st.tint = RainyTint;
+        st.shadow = float3(0.011, -0.006, 0.018);
+        st.mid = float3(0.012, -0.008, 0.024);
+        st.high = float3(-0.004, -0.005, 0.050);
+        float3 c = Toned(st, color);
+        float luma = Luma(saturate(c));
+        c = lerp(c, Tinted(float3(0.94, 0.985, 1.26), luma), sky * RainySky * (1.0 - 0.3 * smoothstep(0.75, 0.98, luma)));
+        return Finished(c * (1.0 - 0.08 * sky), uv, RainyCorners);
+    }
+
+    // Night: orange light white, shadows blue-violet, and lit roads cyan-white. The sky is teal under rain clouds and near
+    // black without, aside from the moon and stars; far hills are darkened with it, aside from their lights.
+    float3 NightTime(float3 color, float2 uv, float sky, float far)
+    {
+        float clouds = Share(FieldNightClouds);
+        Style st;
+        st.look = LookNight;
+        st.brightness = NightBrightness;
+        st.contrast = NightContrast;
+        st.saturation = NightSaturation;
+        st.orange = 1.0 - NightLamps;
+        st.keepFrom = 0.62;
+        st.keepTo = 0.80;
+        st.green = 0.6;
+        st.tint = NightTint;
+        st.shadow = lerp(float3(0.004, -0.005, 0.042), float3(0.007, -0.005, 0.030), clouds);
+        st.mid = lerp(float3(-0.034, 0.004, 0.062), float3(-0.030, 0.004, 0.046), clouds);
+        st.high = lerp(float3(-0.052, 0.009, 0.070), float3(-0.050, 0.011, 0.045), clouds);
+        float3 c = Toned(st, color);
+        float luma = Luma(saturate(c));
+        c = lerp(c, Tinted(lerp(float3(0.50, 1.08, 1.70), float3(0.65, 1.08, 1.25), clouds), luma), sky * NightSky * (1.0 - smoothstep(0.75, 0.98, luma)));
+        float before = Luma(color);
+        float dark = 0.0;
+        if (sky > 0.0 && clouds < 1.0)
+        {
+            dark = NightSkyDark * sky * (1.0 - SkyLight(Lens, uv, before));
+        }
+        dark += NightHillsDark * far * (1.0 - smoothstep(FarKeepFrom, FarKeepTo, before));
+        return Finished(c * (1.0 - dark * (1.0 - clouds)), uv, NightCorners);
+    }
+
+    // The frame in the looks showing, each by its strength.
+    float3 Look(int2 p, float2 uv, float3 color)
+    {
+        if (!Ready())
+        {
+            return color;
+        }
+        float3 share = float3(Share(FieldClearDay), Share(FieldRainyDay), Share(FieldNight));
+        float whole = saturate(share.x + share.y + share.z);
+        if (whole <= 0.0)
+        {
+            return color;
+        }
+        // The place in the frame as rendered, for its depth. An if, as || would call FisheyeSource, which sets at, always.
+        float2 at = uv;
+        bool inside = true;
+        if ((Flags() & FlagFisheye) != 0)
+        {
+            inside = FisheyeSource(uv, Hundredths(FieldRenderFov), Hundredths(FieldFisheyeFov), at);
+        }
+        float sky = 0.0;
+        float far = 0.0;
+        if (inside && DepthWorks())
+        {
+            // Vivid parts over the sky, such as the HUD's bars and neon, are left out.
+            float plain = 1.0 - smoothstep(0.55, 0.75, HueSaturation(color).y) * smoothstep(0.18, 0.32, max(color.r, max(color.g, color.b)));
+            float cover = SkyCover(at);
+            sky = cover * plain;
+            far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(at)) * (1.0 - cover) * plain;
+        }
+        float3 looked = color * (1.0 - whole);
+        if (share.x > 0.0)
+        {
+            looked += ClearDay(color, uv, sky) * share.x;
+        }
+        if (share.y > 0.0)
+        {
+            looked += RainyDay(color, uv, sky) * share.y;
+        }
+        if (share.z > 0.0)
+        {
+            looked += NightTime(color, uv, sky, far) * share.z;
+        }
+        if ((Field(FieldLookFlags) & LookFadedBlacks) != 0)
+        {
+            looked = lerp(looked, lerp(FadedBlack, FadedWhite, looked), whole);
+        }
+        // Noise of up to one step of 8 bits, against bands where the curves stretch the frame's steps; none in black.
+        float noise = Random(p, 31) + Random(p, 32) - 1.0;
+        return saturate(looked + noise / 255.0 * whole * saturate(Luma(looked) * 64.0));
+    }
+
     float4 PS_Final(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         int flags = Flags();
@@ -1753,6 +2064,7 @@ namespace DashCam
             color += (tex2D(Halo, uv).rgb * 0.6 + tex2D(Star, uv).rgb * 0.35) * Share(FieldGlare) * night;
             color = saturate(color);
         }
+        color = Look(int2(pos.xy), uv, color);
         if ((flags & FlagTestDrop) != 0)
         {
             color = Drop(uv, color);
@@ -1764,7 +2076,7 @@ namespace DashCam
         return float4(color, 1.0);
     }
 
-    technique DashCam < ui_label = "DriftPhysicsV dash cam"; ui_tooltip = "Dash cam effects from DriftPhysicsV, with ReShade effects on in its Car Camera menu. First in the list."; >
+    technique DashCam < ui_label = "DriftPhysicsV"; ui_tooltip = "DriftPhysicsV's looks and dash cam effects, with ReShade effects on in its ReShade menu. First in the list."; >
     {
         pass Clean
         {
@@ -1777,6 +2089,18 @@ namespace DashCam
             VertexShader = PostProcessVS;
             PixelShader = PS_Lens;
             RenderTarget = LensTex;
+        }
+        pass KeepMeter
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepMeter;
+            RenderTarget = MeterLastTex;
+        }
+        pass Meter
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Meter;
+            RenderTarget = MeterTex;
         }
         pass KeepClock
         {
