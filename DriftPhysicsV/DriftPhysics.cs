@@ -74,6 +74,7 @@ namespace DriftPhysics
         readonly NightLookFx nightLook = new NightLookFx();
         readonly ShaderBridge shaderBridge = new ShaderBridge();
         readonly StampFx stamp;
+        readonly Headlights headlights = new Headlights();
         readonly Replay replay = new Replay();
         int audioMessages;
         bool realisticNitroWarned, manualWarned;
@@ -134,6 +135,7 @@ namespace DriftPhysics
                 driftSet.Restore,
                 policeBumpFix.Restore,
                 manual.Restore,
+                headlights.Release,
                 () => editor.Apply(null, null, "reset"),
                 layer.RestoreAll,
                 saver.Flush,
@@ -183,6 +185,7 @@ namespace DriftPhysics
             manual.DownKey = config.ShiftDownKey;
             manual.UpPad = config.ShiftUpPad;
             manual.DownPad = config.ShiftDownPad;
+            headlights.Load(config.Ini);
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
@@ -267,6 +270,10 @@ namespace DriftPhysics
             bool physics = hasCar && !vanilla;
             policeBumpFix.Update(!vanilla);
             manual.Update(PlayerCar(), replay.PlayerGear, MenuOpen);
+            if (headlights.Update(PlayerCar(), !MenuOpen && !replay.Playing && !replay.Naming))
+            {
+                SaveHeadlights();
+            }
             UpdateTwoStep(hasCar);
             audio.Update();
             UpdateBlend(hasCar);
@@ -563,7 +570,8 @@ namespace DriftPhysics
             }
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, wings, and their colors; and the aura.", () => driftFx.On));
-            AddTrailItems(m.AddMenu("Light trails", "Red light trails behind the taillights, taillight glow, and coronas.", () => driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake));
+            AddLightItems(m.AddMenu("Lights", "Red light trails behind the taillights, taillight glow, coronas, and headlights.",
+                () => headlights.Keep || driftFx.Trails.Brake != BrakeTrails.Off || driftFx.Trails.Faint || driftFx.Trails.Handbrake || driftFx.Glow.On));
             AddCarCameraItems(m.AddMenu("Car Camera", "Car shots on the game's cinematic button, with a camera moved by mouse or right stick.", () => carCamera.On));
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
@@ -600,6 +608,8 @@ namespace DriftPhysics
             m.AddAction(() => "Door cam place", "Shows where the door cam is on the current car.", ShowDoorMount, false);
             m.AddAction(() => "Wiper state", "Shows the wipers' mode, speed factor, stroke time, and place in their sweep.",
                 () => Notify(shaderBridge.WiperReport()), false);
+            m.AddAction(() => "Headlight state", "Shows the headlight setting, and the lights as the game reports them.",
+                () => Notify(headlights.Report(PlayerCar())), false);
             m.AddAction(() => "Police bump state", "Shows whether police bump fix is active, and the game code it found.",
                 () => Notify("police bump fix " + policeBumpFix.Report()), false);
             AddRenderTestItems(m.AddMenu("Render test", "Tests for the dash cam's effects. Not saved."));
@@ -954,7 +964,7 @@ namespace DriftPhysics
                 new[] { "Off", "Burned in", "Exported", "Both" }, () => (int)stamp.Mode, i => Save("Stamp", "Stamp", (stamp.Mode = (StampMode)i).ToString()));
             shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. The fisheye always uses the strip.",
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
-            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam, if Light trails > Coronas doesn't hide it in every view. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
+            shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam, if Lights > Coronas doesn't hide it in every view. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off", "All off" }, () => (int)nightLook.Look.Coronas, i =>
                 {
                     nightLook.Retry();
@@ -998,17 +1008,17 @@ namespace DriftPhysics
                 i => Save("DashCam", "WiperSide", (shaderBridge.WiperSide = (WiperSide)i).ToString()));
         }
 
-        void AddTrailItems(DriftMenu m)
+        void AddLightItems(DriftMenu m)
         {
-            m.AddChoice("While braking", "Always, only at night, or never.", Enum.GetNames(typeof(BrakeTrails)),
+            m.AddChoice("Trails while braking", "Always, only at night, or never.", Enum.GetNames(typeof(BrakeTrails)),
                 () => (int)driftFx.Trails.Brake, i => Save("LightTrails", "Brake", (driftFx.Trails.Brake = (BrakeTrails)i).ToString()));
             var brightness = new[] { 0.5f, 1f, 1.5f, 2f };
-            m.AddChoice("Brightness", "Of all trails; also twice as bright by day.", Array.ConvertAll(brightness, b => b * 100f + "%"),
+            m.AddChoice("Trail brightness", "Of all trails; also twice as bright by day.", Array.ConvertAll(brightness, b => b * 100f + "%"),
                 () => Array.IndexOf(brightness, driftFx.Trails.Brightness), i => Save("LightTrails", "Brightness", (driftFx.Trails.Brightness = brightness[i]).ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture)));
-            m.AddToggle("Handbrake", "Trails while the handbrake is held, day and night.", () => driftFx.Trails.Handbrake,
+            m.AddToggle("Handbrake trails", "Trails while the handbrake is held, day and night.", () => driftFx.Trails.Handbrake,
                 on => Save("LightTrails", "Handbrake", driftFx.Trails.Handbrake = on));
-            m.AddToggle("At speed", "Faint trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => Save("LightTrails", "AtSpeed", driftFx.Trails.Faint = on));
-            m.AddToggle("Other cars", "Trails on traffic near the camera too.", () => npcTrails.Enabled, on => Save("LightTrails", "OtherCars", npcTrails.Enabled = on));
+            m.AddToggle("Trails at speed", "Faint trails above 72 km/h while the lights are on, also when not braking.", () => driftFx.Trails.Faint, on => Save("LightTrails", "AtSpeed", driftFx.Trails.Faint = on));
+            m.AddToggle("Trails on other cars", "Trails on traffic near the camera too.", () => npcTrails.Enabled, on => Save("LightTrails", "OtherCars", npcTrails.Enabled = on));
             m.AddToggle("Taillight glow", "Red light from the taillights on the road and bumper at night, brighter while braking.", () => driftFx.Glow.On,
                 on => Save("LightTrails", "Glow", driftFx.Glow.On = on));
             m.AddChoice("Glow on", "Which cars get the taillight glow. Other cars: not the car the camera is on.", new[] { "All cars", "Other cars" },
@@ -1019,6 +1029,7 @@ namespace DriftPhysics
                     nightLook.Retry();
                     Save("LightTrails", "Coronas", (nightLook.Look.EveryViewCoronas = (CoronaChoice)i).ToString());
                 });
+            m.AddToggle("Keep headlights", "Your headlight setting stays, day and night, in every car.", () => headlights.Keep, SetKeepHeadlights);
         }
 
         /// <summary>Light trails on traffic; not on the player's car or replay cars, which have their own.</summary>
@@ -1298,6 +1309,22 @@ namespace DriftPhysics
         void SetLook(LookChoice look) => Save("Look", "Look", (shaderBridge.Look.Look = look).ToString());
 
         void SetWipers(WiperSetting setting) => Save("DashCam", "Wipers", (shaderBridge.Wipers = setting).ToString());
+
+        void SetKeepHeadlights(bool on)
+        {
+            headlights.Keep = on;
+            if (on)
+            {
+                headlights.Take(PlayerCar());
+            }
+            SaveHeadlights();
+        }
+
+        void SaveHeadlights()
+        {
+            Save("Headlights", "Keep", headlights.Keep);
+            Save("Headlights", "Setting", headlights.Setting.ToString());
+        }
 
         void SetNitro(bool on)
         {
