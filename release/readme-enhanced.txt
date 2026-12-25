@@ -12,7 +12,7 @@ Requirements
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet Enhanced 1.1.0.6 or later
 - OpenRPF, and an RPF editor for Enhanced such as OpenIV Fix or CodeWalker v30_dev48 (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
-- ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders)
+- ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders, Palm City looks, and rain on the screen)
 
 Not compatible: ikt's ManualTransmission, other mods that change handling. Uninstall them first.
 
@@ -44,8 +44,8 @@ the driving mode and physics switches.
 Handling rules apply to vanilla road cars, SUVs, and emergency vehicles. Add-on cars keep their own handling unless the INI
 has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an example.
 
-Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Light trails.
-Trails appear dimmer on Enhanced. Set their Brightness to 200% in the menu to match Legacy.
+Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Lights.
+Trails appear dimmer on Enhanced. Set Trail brightness to 200% in the menu to match Legacy.
 
 Manual Transmission allows you to shift gears manually; off by default. D-pad up/down to shift up/down.
 Rebind the shift buttons in scripts/DriftPhysicsV.ini.
@@ -121,22 +121,26 @@ Off by default; turn it on in the DriftPhysicsV menu, under Car Camera.
     Delete                        LB                   Next car, in a replay with replay cars
 
 
-Optional: Realistic Dashcam
----------------------------
+Optional: ReShade
+-----------------
 
-An upgrade for Car Camera's dashcam view that makes it look like a real dashcam. Each part can be installed separately.
+Optional ReShade shaders to change the appearance of the game, by the hour and the weather, and add rain on the
+screen in third-person views.
 
-ReShade shaders: fisheye lens, raindrops on the glass, and wipers. Overexposed tail lights, darker sky, and glare at night.
+Realistic Dashcam: An upgrade for Car Camera's dashcam view that makes it look like a real dashcam.
+Fisheye lens, raindrops on the glass, and wipers. Overexposed tail lights, darker sky, and glare at night.
 
-To install:
+To install both:
 
 1. Run ReShade's installer (full add-on support). Select GTA5_Enhanced.exe, DirectX 10/11/12, and Standard effects.
 2. Copy Optional/ReShade/DashCam.fx to reshade-shaders/Shaders/, next to GTA5_Enhanced.exe.
-3. In game, press Home (optionally, rebind the key) to open ReShade. Enable DriftPhysicsV dash cam, and move it to the top of the list.
+3. In game, press Home (optionally, rebind the key) to open ReShade. Enable DriftPhysicsV, and move it to the top of the list.
    If ReShade doesn't open, rename dxgi.dll, next to GTA5_Enhanced.exe, to dxgi.asi.
 
-Off by default; turn on ReShade effects in the DriftPhysicsV menu, under Car Camera > ReShade. Lens, rain, glass, and
-wipers are set there.
+Off by default; turn on ReShade effects in the DriftPhysicsV menu, under ReShade. Lens, rain, glass, and wipers are set
+there, under Dash cam.
+
+When updating, replace DashCam.fx along with DriftPhysicsV.dll.
 
 Night look: darker nights with lights kept bright, and an option to hide the glow around lights (coronas).
 
