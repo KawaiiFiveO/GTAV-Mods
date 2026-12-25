@@ -2338,10 +2338,13 @@ namespace DashCam
             far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(at)) * (1.0 - cover) * plain;
         }
         // The HUD's bright parts, and its solid panels, keep their colors. Its shadows take the look, and so does orange
-        // light seen through it.
+        // light seen through it. By day, sky between letters is bright too, up to about 0.95, so over it only what is
+        // brighter is kept.
         float2 hs = HueSaturation(color);
         float orange = smoothstep(14.0, 26.0, hs.x) * (1.0 - smoothstep(62.0, 80.0, hs.x)) * (1.0 - smoothstep(0.62, 0.80, hs.y));
-        float hud = HudAt(uv) * smoothstep(0.50, 0.85, max(color.r, max(color.g, color.b))) * (1.0 - orange);
+        float daySky = sky * saturate(share.x + share.y);
+        float bright = smoothstep(lerp(0.50, 0.955, daySky), lerp(0.85, 0.995, daySky), max(color.r, max(color.g, color.b)));
+        float hud = HudAt(uv) * bright * (1.0 - orange);
         hud = HudKeep * max(hud, inside ? PanelAt(at) : 0.0);
         float3 looked = color * (1.0 - whole);
         if (share.x > 0.0)
