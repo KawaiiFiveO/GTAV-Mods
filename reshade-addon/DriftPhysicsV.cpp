@@ -19,8 +19,16 @@ namespace
 {
     // The marker's texture, wrench in driftgauge.ytd. The gauge draws it too, after the marker.
     constexpr uint32_t MarkerSize = 48;
-    // Shared memory from ReShadeMarker.cs: an int, 1 while the marker is drawn.
-    constexpr char SharedName[] = "Local\\DriftPhysicsV.Marker";
+    // Shared memory with ReShadeMarker.cs, with the game's process ID after its name; ints: version while the add-on works in
+    // this game, the script's mode, and the count of frames with a marker.
+    constexpr char SharedName[] = "Local\\DriftPhysicsV.Marker.%lu";
+    constexpr DWORD SharedBytes = 64;
+    constexpr LONG SharedVersion = 1;
+    enum mode : LONG { mode_off, mode_run, mode_watch };
+    struct shared_data
+    {
+        volatile LONG version, mode, count;
+    };
     constexpr uint32_t ReportFrames = 1000;
 
     struct __declspec(uuid("5D1C7A52-0C0F-4B7B-9A53-6C0C4E0B7F11")) command_list_data
@@ -31,16 +39,17 @@ namespace
     };
 
     std::atomic<effect_runtime *> main_runtime = nullptr;
-    std::atomic<bool> ran = false;
+    // A marker was found in this frame.
+    std::atomic<bool> found = false;
 
     std::shared_mutex views_mutex;
     std::unordered_set<uint64_t> marker_views;
 
     HANDLE shared_file = nullptr;
-    std::atomic<const volatile LONG *> shared_flag = nullptr;
+    std::atomic<shared_data *> shared = nullptr;
 
-    // Frames ran in the last report starts at a count that can't occur.
-    uint32_t frames = 0, frames_ran = 0, last_frames_ran = ReportFrames + 1;
+    // Frames found in the last report starts at a count that can't occur.
+    uint32_t frames = 0, frames_found = 0, last_frames_found = ReportFrames + 1;
     std::mutex log_mutex;
     std::string last_target;
 
@@ -49,37 +58,46 @@ namespace
         reshade::log::message(reshade::log::level::info, text);
     }
 
-    bool marker_on()
+    LONG marker_mode()
     {
-        const volatile LONG *flag = shared_flag.load();
-        return flag != nullptr && *flag != 0;
+        const shared_data *data = shared.load();
+        return data != nullptr ? data->mode : mode_off;
     }
 
     void open_shared()
     {
-        if (shared_flag.load() != nullptr)
-            return;
-        if (shared_file == nullptr)
-            shared_file = OpenFileMappingA(FILE_MAP_READ, FALSE, SharedName);
+        char name[64];
+        std::snprintf(name, sizeof(name), SharedName, GetCurrentProcessId());
+        shared_file = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, SharedBytes, name);
         if (shared_file != nullptr)
-            shared_flag = static_cast<const volatile LONG *>(MapViewOfFile(shared_file, FILE_MAP_READ, 0, 0, sizeof(LONG)));
+            shared = static_cast<shared_data *>(MapViewOfFile(shared_file, FILE_MAP_WRITE, 0, 0, SharedBytes));
+        if (shared.load() == nullptr)
+            reshade::log::message(reshade::log::level::error, "Shared memory failed; effects run at the end of the frame.");
     }
 
     void close_shared()
     {
-        if (const volatile LONG *flag = shared_flag.exchange(nullptr))
-            UnmapViewOfFile(const_cast<const LONG *>(flag));
+        if (shared_data *data = shared.exchange(nullptr))
+        {
+            data->version = 0;
+            UnmapViewOfFile(data);
+        }
         if (shared_file != nullptr)
             CloseHandle(shared_file);
         shared_file = nullptr;
     }
 
-    void report_target(const resource_desc &desc, bool back_buffer, bool immediate, const char *result)
+    void share_version(LONG version)
+    {
+        if (shared_data *data = shared.load())
+            data->version = version;
+    }
+
+    void report_target(const resource_desc &desc, const char *result)
     {
         char text[256];
-        std::snprintf(text, sizeof(text), "Marker on %ux%u, format %u, %u sample(s), %s, %s: %s", desc.texture.width, desc.texture.height,
-            static_cast<uint32_t>(desc.texture.format), desc.texture.samples, back_buffer ? "back buffer" : "other target",
-            immediate ? "immediate" : "deferred", result);
+        std::snprintf(text, sizeof(text), "Marker on %ux%u, format %u, %u sample(s): %s", desc.texture.width, desc.texture.height,
+            static_cast<uint32_t>(desc.texture.format), desc.texture.samples, result);
         const std::lock_guard<std::mutex> lock(log_mutex);
         if (last_target != text)
         {
@@ -96,12 +114,14 @@ namespace
             return;
         }
         main_runtime = runtime;
+        share_version(SharedVersion);
     }
 
     void on_destroy_effect_runtime(effect_runtime *runtime)
     {
         effect_runtime *expected = runtime;
-        main_runtime.compare_exchange_strong(expected, nullptr);
+        if (main_runtime.compare_exchange_strong(expected, nullptr))
+            share_version(0);
     }
 
     void on_init_command_list(command_list *cmd_list)
@@ -166,30 +186,28 @@ namespace
     void on_any_draw(command_list *cmd_list)
     {
         const command_list_data *data = cmd_list->get_private_data<command_list_data>();
-        if (data == nullptr || data->marker_slots == 0 || data->target == 0 || !marker_on() || ran.load())
+        if (data == nullptr || data->marker_slots == 0 || data->target == 0 || found.load())
             return;
+        const LONG mode = marker_mode();
         effect_runtime *runtime = main_runtime.load();
-        if (runtime == nullptr)
+        if (mode == mode_off || runtime == nullptr)
             return;
 
         device *device = cmd_list->get_device();
         const resource target = device->get_resource_from_view(data->target);
-        const resource_desc desc = device->get_resource_desc(target);
-        const bool back_buffer = target == runtime->get_current_back_buffer();
-        const bool immediate = cmd_list == runtime->get_command_queue()->get_immediate_command_list();
-        uint32_t width = 0, height = 0;
-        runtime->get_screenshot_width_and_height(&width, &height);
-        if (desc.texture.samples > 1 || desc.texture.width != width || desc.texture.height != height)
+        if (target != runtime->get_current_back_buffer())
         {
-            report_target(desc, back_buffer, immediate, "target not supported");
+            report_target(device->get_resource_desc(target), "not the back buffer");
             return;
         }
-
-        ran = true;
-        report_target(desc, back_buffer, immediate, "effects run");
-        // The game's own view for both color spaces. ReShade puts the command list's state back.
-        const resource_view view = data->target;
-        runtime->render_effects(cmd_list, view, view);
+        found = true;
+        if (mode == mode_run)
+        {
+            report_target(device->get_resource_desc(target), "effects run");
+            // ReShade puts the command list's state back.
+            const resource_view view = data->target;
+            runtime->render_effects(cmd_list, view, view);
+        }
     }
 
     bool on_draw(command_list *cmd_list, uint32_t, uint32_t, uint32_t, uint32_t)
@@ -208,25 +226,27 @@ namespace
     {
         if (runtime != main_runtime.load())
             return;
-        const bool ran_now = ran.exchange(false);
-        open_shared();
-        if (!marker_on())
+        const bool found_now = found.exchange(false);
+        shared_data *data = shared.load();
+        if (data != nullptr && found_now)
+            data->count = data->count + 1;
+        if (marker_mode() != mode_run)
         {
-            frames = frames_ran = 0;
+            frames = frames_found = 0;
             return;
         }
         frames++;
-        frames_ran += ran_now ? 1 : 0;
+        frames_found += found_now ? 1 : 0;
         if (frames == ReportFrames)
         {
-            if (frames_ran != last_frames_ran)
+            if (frames_found != last_frames_found)
             {
                 char text[96];
-                std::snprintf(text, sizeof(text), "Effects ran at the marker in %u of %u frames.", frames_ran, frames);
+                std::snprintf(text, sizeof(text), "Marker in %u of %u frames.", frames_found, frames);
                 log(text);
-                last_frames_ran = frames_ran;
+                last_frames_found = frames_found;
             }
-            frames = frames_ran = 0;
+            frames = frames_found = 0;
         }
     }
 }
@@ -239,6 +259,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
     case DLL_PROCESS_ATTACH:
         if (!reshade::register_addon(module))
             return FALSE;
+        open_shared();
         reshade::register_event<addon_event::init_effect_runtime>(on_init_effect_runtime);
         reshade::register_event<addon_event::destroy_effect_runtime>(on_destroy_effect_runtime);
         reshade::register_event<addon_event::init_command_list>(on_init_command_list);
