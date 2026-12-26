@@ -145,11 +145,12 @@ namespace DriftPhysics
                 npcTrails.Stop,
                 replay.Dispose,
                 carCamera.Dispose,
-                renderTest.Dispose,
+                renderTest.Clear,
                 auraFx.Dispose,
                 ReleaseLaunch,
                 backfireFx.Dispose,
                 nightLook.Clear,
+                shaderBridge.Dispose,
                 stamp.Dispose,
                 audio.Dispose,
                 telemetry.Dispose,
@@ -348,15 +349,17 @@ namespace DriftPhysics
             carCamera.Darkness = nightLook.Darkness;
             renderTest.Update(carCamera.Subject ?? state.Vehicle);
             bool nightView = nightLook.InView(carCamera.Active, shown);
-            stamp.Update(carCamera.Subject ?? state.Vehicle, nightView, lensFisheye > 0f, config.SpeedMph, replay.Playing);
+            shaderBridge.UpdateMarker();
+            // The fisheye would curve the stamp and overlay with the picture, unless they're drawn after it.
+            bool curved = lensFisheye > 0f && !shaderBridge.BeforeHud;
+            stamp.Update(carCamera.Subject ?? state.Vehicle, nightView, curved, config.SpeedMph, replay.Playing);
             float lookStrength = nightLook.Look.LookStrength;
             shaderBridge.HudHidden = carCamera.HidesOverlay;
             shaderBridge.Gauge = telemetry.GaugeArea;
             shaderBridge.Update(dashCam ? LookView.DashCam : carCamera.Active ? LookView.CarCamera : LookView.Normal, lensFisheye, nightView, nightLook.Darkness,
                 lookStrength, renderTest, stamp.Area, carCamera.Subject ?? state.Vehicle);
             CameraSwitchTrace.Record(carCamera, state.Vehicle, dashCam, nightView, lookStrength, lensFisheye, shaderBridge.On);
-            // The fisheye would curve the overlay with the picture.
-            bool overlayHidden = carCamera.HidesOverlay || lensFisheye > 0f;
+            bool overlayHidden = carCamera.HidesOverlay || curved;
             telemetry.Hidden = overlayHidden;
             nitroFx.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
@@ -627,7 +630,9 @@ namespace DriftPhysics
             m.AddToggle("Test bridge", "Shows the values the ReShade shader reads, as bars: green when exact.", () => renderTest.Bridge, on => renderTest.Bridge = on);
             m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
             m.AddToggle("Test HUD mask", "Shows what the shader takes as the HUD, in white.", () => renderTest.HudMask, on => renderTest.HudMask = on);
-            m.AddToggle("Test marker", "ReShade's effects run before the HUD, with DriftPhysicsV's ReShade add-on installed.", () => renderTest.Marker, on => renderTest.Marker = on);
+            m.AddChoice("Test marker", "ReShade's effects run before the HUD, by the ReShade add-on. Auto: with ReShade effects on.", Enum.GetNames(typeof(MarkerTest)),
+                () => (int)shaderBridge.MarkerTest, i => shaderBridge.MarkerTest = (MarkerTest)i);
+            m.AddAction(() => "Marker state", "Shows whether the ReShade add-on is found, and where effects run.", () => Notify(shaderBridge.MarkerReport()), false);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
             m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),
@@ -963,7 +968,7 @@ namespace DriftPhysics
                 });
             shotMenu.AddChoice("Stamp", "Speed, label, and date and time along the bottom, as on a real dashcam. Exported writes them to CSV and SRT files.",
                 new[] { "Off", "Burned in", "Exported", "Both" }, () => (int)stamp.Mode, i => Save("Stamp", "Stamp", (stamp.Mode = (StampMode)i).ToString()));
-            shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. The fisheye always uses the strip.",
+            shotMenu.AddChoice("Stamp style", "Text over the picture, or on a solid strip. Without the ReShade add-on, the fisheye always uses the strip.",
                 new[] { "Text", "Strip" }, () => (int)stamp.Style, i => Save("Stamp", "Style", (stamp.Style = (StampStyle)i).ToString()));
             shotMenu.AddChoice("Coronas", "Glow around lights in the dash cam, if Lights > Coronas doesn't hide it in every view. Off: none on near lights. All off: distant lights hidden too. Needs DriftPhysicsV's dlcpack.",
                 new[] { "Normal", "Off", "All off" }, () => (int)nightLook.Look.Coronas, i =>
@@ -981,7 +986,7 @@ namespace DriftPhysics
 
         void AddReShadeItems(DriftMenu m)
         {
-            m.AddToggle("ReShade effects", "Turns on the effects here, and overexposed taillights and glare at night on the dash cam. Needs ReShade with DashCam.fx.",
+            m.AddToggle("ReShade effects", "Turns on the effects here, and overexposed taillights and glare at night on the dash cam. Needs ReShade with DriftPhysicsV.fx.",
                 () => shaderBridge.On, on => Save("DashCam", "ReShade", shaderBridge.On = on));
             ScreenLook look = shaderBridge.Look;
             m.AddChoice("Look", "Changes the colors in the game's own views. Auto follows the hour and the weather.",
@@ -996,7 +1001,7 @@ namespace DriftPhysics
             m.AddChoice("Rain on screen", "Small drops that fade, when it rains and you're in a car. None in first person or on the dash cam.",
                 new[] { "Off", "Normal views", "Car Camera", "Both" }, () => (int)look.Rain, i => Save("Look", "ScreenRain", (look.Rain = (ScreenRainViews)i).ToString()));
             DriftMenu dash = m.AddMenu("Dash cam", "The dash cam's lens, rain on its glass, and wipers.");
-            dash.AddChoice("Lens", "Fisheye curves the picture as a real dashcam's and hides the overlay.",
+            dash.AddChoice("Lens", "Fisheye curves the picture as a real dashcam's, and without the ReShade add-on, hides the overlay.",
                 Enum.GetNames(typeof(DashLens)), () => (int)shaderBridge.Lens, i => Save("DashCam", "Lens", (shaderBridge.Lens = (DashLens)i).ToString()));
             dash.AddToggle("Rain on glass", "Drops on the glass when it rains.",
                 () => shaderBridge.RainOn, on => Save("DashCam", "Rain", shaderBridge.RainOn = on));

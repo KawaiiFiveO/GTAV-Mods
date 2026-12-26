@@ -1,4 +1,4 @@
-// ReShade effects: the bridge to DashCam.fx.
+// ReShade effects: the bridge to DriftPhysicsV.fx.
 
 using System;
 using System.Drawing;
@@ -23,10 +23,10 @@ namespace DriftPhysics
     }
 
     /// <summary>
-    /// Draws the bridge that DashCam.fx reads, each frame an effect or Debug > Render test's test needs it: the fisheye on
+    /// Draws the bridge that DriftPhysicsV.fx reads, each frame an effect or Debug > Render test's test needs it: the fisheye on
     /// the dash cam, overexposed taillights and glare in the night look's views, and the looks and rain on the screen in any view.
     /// </summary>
-    sealed class ShaderBridge
+    sealed class ShaderBridge : IDisposable
     {
         /// <summary>SET_SCRIPT_GFX_DRAW_ORDER's last layer, after screen fades.</summary>
         const int DrawOrderLast = 8, DrawOrderDefault = 4;
@@ -37,7 +37,7 @@ namespace DriftPhysics
         const float ShelterHeight = 40f;
         const int ShelterEvery = 4;
 
-        /// <summary>ReShade with DashCam.fx is installed; without it, the bridge's blocks would show.</summary>
+        /// <summary>ReShade with DriftPhysicsV.fx is installed; without it, the bridge's blocks would show.</summary>
         public bool On;
         public DashLens Lens;
         /// <summary>Fisheye's field of view across the screen, deg; and the lamp centers' and glare's strengths, 0 to 1.</summary>
@@ -56,6 +56,10 @@ namespace DriftPhysics
         /// <summary>Where the gauge is, as shares of the screen, or Empty.</summary>
         public RectangleF Gauge;
 
+        /// <summary>Debug: when the add-on's marker is drawn.</summary>
+        public MarkerTest MarkerTest;
+        readonly ReShadeMarker marker = new ReShadeMarker();
+
         readonly WiperClock wipers = new WiperClock();
 
         readonly GlassMotion motion = new GlassMotion();
@@ -63,6 +67,12 @@ namespace DriftPhysics
         bool sheltered;
         int driverCar;
         bool driverRight;
+
+        /// <summary>
+        /// ReShade's effects run before the overlay, the stamp, and the HUD, by DriftPhysicsV's ReShade add-on: they keep their
+        /// colors, and stay flat with the fisheye.
+        /// </summary>
+        public bool BeforeHud => marker.BeforeHud;
 
         /// <summary>The dash cam renders for the fisheye.</summary>
         public bool FisheyeOn => On && Lens == DashLens.Fisheye;
@@ -88,14 +98,28 @@ namespace DriftPhysics
             Look.Load(ini);
         }
 
+        /// <summary>Call each frame before anything that goes by BeforeHud.</summary>
+        public void UpdateMarker() => marker.Update(MarkerTest == MarkerTest.On || (MarkerTest == MarkerTest.Auto && On));
+
+        /// <summary>Debug: the add-on's state.</summary>
+        public string MarkerReport() => "ReShade " + marker.Report();
+
+        public void Dispose() => marker.Dispose();
+
         /// <summary>
-        /// Draws the bridge this frame, if anything needs it: view is the view showing; lensFisheye the fisheye of the shot
-        /// showing, deg across the screen, 0 for none; nightView whether it's one of the night look's; darkness the night's
-        /// share at the hour, 0 to 1; nightLook the night look's strength, 0 to 1, 0 with it off, for the night sky's
-        /// darkening; tests Render test's; stampArea the stamp's, kept above rain and wipers, a strip flat under the fisheye
-        /// too; and car the car the camera shows, for the drops.
+        /// Draws the bridge this frame, if anything needs it, and the add-on's marker: view is the view showing; lensFisheye the
+        /// fisheye of the shot showing, deg across the screen, 0 for none; nightView whether it's one of the night look's;
+        /// darkness the night's share at the hour, 0 to 1; nightLook the night look's strength, 0 to 1, 0 with it off, for the
+        /// night sky's darkening; tests Render test's; stampArea the stamp's, kept above rain and wipers, a strip flat under the
+        /// fisheye too; and car the car the camera shows, for the drops.
         /// </summary>
         public void Update(LookView view, float lensFisheye, bool nightView, float darkness, float nightLook, RenderTest tests, RectangleF stampArea, Vehicle car)
+        {
+            UpdateBridge(view, lensFisheye, nightView, darkness, nightLook, tests, stampArea, car);
+            marker.Draw();
+        }
+
+        void UpdateBridge(LookView view, float lensFisheye, bool nightView, float darkness, float nightLook, RenderTest tests, RectangleF stampArea, Vehicle car)
         {
             bool dashCam = view == LookView.DashCam;
             float testRain = tests.Rain;
@@ -127,6 +151,11 @@ namespace DriftPhysics
             {
                 return;
             }
+            if (BeforeHud)
+            {
+                // Drawn over the effects.
+                stampArea = RectangleF.Empty;
+            }
             var data = new BridgeData
             {
                 Flags = flags,
@@ -142,8 +171,8 @@ namespace DriftPhysics
                 StampWidth = stampArea.Width,
                 StampHeight = stampArea.Height,
                 DropFocus = DropFocus,
-                Panels = HudAreas.Panels(AppDomain.CurrentDomain.GetData(HudAreas.PanelsKey), AppDomain.CurrentDomain.GetData(HudAreas.FrameKey), Game.FrameCount),
-                Gauge = Gauge,
+                Panels = BeforeHud ? Array.Empty<RectangleF>() : HudAreas.Panels(AppDomain.CurrentDomain.GetData(HudAreas.PanelsKey), AppDomain.CurrentDomain.GetData(HudAreas.FrameKey), Game.FrameCount),
+                Gauge = BeforeHud ? RectangleF.Empty : Gauge,
             };
             if (look)
             {
@@ -161,7 +190,7 @@ namespace DriftPhysics
             {
                 data.LookFlags |= LookFlags.TestHudMask;
             }
-            if (HudHidden)
+            if (HudHidden || BeforeHud)
             {
                 data.LookFlags |= LookFlags.HudHidden;
             }
@@ -189,7 +218,7 @@ namespace DriftPhysics
             {
                 wipers.Reset();
             }
-            Draw(data.Encode());
+            Draw(data.Encode(), BeforeHud ? ReShadeMarker.DrawOrder : DrawOrderLast);
         }
 
         void UpdateLook(LookView view, float darkness)
@@ -259,8 +288,8 @@ namespace DriftPhysics
             return sheltered ? 0f : Function.Call<float>(GetRainLevel);
         }
 
-        /// <summary>Draws the bytes as blocks of exact colors, on whole pixels, over everything else.</summary>
-        static void Draw(byte[] bytes)
+        /// <summary>Draws the bytes as blocks of exact colors, on whole pixels, in a layer.</summary>
+        static void Draw(byte[] bytes, int layer)
         {
             var w = new OutputArgument();
             var h = new OutputArgument();
@@ -271,7 +300,7 @@ namespace DriftPhysics
                 return;
             }
             const float b = BridgeData.BlockPixels;
-            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderLast);
+            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, layer);
             for (int i = 0; i < BridgeData.Blocks(bytes.Length); i++)
             {
                 int k = i * 3;
