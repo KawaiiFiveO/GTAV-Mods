@@ -145,7 +145,7 @@ namespace DriftPhysics
                 npcTrails.Stop,
                 replay.Dispose,
                 carCamera.Dispose,
-                renderTest.Clear,
+                renderTest.Dispose,
                 auraFx.Dispose,
                 ReleaseLaunch,
                 backfireFx.Dispose,
@@ -627,6 +627,7 @@ namespace DriftPhysics
             m.AddToggle("Test bridge", "Shows the values the ReShade shader reads, as bars: green when exact.", () => renderTest.Bridge, on => renderTest.Bridge = on);
             m.AddToggle("Test drop", "A large drop in the middle of the screen, drawn by the shader.", () => renderTest.Drop, on => renderTest.Drop = on);
             m.AddToggle("Test HUD mask", "Shows what the shader takes as the HUD, in white.", () => renderTest.HudMask, on => renderTest.HudMask = on);
+            m.AddToggle("Test marker", "ReShade's effects run before the HUD, with DriftPhysicsV's ReShade add-on installed.", () => renderTest.Marker, on => renderTest.Marker = on);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
             m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),

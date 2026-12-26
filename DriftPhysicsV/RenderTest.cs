@@ -10,9 +10,9 @@ namespace DriftPhysics
 {
     /// <summary>
     /// Tests for the dash cam's effects: DashCam.fx's own tests, drawn through ShaderBridge; timecycle modifiers; coronas
-    /// off; camera motion blur; and a red light behind the car. Not saved.
+    /// off; camera motion blur; a red light behind the car; and ReShade's effects before the HUD. Not saved.
     /// </summary>
-    sealed class RenderTest
+    sealed class RenderTest : IDisposable
     {
         const Hash SetExtraTcModifier = (Hash)0x5096FD9CCB49056D;
         const Hash ClearExtraTcModifier = (Hash)0x92CCC17A7A2285DA;
@@ -30,11 +30,14 @@ namespace DriftPhysics
         public int Modifier = -1;
         public float ModifierStrength = 1f;
         public bool Flares, Glow;
+        /// <summary>ReShade's effects run before the HUD, with reshade-addon/ installed.</summary>
+        public bool Marker;
 
         public string[] Modifiers = Array.Empty<string>();
         string flaresModifier;
         float glowBack, glowHeight, glowRange, glowIntensity;
 
+        readonly ReShadeMarker marker = new ReShadeMarker();
         string appliedModifier;
         float appliedStrength = float.NaN;
         bool appliedFlares;
@@ -60,6 +63,7 @@ namespace DriftPhysics
         public void Update(Vehicle car)
         {
             UpdateModifiers();
+            marker.Update(Marker);
             if (Glow && car != null && car.Exists())
             {
                 car.Model.GetDimensions(out Vector3 min, out _);
@@ -77,9 +81,10 @@ namespace DriftPhysics
                 + (extraOnSet > -2 ? "~n~extra when set " + extraOnSet : "");
         }
 
-        /// <summary>Takes off the modifiers it set, on reload and when the script ends.</summary>
-        public void Clear()
+        /// <summary>Takes off the modifiers and marker it set, when the script ends.</summary>
+        public void Dispose()
         {
+            marker.Dispose();
             if (appliedModifier != null)
             {
                 Function.Call(Hash.CLEAR_TIMECYCLE_MODIFIER);
