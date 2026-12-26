@@ -6,7 +6,7 @@ using GTA.Math;
 namespace DriftPhysics
 {
     /// <summary>
-    /// Speed along and across the car, km/h, and acceleration along and across it, g, smoothed: for DashCam.fx's drops,
+    /// Speed along and across the car, km/h, and acceleration along and across it, g, smoothed: for DriftPhysicsV.fx's drops,
     /// which airflow pushes up the glass and inertia pushes against the acceleration.
     /// </summary>
     sealed class GlassMotion

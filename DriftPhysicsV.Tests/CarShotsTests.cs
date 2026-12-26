@@ -160,7 +160,7 @@ namespace DriftPhysics.Tests
             Assert.Equal(1f, fisheye.ClampZoom(CarShot.DoorCam, 1f, 0.5f, 2f), 3);
         }
 
-        /// <summary>DashCam.fx's fisheye on a frame of FisheyeFill: the corner's place in the frame, 1 at its corner.</summary>
+        /// <summary>DriftPhysicsV.fx's fisheye on a frame of FisheyeFill: the corner's place in the frame, 1 at its corner.</summary>
         [Theory]
         [InlineData(16f / 9f, 115f)]
         [InlineData(16f / 9f, 100f)]

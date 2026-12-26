@@ -130,7 +130,7 @@ namespace DriftPhysics
     {
         /// <summary>Room around the text, above its capitals and below its baseline, in cap heights.</summary>
         const float Above = 0.3f, Below = 0.4f;
-        /// <summary>Widest text area, share of the screen; DashCam.fx takes the full width as a strip.</summary>
+        /// <summary>Widest text area, share of the screen; DriftPhysicsV.fx takes the full width as a strip.</summary>
         public const float WidestText = 0.999f;
 
         /// <summary>

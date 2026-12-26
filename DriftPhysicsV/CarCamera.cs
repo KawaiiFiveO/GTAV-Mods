@@ -272,7 +272,7 @@ namespace DriftPhysics
             get => motion.TestTilt;
             set => motion.TestTilt = value;
         }
-        /// <summary>Dash cam renders for DashCam.fx's fisheye.</summary>
+        /// <summary>Dash cam renders for DriftPhysicsV.fx's fisheye.</summary>
         public bool Fisheye
         {
             get => motion.Fisheye;

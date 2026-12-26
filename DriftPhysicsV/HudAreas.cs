@@ -1,4 +1,4 @@
-// Places of the HUD on the screen, for DashCam.fx, without game calls.
+// Places of the HUD on the screen, for DriftPhysicsV.fx, without game calls.
 
 using System;
 using System.Drawing;

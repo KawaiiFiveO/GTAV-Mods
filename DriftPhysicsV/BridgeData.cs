@@ -28,13 +28,13 @@ namespace DriftPhysics
         None = 0,
         FadedBlacks = 1,
         TestHudMask = 2,
-        /// <summary>Car Camera hides the HUD, so the shader doesn't look for it.</summary>
+        /// <summary>Car Camera hides the HUD, or it's drawn after the shader, which doesn't look for it.</summary>
         HudHidden = 4,
     }
 
     /// <summary>
-    /// Values for the ReShade shader DashCam.fx in shaders/, as bytes in the colors of square blocks along the screen's top
-    /// edge from its left corner, 3 to a block, red first. The first block is Magic. Layout matches DashCam.fx.
+    /// Values for the ReShade shader DriftPhysicsV.fx in shaders/, as bytes in the colors of square blocks along the screen's top
+    /// edge from its left corner, 3 to a block, red first. The first block is Magic. Layout matches DriftPhysicsV.fx.
     /// </summary>
     sealed class BridgeData
     {
@@ -42,7 +42,7 @@ namespace DriftPhysics
         public const int BlockPixels = 4;
         public const byte Version = 5;
         /// <summary>Colors that mark the bridge; rare in a frame.</summary>
-        public static readonly byte[] Magic = { 0xD1, 0x7E, 0x29 };
+        public static readonly byte[] Magic = { 0xE3, 0x3B, 0x94 };
         /// <summary>Two-byte fields after the header, in Encode's order.</summary>
         public const int Fields = 25 + 4 * (MaxPanels + 1);
         public const int MaxPanels = 4;

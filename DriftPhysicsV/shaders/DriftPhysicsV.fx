@@ -1,11 +1,11 @@
-// DriftPhysicsV's shader, run by ReShade on the finished frame: reads the bridge that DriftPhysicsV draws along the
+// DriftPhysicsV's shader, run by ReShade on the finished frame, or before the HUD by reshade-addon/: reads the bridge that DriftPhysicsV draws along the
 // screen's top edge, paints over it, and draws the dash cam's effects: the fisheye, rain on the glass, taillight centers
 // overexposed to white, and glare around bright lights; and, in any view, the looks and rain on the screen; with Debug >
 // Render test's tests. The bridge's layout matches DriftPhysicsV/BridgeData.cs.
 
 #include "ReShade.fxh"
 
-namespace DashCam
+namespace DriftPhysicsV
 {
     // Width and height of a bridge block, px; and the bridge's version.
     static const int Block = 4;
@@ -426,7 +426,7 @@ namespace DashCam
     bool Present()
     {
         int3 magic = int3(round(BlockColor(0) * 255.0));
-        return all(magic == int3(0xD1, 0x7E, 0x29));
+        return all(magic == int3(0xE3, 0x3B, 0x94));
     }
 
     // Byte k after the magic block.
@@ -2401,7 +2401,7 @@ namespace DashCam
         return float4(color, 1.0);
     }
 
-    technique DashCam < ui_label = "DriftPhysicsV"; ui_tooltip = "DriftPhysicsV's looks, rain on the screen, and dash cam effects, with ReShade effects on in its ReShade menu. First in the list."; >
+    technique DriftPhysicsV < ui_label = "DriftPhysicsV"; ui_tooltip = "DriftPhysicsV's looks, rain on the screen, and dash cam effects, with ReShade effects on in its ReShade menu. First in the list."; >
     {
         pass Areas
         {

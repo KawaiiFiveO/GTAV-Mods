@@ -120,7 +120,7 @@ namespace DriftPhysics
         /// <summary>Debug test: dash cam and rear bumper cam's tilt in place of DashTilt, deg, up positive; NaN for off.</summary>
         public float TestTilt = float.NaN;
         /// <summary>
-        /// Dash cam renders for DashCam.fx's fisheye, of FisheyeFov across the screen, deg, at Aspect, width over height: at
+        /// Dash cam renders for DriftPhysicsV.fx's fisheye, of FisheyeFov across the screen, deg, at Aspect, width over height: at
         /// FisheyeRenderFov, deg, or wider where the fisheye would reach past its corners; tilted FisheyeTilt, deg, up positive.
         /// </summary>
         public bool Fisheye;
@@ -137,7 +137,7 @@ namespace DriftPhysics
             : Fisheye && !rear ? Math.Max(FisheyeRenderFov, FisheyeFill(FisheyeFov, Aspect)) : DashFov;
 
         /// <summary>
-        /// Smallest vertical field of view, deg, of a frame that DashCam.fx's equidistant fisheye, fisheyeFov across the
+        /// Smallest vertical field of view, deg, of a frame that DriftPhysicsV.fx's equidistant fisheye, fisheyeFov across the
         /// screen, deg, fills to the corners at aspect, width over height; with FillMargin, at most MaxFisheyeRender.
         /// </summary>
         public static float FisheyeFill(float fisheyeFov, float aspect)
@@ -154,7 +154,7 @@ namespace DriftPhysics
             return (float)Math.Min(MaxFisheyeRender, half * 360.0 / Math.PI + FillMargin);
         }
 
-        /// <summary>The shot renders a frame for DashCam.fx's fisheye, which can be wider than MaxFov.</summary>
+        /// <summary>The shot renders a frame for DriftPhysicsV.fx's fisheye, which can be wider than MaxFov.</summary>
         bool RendersFisheye(CarShot shot) => Fisheye && (shot == CarShot.DoorCam || (shot == CarShot.DashCam && TestFov <= 0f));
 
         /// <summary>Widest field of view of the shot, deg.</summary>
