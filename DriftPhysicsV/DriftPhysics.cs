@@ -633,6 +633,8 @@ namespace DriftPhysics
             m.AddChoice("Test marker", "ReShade's effects run before the HUD, by the ReShade add-on. Auto: with ReShade effects on.", Enum.GetNames(typeof(MarkerTest)),
                 () => (int)shaderBridge.MarkerTest, i => shaderBridge.MarkerTest = (MarkerTest)i);
             m.AddAction(() => "Marker state", "Shows whether the ReShade add-on is found, and where effects run.", () => Notify(shaderBridge.MarkerReport()), false);
+            m.AddAction(() => "Trace ReShade frame", "Enhanced: writes a few frames' drawing to a file, for finding problems with effects before the HUD.",
+                () => Notify(shaderBridge.TraceMarker() ? "wrote DriftPhysicsV-trace.txt" : "ReShade add-on not found"), false);
             m.AddChoice("Test fisheye", "Curves the screen to a fisheye with this horizontal field of view, deg.", TestFisheyes.Select(Choice).ToArray(),
                 () => Math.Max(0, Array.IndexOf(TestFisheyes, renderTest.Fisheye)), i => renderTest.Fisheye = TestFisheyes[i]);
             m.AddChoice("Test rain", "Rain on the glass at this level, in place of the weather's, in every view.", TestRains.Select(r => r < 0f ? "Off" : r.ToString("0.##", CultureInfo.InvariantCulture)).ToArray(),

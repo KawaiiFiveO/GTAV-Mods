@@ -43,7 +43,7 @@
 
   <!-- dotnet build -t:Deploy : copies the DLL into scripts/, the sounds into scripts/DriftPhysics/sounds/, and with
        ReShade installed, the shaders into reshade-shaders/Shaders/DriftPhysicsV/, and the ReShade add-on, once built, beside
-       Legacy's exe; a running game locks it. With a mods/ folder, the dlcpack is copied
+       the game's exe; a running game locks it. With a mods/ folder, the dlcpack is copied
        into mods/update/x64/dlcpacks/driftphysicsv/; a running game locks it, so a changed one needs the game closed. The INI
        is copied if none exists; an installed INI gets the keys and sections it lacks, aside from [Rules.*] and
        [Handling.*]. -->
@@ -58,7 +58,7 @@
     <Copy SourceFiles="@(Sound)" DestinationFolder="$(DeployDir)\scripts\DriftPhysics\sounds" />
     <Copy SourceFiles="..\reshade-addon\bin\DriftPhysicsV.addon64" DestinationFolder="$(DeployDir)" SkipUnchangedFiles="true"
           Retries="0" ContinueOnError="WarnAndContinue"
-          Condition="'$(Edition)' != 'Enhanced' And Exists('..\reshade-addon\bin\DriftPhysicsV.addon64') And Exists('$(DeployDir)\reshade-shaders\Shaders')" />
+          Condition="Exists('..\reshade-addon\bin\DriftPhysicsV.addon64') And Exists('$(DeployDir)\reshade-shaders\Shaders')" />
     <Copy SourceFiles="@(Shader)" DestinationFolder="$(DeployDir)\reshade-shaders\Shaders\DriftPhysicsV" Condition="Exists('$(DeployDir)\reshade-shaders\Shaders')" />
     <Copy SourceFiles="dlcpack\dlc.rpf" DestinationFolder="$(DeployDir)\mods\update\x64\dlcpacks\driftphysicsv" SkipUnchangedFiles="true"
           Retries="0" ContinueOnError="WarnAndContinue" Condition="Exists('$(DeployDir)\mods\update\x64\dlcpacks')" />

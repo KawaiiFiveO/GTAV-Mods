@@ -69,15 +69,15 @@ namespace DriftPhysics
     sealed class ReShadeMarker : IDisposable
     {
         /// <summary>
-        /// Shared memory with the add-on, by the game's process ID; ints: Version while the add-on works in this game; the script's MarkerMode; and the
-        /// add-on's count of frames with a marker.
+        /// Shared memory with the add-on, by the game's process ID; ints: Version while the add-on works in this game; the script's MarkerMode; the
+        /// add-on's count of frames with a marker; and the script's count of traces asked for.
         /// </summary>
         const string SharedName = "DriftPhysicsV.Marker.";
-        const int SharedBytes = 64, Version = 1, AtVersion = 0, AtMode = 4, AtCount = 8;
+        const int SharedBytes = 64, Version = 1, AtVersion = 0, AtMode = 4, AtCount = 8, AtTraces = 12;
         /// <summary>SET_SCRIPT_GFX_DRAW_ORDER layers.</summary>
         public const int DrawOrder = 0;
         const int DrawOrderDefault = 4;
-        /// <summary>The add-on knows the texture by its size, 48x48.</summary>
+        /// <summary>On Direct3D 11, the add-on knows the marker by this texture's size, 48x48; on 12, by the sprite's color.</summary>
         const string Texture = "wrench";
         /// <summary>Texture's see-through corner, in UV; and the sprite's size, as a share of the screen.</summary>
         const float Corner = 0.02f, Size = 0.004f;
@@ -134,6 +134,17 @@ namespace DriftPhysics
             Function.Call(Hash.DRAW_SPRITE_ARX_WITH_UV, GaugeTextures.Dict, Texture, 0.5f, 0.5f, Size, Size,
                 0f, 0f, Corner, Corner, 0f, 255, 255, 255, 1, 0);
             Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, DrawOrderDefault);
+        }
+
+        /// <summary>Debug, Direct3D 12: the add-on writes a few frames' draws to DriftPhysicsV-trace.txt beside the game. False without it.</summary>
+        public bool Trace()
+        {
+            if (!found)
+            {
+                return false;
+            }
+            view.Write(AtTraces, view.ReadInt32(AtTraces) + 1);
+            return true;
         }
 
         /// <summary>Debug: whether the add-on is there, where effects run, and its count of markers.</summary>

@@ -104,6 +104,9 @@ namespace DriftPhysics
         /// <summary>Debug: the add-on's state.</summary>
         public string MarkerReport() => "ReShade " + marker.Report();
 
+        /// <summary>Debug: writes a few frames' draws to a file; false without the add-on.</summary>
+        public bool TraceMarker() => marker.Trace();
+
         public void Dispose() => marker.Dispose();
 
         /// <summary>
