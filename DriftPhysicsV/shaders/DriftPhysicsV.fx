@@ -361,6 +361,12 @@ namespace DriftPhysicsV
     texture MeterLastTex { Width = 1; Height = 1; Format = R32F; };
     sampler MeterLast { Texture = MeterLastTex; MagFilter = POINT; MinFilter = POINT; };
 
+    // Flash debug's counts and last values; see PS_Flash.
+    texture FlashTex { Width = 3; Height = 1; Format = RGBA32F; };
+    sampler Flash { Texture = FlashTex; MagFilter = POINT; MinFilter = POINT; };
+    texture FlashLastTex { Width = 3; Height = 1; Format = RGBA32F; };
+    sampler FlashLast { Texture = FlashLastTex; MagFilter = POINT; MinFilter = POINT; };
+
     // HUD's areas, a texel each, read from the bridge once a frame.
     texture AreasTex { Width = 5; Height = 1; Format = RGBA32F; };
     sampler Areas { Texture = AreasTex; MagFilter = POINT; MinFilter = POINT; };
@@ -389,7 +395,20 @@ namespace DriftPhysicsV
     uniform float FarTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Dash cam night look"; ui_label = "Night far darkening full at depth"; > = 0.85;
     uniform float MoonFrom < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: brighter than"; ui_tooltip = "Lower if the moon looks dim, higher if moonlit clouds stand out."; > = 0.56;
     uniform float MoonTo < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "Moon"; ui_label = "Moon: whole from"; > = 0.72;
+    // Counts what can make the picture flash; and looks as if there were no depth.
+    uniform bool DebugFlash < ui_category = "Debug"; ui_label = "Flash debug"; ui_tooltip = "1: frames. 2: without the mod's values. 3: without depth. 4: the look jumped. 5: the sky's size jumped. 6: the picture's brightness jumped."; > = false;
+    uniform bool DebugNoDepth < ui_category = "Debug"; ui_label = "Without depth"; > = false;
     uniform bool DebugSky < ui_category = "Debug"; ui_label = "Sky debug"; > = false;
+    // In the looks, what's far away takes the sky's change by its distance, whole from HazeTo in ReShade's linearized depth, so
+    // haze over the sea and hills has no edge at the horizon. Sky debug tints it yellow.
+    uniform float HazeFrom < ui_type = "slider"; ui_min = 0.8; ui_max = 1.0; ui_step = 0.001; ui_category = "Horizon"; ui_label = "Haze as the sky from depth"; > = 0.95;
+    uniform float HazeTo < ui_type = "slider"; ui_min = 0.8; ui_max = 1.0; ui_step = 0.001; ui_category = "Horizon"; ui_label = "Haze as the sky whole at depth"; > = 0.985;
+#if __RENDERER__ >= 0xc000 && __RENDERER__ < 0x10000
+    // Direct3D 12, Enhanced: its picture is about a third darker than Legacy's, which the looks are made on.
+    uniform float EnhancedMatch < ui_type = "slider"; ui_min = 0.0; ui_max = 1.5; ui_category = "Enhanced"; ui_label = "Brighter before the looks"; ui_tooltip = "Higher for brighter shadows in the Palm City looks."; > = 1.0;
+#else
+    static const float EnhancedMatch = 0.0;
+#endif
     uniform float ScreenDriftScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Drift at speed"; ui_tooltip = "How fast drops move outward as you drive fast."; > = 1.0;
     uniform float ScreenPushScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Push in corners and slides"; ui_tooltip = "How fast drops move sideways."; > = 1.0;
     uniform float HudKeep < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "HUD"; ui_label = "Keep the HUD's colors"; ui_tooltip = "The HUD's text, lines, and solid panels are left out of the looks."; > = 1.0;
@@ -542,12 +561,28 @@ namespace DriftPhysicsV
     // Whether the depth buffer works: the bottom edge, the car or the road, isn't sky.
     bool DepthWorks()
     {
-        return !IsSky(float2(0.2, 0.97)) && !IsSky(float2(0.5, 0.97)) && !IsSky(float2(0.8, 0.97));
+        return !DebugNoDepth && !IsSky(float2(0.2, 0.97)) && !IsSky(float2(0.5, 0.97)) && !IsSky(float2(0.8, 0.97));
     }
 
     float Luma(float3 c)
     {
         return dot(c, float3(0.2126, 0.7152, 0.0722));
+    }
+
+    // Brightness at Legacy's level, from Enhanced's; black stays black.
+    float Matched(float x)
+    {
+        float lifted = 1.0 - pow(saturate(1.0 - x), 1.28) + 0.02 * (1.0 - x) * smoothstep(0.0, 0.05, x);
+        return EnhancedMatch > 0.0 ? lerp(x, lifted, EnhancedMatch) : x;
+    }
+
+    float3 Matched(float3 c)
+    {
+        // Vivid colors go by their brightest channel, so the drift effects, as bright as on Legacy, keep theirs.
+        float top = max(c.r, max(c.g, c.b));
+        float vivid = smoothstep(0.45, 0.8, (top - min(c.r, min(c.g, c.b))) / max(top, 0.001));
+        float bright = lerp(Luma(c), top, vivid);
+        return EnhancedMatch > 0.0 ? saturate(c * (Matched(bright) / max(bright, 0.001))) : c;
     }
 
     // Whether a pixel of the sky, of this luma, is the moon or a star, 0 to 1. Moonlit clouds are dimmer than the moon,
@@ -559,8 +594,9 @@ namespace DriftPhysicsV
         for (int k = 0; k < 8; k++)
         {
             float2 offset = float2(cos(k * 0.785398), sin(k * 0.785398)) * StarRing / float2(Aspect, 1.0);
-            around = max(around, Luma(tex2Dlod(s, float4(uv + offset, 0.0, 0.0)).rgb));
+            around = max(around, Matched(Luma(tex2Dlod(s, float4(uv + offset, 0.0, 0.0)).rgb)));
         }
+        luma = Matched(luma);
         return max(smoothstep(MoonFrom, max(MoonTo, MoonFrom + 0.01), luma), smoothstep(StarFrom, StarTo, luma - around));
     }
 
@@ -2117,6 +2153,86 @@ namespace DriftPhysicsV
         return float4(least, 0.0, 0.0, 0.0);
     }
 
+    float4 PS_KeepFlash(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        return tex2Dfetch(Flash, int2(pos.xy));
+    }
+
+    // Counts from Flash debug's turning on: frames, those without a bridge, and those without depth; then jumps of the look's
+    // strength, the sky's share, and the brightness; then their last values.
+    float4 PS_Flash(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+    {
+        if (!DebugFlash)
+        {
+            return float4(0.0, 0.0, 0.0, 0.0);
+        }
+        int k = int(pos.x);
+        float4 counts = tex2Dfetch(FlashLast, int2(0, 0));
+        float4 jumps = tex2Dfetch(FlashLast, int2(1, 0));
+        float4 last = tex2Dfetch(FlashLast, int2(2, 0));
+        bool ready = Ready();
+        bool depth = DepthWorks();
+        if (k == 0)
+        {
+            return counts + float4(1.0, ready ? 0.0 : 1.0, depth ? 0.0 : 1.0, 0.0);
+        }
+        float look = ready ? Share(FieldClearDay) + Share(FieldRainyDay) + Share(FieldNight) : 0.0;
+        float sky = 0.0;
+        float light = 0.0;
+        [loop]
+        for (int i = 0; i < 144; i++)
+        {
+            float2 at = (float2(i % 16, i / 16) + 0.5) / float2(16.0, 9.0);
+            sky += IsSky(at) ? 1.0 / 144.0 : 0.0;
+            light += Luma(tex2Dlod(ReShade::BackBuffer, float4(at, 0.0, 0.0)).rgb) / 144.0;
+        }
+        if (k == 1)
+        {
+            bool first = counts.x < 1.0;
+            return first ? jumps : jumps + float4(abs(look - last.x) > 0.1 ? 1.0 : 0.0, abs(sky - last.y) > 0.15 ? 1.0 : 0.0, abs(light - last.z) > 0.08 ? 1.0 : 0.0, 0.0);
+        }
+        return float4(look, sky, light, 0.0);
+    }
+
+    // A digit's cover at a place in its cell, 3 dots by 5.
+    bool Digit(int digit, int2 dot)
+    {
+        static const int Dots[10] = { 31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695 };
+        return all(dot >= 0) && dot.x < 3 && dot.y < 5 && ((Dots[digit] >> (14 - dot.x - 3 * dot.y)) & 1) != 0;
+    }
+
+    // Six rows of a number each, with the row's own in front, in the screen's top middle.
+    float3 FlashRows(int2 p, float3 color)
+    {
+        int size = max(2, BUFFER_HEIGHT / 360);
+        int2 cell = int2(4 * size, 7 * size);
+        int2 at = p - int2(BUFFER_WIDTH / 2 - 5 * cell.x, 8 * size);
+        if (any(at < 0) || at.x >= 10 * cell.x || at.y >= 6 * cell.y)
+        {
+            return color;
+        }
+        int row = at.y / cell.y;
+        int column = at.x / cell.x;
+        int2 dot = int2((at.x % cell.x) / size, (at.y % cell.y) / size - 1);
+        float4 values = tex2Dfetch(Flash, int2(row / 3, 0));
+        int value = int(row % 3 == 0 ? values.x : row % 3 == 1 ? values.y : values.z);
+        int digit = row + 1;
+        if (column > 0)
+        {
+            [unroll]
+            for (int i = 9; i > 1; i--)
+            {
+                if (column == i)
+                {
+                    digit = value % 10;
+                }
+                value /= 10;
+            }
+        }
+        bool lit = column != 1 && Digit(digit, dot);
+        return lit ? (column == 0 ? float3(1.0, 0.8, 0.2) : float3(1.0, 1.0, 1.0)) : color * 0.2;
+    }
+
     float4 PS_KeepMeter(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     {
         return tex2Dfetch(Meter, int2(0, 0));
@@ -2133,7 +2249,7 @@ namespace DriftPhysicsV
         [loop]
         for (int i = 0; i < 144; i++)
         {
-            sum += Luma(tex2Dlod(Lens, float4((float2(i % 16, i / 16) + 0.5) / float2(16.0, 9.0), 0.0, 0.0)).rgb);
+            sum += Matched(Luma(tex2Dlod(Lens, float4((float2(i % 16, i / 16) + 0.5) / float2(16.0, 9.0), 0.0, 0.0)).rgb));
         }
         float now = max(sum / 144.0, 0.001);
         float last = tex2Dfetch(MeterLast, int2(0, 0)).x;
@@ -2199,7 +2315,9 @@ namespace DriftPhysicsV
         float luma = Luma(c);
         // Vivid colors go by their brightest channel, so red paint and lamps, low in luma, aren't darkened.
         float bright = lerp(luma, max(c.r, max(c.g, c.b)), smoothstep(0.45, 0.8, hs.y));
-        float orange = smoothstep(14.0, 26.0, hs.x) * (1.0 - smoothstep(62.0, 80.0, hs.x)) * (1.0 - smoothstep(st.keepFrom, st.keepTo, hs.y));
+        // Enhanced's street lights are a stronger orange; yellower colors, such as the drift effects', aren't.
+        float keep = EnhancedMatch > 0.0 && st.look == LookNight ? 0.16 * (1.0 - smoothstep(34.0, 42.0, hs.x)) : 0.0;
+        float orange = smoothstep(14.0, 26.0, hs.x) * (1.0 - smoothstep(62.0, 80.0, hs.x)) * (1.0 - smoothstep(st.keepFrom + keep, st.keepTo + keep, hs.y));
         float green = smoothstep(62.0, 85.0, hs.x) * (1.0 - smoothstep(150.0, 175.0, hs.x));
         c = lerp(luma, c, st.saturation * lerp(1.0, st.orange, orange) * lerp(1.0, st.green, green));
         float x = bright * st.brightness;
@@ -2277,8 +2395,9 @@ namespace DriftPhysicsV
     }
 
     // Night: orange light white, shadows blue-violet, and lit roads cyan-white. The sky is teal under rain clouds and near
-    // black without, aside from the moon and stars; far hills are darkened with it, aside from their lights.
-    float3 NightTime(float3 color, float2 uv, float sky, float far)
+    // black without, aside from the moon and stars; far hills are darkened with it, aside from their lights. own is the
+    // frame's own brightness there.
+    float3 NightTime(float3 color, float own, float2 uv, float sky, float far)
     {
         float clouds = Share(FieldNightClouds);
         Style st;
@@ -2301,7 +2420,7 @@ namespace DriftPhysicsV
         float dark = 0.0;
         if (sky > 0.0 && clouds < 1.0)
         {
-            dark = NightSkyDark * sky * (1.0 - SkyLight(Lens, uv, before));
+            dark = NightSkyDark * sky * (1.0 - SkyLight(Lens, uv, own));
         }
         dark += NightHillsDark * far * (1.0 - smoothstep(FarKeepFrom, FarKeepTo, before));
         return Finished(c * (1.0 - dark * (1.0 - clouds)), uv, NightCorners);
@@ -2334,8 +2453,14 @@ namespace DriftPhysicsV
             // Vivid parts over the sky, such as the HUD's bars and neon, are left out.
             float plain = 1.0 - smoothstep(0.55, 0.75, HueSaturation(color).y) * smoothstep(0.18, 0.32, max(color.r, max(color.g, color.b)));
             float cover = SkyCover(at);
-            sky = cover * plain;
-            far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(at)) * (1.0 - cover) * plain;
+            float depth = ReShade::GetLinearizedDepth(at);
+            float haze = smoothstep(HazeFrom, max(HazeTo, HazeFrom + 0.001), depth);
+            sky = max(cover, haze) * plain;
+            far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), depth) * (1.0 - max(cover, haze)) * plain;
+            if (DebugSky)
+            {
+                return lerp(color, cover > 0.0 ? float3(1.0, 0.0, 1.0) : float3(1.0, 1.0, 0.0), 0.5 * max(cover, haze));
+            }
         }
         // The HUD's bright parts, and its solid panels, keep their colors. Its shadows take the look, and so does orange
         // light seen through it. By day, sky between letters is bright too, up to about 0.95, so over it only what is
@@ -2347,17 +2472,18 @@ namespace DriftPhysicsV
         float hud = HudAt(uv) * bright * (1.0 - orange);
         hud = HudKeep * max(hud, inside ? PanelAt(at) : 0.0);
         float3 looked = color * (1.0 - whole);
+        float3 matched = Matched(color);
         if (share.x > 0.0)
         {
-            looked += ClearDay(color, uv, sky) * share.x;
+            looked += ClearDay(matched, uv, sky) * share.x;
         }
         if (share.y > 0.0)
         {
-            looked += RainyDay(color, uv, sky) * share.y;
+            looked += RainyDay(matched, uv, sky) * share.y;
         }
         if (share.z > 0.0)
         {
-            looked += NightTime(color, uv, sky, far) * share.z;
+            looked += NightTime(matched, Luma(color), uv, sky, far) * share.z;
         }
         if ((Field(FieldLookFlags) & LookFadedBlacks) != 0)
         {
@@ -2397,6 +2523,10 @@ namespace DriftPhysicsV
         if ((flags & FlagTestBridge) != 0)
         {
             color = Bars(pos.xy, color);
+        }
+        if (DebugFlash)
+        {
+            color = FlashRows(int2(pos.xy), color);
         }
         return float4(color, 1.0);
     }
@@ -2444,6 +2574,18 @@ namespace DriftPhysicsV
             VertexShader = PostProcessVS;
             PixelShader = PS_HudNarrow;
             RenderTarget = HudTex;
+        }
+        pass KeepFlash
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_KeepFlash;
+            RenderTarget = FlashLastTex;
+        }
+        pass Flash
+        {
+            VertexShader = PostProcessVS;
+            PixelShader = PS_Flash;
+            RenderTarget = FlashTex;
         }
         pass KeepMeter
         {
