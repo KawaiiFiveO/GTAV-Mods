@@ -773,11 +773,11 @@ namespace DriftPhysics
             // take's speed, so a paused replay isn't parked.
             bool near = own != null && !replay.LayersOnly;
             float speed = own == null ? 0f : replay.TakeSpeed ?? own.Speed;
-            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, speed, near, tail, chase, chasePull);
+            float level = auraTrigger.Update(dt, own != null, drifting, hasCar && nitro.Firing, speed, near, tail, chase, chasePull, driftBoost.Player.Left);
             if ((auraFx.On || auraTrigger.Always) && auraFx.Readout && !auraFx.Test)
             {
                 string layers = replay.LayerAuraReadout();
-                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tandem {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   pass {auraTrigger.PassLevel:F0}   chain {auraTrigger.ChainLevel:F2}"
+                auraFx.Info = $"combo {auraTrigger.ComboLevel:F2}   boost {auraTrigger.BoostLevel:F2}   parked {auraTrigger.ParkedLevel:F0}   tandem {auraTrigger.TailLevel:F2}   chase {auraTrigger.ChaseLevel:F2}   pass {auraTrigger.PassLevel:F0}   chain {auraTrigger.ChainLevel:F2}"
                     + (layers != null ? "~n~" + layers : "");
             }
             else
@@ -1233,6 +1233,8 @@ namespace DriftPhysics
             m.AddChoice("Paint light", "Lights around the car: 1 above the roof, 2 at the sides, 3 at the sides and rear, 4 at the sides, front, and rear.",
                 new[] { "Off", "1", "2", "3", "4" }, () => auraFx.Lights, i => Save("Aura", "PaintLights", (auraFx.Lights = i).ToString(CultureInfo.InvariantCulture)));
             m.AddToggle("Combo", "Nitro during a drift or just after it.", () => auraTrigger.Combo, on => Save("Aura", "Combo", auraTrigger.Combo = on));
+            m.AddToggle("Drift boost", "A faint aura during drift boost, brighter and longer after longer drifts. Needs Drift boost on, in the Physics menu.",
+                () => auraTrigger.Boost, on => Save("Aura", "DriftBoost", auraTrigger.Boost = on));
             m.AddToggle("Parked", "Now and then while parked, with the player in the car or near it.", () => auraTrigger.Parked, on => Save("Aura", "Parked", auraTrigger.Parked = on));
             m.AddToggle("Tandem", "Drifting close behind a drifting replay car.", () => auraTrigger.Tailing, on => Save("Aura", "Tandem", auraTrigger.Tailing = on));
             m.AddToggle("Chase", "Close behind any car, at high speed.", () => auraTrigger.Chase, on => Save("Aura", "Chase", auraTrigger.Chase = on));

@@ -72,6 +72,49 @@ namespace DriftPhysics.Tests
             Assert.Equal(0f, Run(t, 0.4f));
         }
 
+        /// <summary>Runs a drift boost of a strength, full for 0.95 s and then fading for 0.75 s; returns its highest level and the time it shows, s.</summary>
+        static (float Level, float Time) Boost(AuraTrigger t, float strength, float seconds = 1.7f)
+        {
+            float most = 0f, shown = 0f;
+            for (float s = 0f; s < seconds; s += Dt)
+            {
+                float level = t.Update(Dt, true, false, false, 20f, true, 0f, boost: strength * Math.Min(1f, (1.7f - s) / 0.75f));
+                most = Math.Max(most, level);
+                shown += level > 0f ? Dt : 0f;
+            }
+            return (most, shown);
+        }
+
+        [Fact]
+        public void DriftBoostShowsWeakerAndShorterForAWeakerBoost()
+        {
+            var last = (Level: 0f, Time: 0f);
+            foreach (float strength in new[] { 0.1f, 0.4f, 0.7f, 1f })
+            {
+                var now = Boost(new AuraTrigger(new Random(1)), strength);
+                Assert.True(now.Level > last.Level && now.Time > last.Time, $"{now} at {strength}, after {last}");
+                last = now;
+            }
+            Assert.Equal(new AuraTrigger(new Random(1)).BoostMost, last.Level, 3);
+        }
+
+        [Fact]
+        public void DriftBoostFadesAndEndsWithTheBoost()
+        {
+            var t = new AuraTrigger(new Random(1));
+            Boost(t, 1f, 1.4f);
+            Assert.InRange(t.BoostLevel, 0.001f, 0.99f * t.BoostMost);
+            Assert.Equal(0f, Run(t, Dt));
+            // The next one starts over.
+            Assert.Equal(t.BoostMost, Boost(t, 1f).Level, 3);
+        }
+
+        [Fact]
+        public void DriftBoostCanBeTurnedOff()
+        {
+            Assert.Equal(0f, Boost(new AuraTrigger(new Random(1)) { Boost = false }, 1f).Level);
+        }
+
         [Fact]
         public void ParkedShowsAfterItsWaitAndEndsWhenTheCarMoves()
         {

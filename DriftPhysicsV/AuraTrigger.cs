@@ -7,14 +7,16 @@ using GTA.Math;
 namespace DriftPhysics
 {
     /// <summary>
-    /// When a car's aura shows, and how strongly, 0 to 1: a nitro combo after a drift, at random while parked, while
-    /// tailing another car in a drift, while chasing any car at high speed, briefly after passing a fast car, and at random
-    /// after a chain of drifts. The highest level of those on wins.
+    /// When a car's aura shows, and how strongly, 0 to 1: a nitro combo after a drift, during drift boost, at random while
+    /// parked, while tailing another car in a drift, while chasing any car at high speed, briefly after passing a fast car,
+    /// and at random after a chain of drifts. The highest level of those on wins.
     /// </summary>
     sealed class AuraTrigger
     {
         /// <summary>A drift's length that gives a combo full level, s; and a combo's least level.</summary>
         public const float FullDrift = 5f, ComboLeast = 0.5f;
+        /// <summary>Drift boost's least shares of BoostMost and BoostShow; both rise to 1 at full strength.</summary>
+        public const float BoostLeast = 0.5f, BoostLeastTime = 0.35f;
         /// <summary>Speed below which a car counts as parked, m/s.</summary>
         public const float ParkedSpeed = 0.5f;
         /// <summary>Tailing's level: full this close, m, falling to TailLeast at TailGap; and how long it holds after, s.</summary>
@@ -22,7 +24,7 @@ namespace DriftPhysics
         /// <summary>How far ahead, then behind, a passed car's middle is from the car's, m, along its travel.</summary>
         public const float PassClear = 1f;
 
-        public bool Combo = true, Parked = true, Tailing = true, Chase = true, Pass = true, Chains = true;
+        public bool Combo = true, Boost = true, Parked = true, Tailing = true, Chase = true, Pass = true, Chains = true;
         /// <summary>Full level, whatever the triggers; not saved.</summary>
         public bool Always;
         /// <summary>The player on foot within this distance of their last car, m, keeps its aura and its parked trigger.</summary>
@@ -38,6 +40,8 @@ namespace DriftPhysics
         public float ChasePullAway = 3f / 3.6f, ChaseFade = 1.5f;
         /// <summary>Time after a drift ends in which nitro still makes a combo, and how long the combo holds after nitro, s.</summary>
         public float ComboWindow = 2f, ComboHold = 1f;
+        /// <summary>Drift boost at full strength: the aura's level, and the time it shows, s; it goes out with the boost in any case.</summary>
+        public float BoostMost = 0.25f, BoostShow = 1.7f;
         /// <summary>Wait before the aura shows while parked, and how long it shows, s, each random between the two.</summary>
         public float ParkedWaitMin = 10f, ParkedWaitMax = 30f, ParkedShowMin = 6f, ParkedShowMax = 10f;
         /// <summary>Gap behind another car, m, from its rear to the car's front, within which tailing counts.</summary>
@@ -55,6 +59,8 @@ namespace DriftPhysics
         // after nitro.
         float driftTime, sinceDrift = float.MaxValue, comboLevel, comboLeft;
         bool wasDrifting;
+        // Drift boost: its strength at the start, 0 with none, and the time since; and its level now.
+        float boostStrength, boostTime, boostLevel;
         // Parked: time still, when it next shows, and its time left showing.
         float stillTime, parkedAt, parkedLeft;
         // Drift chains: the chain's drifting so far, the break since its last drift, and the level shown and its time left.
@@ -77,8 +83,9 @@ namespace DriftPhysics
             parkedAt = Between(ParkedWaitMin, ParkedWaitMax);
         }
 
-        /// <summary>The combo's level now, the parked trigger's, and tailing's; for the test readout.</summary>
+        /// <summary>Each trigger's level now, for the test readout.</summary>
         public float ComboLevel => comboLeft > 0f ? comboLevel : 0f;
+        public float BoostLevel => boostLevel;
         public float ParkedLevel => parkedLeft > 0f ? 1f : 0f;
         public float TailLevel => tailLeft > 0f ? tailLevel : 0f;
         public float ChaseLevel => chaseLeft > 0f ? chaseLevel * chaseShare : 0f;
@@ -92,6 +99,9 @@ namespace DriftPhysics
         public void Load(IniFile ini)
         {
             Combo = ini.GetValue("Aura", "Combo", true);
+            Boost = ini.GetValue("Aura", "DriftBoost", true);
+            BoostMost = Math.Max(0f, Math.Min(1f, ini.GetValue("Aura", "BoostLevel", 0.25f)));
+            BoostShow = Math.Max(0.5f, ini.GetValue("Aura", "BoostShow", 1.7f));
             Parked = ini.GetValue("Aura", "Parked", true);
             Tailing = ini.GetValue("Aura", "Tandem", true);
             Chase = ini.GetValue("Aura", "Chase", true);
@@ -127,6 +137,9 @@ namespace DriftPhysics
         public void Follow(AuraTrigger player)
         {
             Combo = player.Combo;
+            Boost = player.Boost;
+            BoostMost = player.BoostMost;
+            BoostShow = player.BoostShow;
             Parked = player.Parked;
             Tailing = player.Tailing;
             Chase = player.Chase;
@@ -160,10 +173,12 @@ namespace DriftPhysics
         /// <summary>
         /// One frame: present when there's a car; its drifting, nitro firing, and speed, m/s; near when the player is in it
         /// or close by; tail, this frame's tailing level from TailLevelOf, 0 when not tailing; chase, this frame's chase
-        /// level from ChaseLevelOf; and chasePull, how fast that lead pulls away, m/s, from PullOf. Returns the level.
+        /// level from ChaseLevelOf; chasePull, how fast that lead pulls away, m/s, from PullOf; and boost, the drift boost left,
+        /// 0 to 1. Returns the level.
         /// </summary>
-        public float Update(float dt, bool present, bool drifting, bool firing, float speed, bool near, float tail, float chase = 0f, float chasePull = 0f)
+        public float Update(float dt, bool present, bool drifting, bool firing, float speed, bool near, float tail, float chase = 0f, float chasePull = 0f, float boost = 0f)
         {
+            UpdateBoost(dt, present ? boost : 0f);
             UpdateCombo(dt, present && drifting, present && firing);
             UpdateChain(dt, present && drifting);
             UpdateParked(dt, present && near && speed < ParkedSpeed);
@@ -195,6 +210,10 @@ namespace DriftPhysics
             {
                 level = Math.Max(level, ComboLevel);
             }
+            if (Boost)
+            {
+                level = Math.Max(level, BoostLevel);
+            }
             if (Parked)
             {
                 level = Math.Max(level, ParkedLevel);
@@ -216,6 +235,23 @@ namespace DriftPhysics
                 level = Math.Max(level, ChainLevel);
             }
             return level;
+        }
+
+        /// <summary>Drift boost's level: weaker and shorter for a weaker boost, and falling with it as it fades.</summary>
+        void UpdateBoost(float dt, float left)
+        {
+            if (left <= 0f)
+            {
+                boostStrength = boostTime = boostLevel = 0f;
+                return;
+            }
+            if (boostStrength <= 0f)
+            {
+                boostStrength = Math.Min(1f, left);
+            }
+            boostTime += dt;
+            bool shows = boostTime <= BoostShow * (BoostLeastTime + (1f - BoostLeastTime) * boostStrength);
+            boostLevel = shows ? BoostMost * (BoostLeast + (1f - BoostLeast) * boostStrength) * Math.Min(1f, left / boostStrength) : 0f;
         }
 
         void UpdateChain(float dt, bool drifting)
