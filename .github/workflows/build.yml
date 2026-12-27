@@ -43,6 +43,9 @@ jobs:
       - name: Build DriftPhysicsV
         run: dotnet build DriftPhysicsV -c Release -warnaserror -p:GameDir="${{ env.GAME_DIR }}" -p:Version=${{ env.VERSION }}
 
+      - name: Build the ReShade add-on
+        run: python reshade-addon/build.py ${{ env.VERSION }}
+
       # Same version as the build; another rebuilds DriftPhysicsV.dll before packaging. Warnings fail the tests' build too, and
       # a test still running after 60 s fails the run.
       - name: Test

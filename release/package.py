@@ -5,9 +5,10 @@ usage: package.py <version> <out_dir>
 Run from the repo root after building:
 
     dotnet build DriftPhysicsV -c Release
+    python reshade-addon/build.py
 
 Writes DriftPhysicsV-<version>.zip for Legacy and DriftPhysicsV-Enhanced-<version>.zip, with the same DriftPhysicsV, INI,
-LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, dlcpack, ReShade shader, and licenses. Each has its edition's
+LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, dlcpack, ReShade shader and add-on, and licenses. Each has its edition's
 install guide, and gauge textures, DriftFX textures, and brake lights, when present. {version} in the guide is replaced with the version.
 """
 import argparse
@@ -43,7 +44,9 @@ def main():
         "scripts/LemonUI.SHVDN3.dll": "DriftPhysicsV/bin/Release/LemonUI.SHVDN3.dll",
         "Optional/Surface grip/materials.dat": "DriftPhysicsV/materials/materials.dat",
         "Optional/Dlcpack/driftphysicsv/dlc.rpf": "DriftPhysicsV/dlcpack/dlc.rpf",
-        "Optional/ReShade/DashCam.fx": "DriftPhysicsV/shaders/DashCam.fx",
+        "Optional/ReShade/DriftPhysicsV.fx": "DriftPhysicsV/shaders/DriftPhysicsV.fx",
+        "Optional/ReShade/DriftPhysicsV.addon64": "reshade-addon/bin/DriftPhysicsV.addon64",
+        "Licenses/ReShade.txt": "release/licenses/ReShade.txt",
         "Licenses/DriftPhysicsV.txt": "LICENSE.txt",
         "Licenses/LemonUI.txt": "release/licenses/LemonUI.txt",
     }
@@ -52,6 +55,9 @@ def main():
         raise SystemExit("no sounds in DriftPhysicsV/sounds/; run DriftPhysicsV/sounds/build_sounds.py")
     for path in sounds:
         shared["scripts/DriftPhysics/sounds/" + os.path.basename(path)] = os.path.relpath(path, ROOT)
+
+    if not os.path.isfile(os.path.join(ROOT, "reshade-addon/bin/DriftPhysicsV.addon64")):
+        raise SystemExit("no ReShade add-on; run reshade-addon/build.py")
 
     os.makedirs(out_dir, exist_ok=True)
     for edition, guide, folder in EDITIONS:
