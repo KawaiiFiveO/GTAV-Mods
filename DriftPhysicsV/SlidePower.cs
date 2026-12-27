@@ -76,6 +76,8 @@ namespace DriftPhysics
         public float Nitro = 1f, Total = 1f;
         /// <summary>Torque multiplier added by an Adaptive mode kick; set by the script each frame.</summary>
         public float Kick;
+        /// <summary>Drift boost's torque, a floor for what slide power adds; set by the script each frame.</summary>
+        public float DriftBoost;
         /// <summary>
         /// Whether Realistic power is on the player's car; its torque share, which multiplies the rest, its boost, and the
         /// degrees added to the slide angles; set by the script each frame.
@@ -149,12 +151,19 @@ namespace DriftPhysics
             {
                 Player.Multiplier = 1f;
             }
-            Total = Math.Min(MaxTorqueMultiplier, Power * (1f + (Nitro - 1f) + (Player.Multiplier - 1f) + Kick * PowerScale));
+            Total = Combine(Player.Multiplier);
             if (Total != 1f)
             {
                 state.Vehicle.EngineTorqueMultiplier = Total;
             }
         }
+
+        /// <summary>
+        /// Torque multiplier from slide power's, already scaled by PowerScale, with nitro, the kick, drift boost, and Realistic
+        /// power.
+        /// </summary>
+        internal float Combine(float slide) => Math.Min(MaxTorqueMultiplier,
+            Power * (1f + (Nitro - 1f) + Math.Max(slide - 1f, DriftBoost * PowerScale) + Kick * PowerScale));
 
         /// <summary>Applies slide power to cars driven by NPCs within NpcRange of the player.</summary>
         public void UpdateNpcs(Vehicle playerCar)

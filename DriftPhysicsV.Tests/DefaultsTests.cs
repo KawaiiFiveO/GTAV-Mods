@@ -30,6 +30,7 @@ namespace DriftPhysics.Tests
             ["BackfireTrigger"] = c => Loaded(new BackfireTrigger(new Random(1)), m => m.Load(c.Ini)),
             ["CarCamera"] = c => Loaded(new CarCamera(), m => m.Load(c.Ini)),
             ["DriftAssist"] = c => Loaded(new DriftAssist(), m => m.Load(c.Ini, true)),
+            ["DriftBoost"] = c => Loaded(new DriftBoost(), m => m.Load(c.Ini)),
             ["DriftDetector"] = c => Loaded(new DriftDetector(), m => m.Load(c.Ini)),
             ["DriftFx"] = c => Loaded(new DriftFx(), m => m.Load(c.Ini)),
             ["DriftSet"] = c => Loaded(new DriftSet(), m => m.Load(c.Ini)),

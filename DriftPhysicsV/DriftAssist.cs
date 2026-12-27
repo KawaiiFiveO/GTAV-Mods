@@ -206,11 +206,7 @@ namespace DriftPhysics
                 float turn = loss * strength * s.MomentumTurn * fast * MathUtil.Ramp(counter, TurnFadeInput, TurnOffInput, 1f, 0f);
                 turn = Math.Min(turn, MaxTurnAccel * dt);
 
-                // Up × velocity points to the left of travel, toward the nose while slip > 0. Scaled back to the same speed,
-                // so turning adds none.
-                Vector3 velocity = state.Velocity;
-                Vector3 turned = velocity + Vector3.Cross(state.Up, velocity) * (Math.Sign(state.SlipAngle) * turn / speed);
-                state.Velocity = turned * ((speed + refund) / turned.Length());
+                state.TurnTravel(turn, speed + refund);
                 speed += refund;
                 Player.Momentum = dt > 0f ? refund / dt : 0f;
                 Player.MomentumTurn = dt > 0f ? turn / dt : 0f;

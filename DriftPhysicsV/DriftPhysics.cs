@@ -35,6 +35,7 @@ namespace DriftPhysics
         readonly DriftAssist driftAssist = new DriftAssist();
         readonly StabilityAssist stabilityAssist = new StabilityAssist();
         readonly DriftSet driftSet = new DriftSet();
+        readonly DriftBoost driftBoost = new DriftBoost();
         readonly AdaptiveMode adaptiveMode = new AdaptiveMode();
         DriveMode mode = DriveMode.Adaptive;
         int modeVehicle;
@@ -190,6 +191,7 @@ namespace DriftPhysics
             stabilityAssist.Load(config.Ini);
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
+            driftBoost.Load(config.Ini);
             driftDetector.Load(config.Ini);
             nearMissDetector.Load(config.Ini);
             airDetector.Load(config.Ini);
@@ -290,6 +292,8 @@ namespace DriftPhysics
             slidePower.NitroInput = nitro.Multiplier;
             slidePower.NitroInDrift = nitro.InDrift;
             realisticPower.Update(state, slidePower, physics && state.Vehicle.Driver == Game.Player.Character);
+            driftBoost.Update(state, physics && (mode == DriveMode.Drift || mode == DriveMode.Adaptive));
+            slidePower.DriftBoost = driftBoost.Player.Torque;
             slidePower.UpdatePlayer(state, physics);
             if (!physics && nitro.Firing)
             {
@@ -370,7 +374,7 @@ namespace DriftPhysics
             telemetry.EngineBrake = manual.EngineBrake;
             telemetry.GearTop = manual.GearTop;
             telemetry.AdaptiveTrigger = mode != DriveMode.Adaptive ? "" : adaptiveMode.Drifting ? adaptiveMode.Trigger : adaptiveMode.Kicking ? "kick" : adaptiveMode.Armed ? "armed" : "";
-            telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, nitro, config, hasCar);
+            telemetry.Update(state, slidePower, yawAssist, steeringAssist, driftAssist, airControl, stabilityAssist, driftSet, driftBoost, nitro, config, hasCar);
             UpdateBackfire(hasCar);
             // Before the nitro flames, which are particles on the car too.
             driftFx.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, nitro.Firing, testMenu.Visible);
@@ -579,7 +583,7 @@ namespace DriftPhysics
             AddReplayItems(m.AddMenu("Replay", "Record your driving and play it back, for Car Camera shots.",
                 () => replay.Recording ? "Recording" : replay.Playing ? "Playing" : ""));
             AddReShadeItems(m.AddMenu("ReShade", "Effects drawn by ReShade.", () => shaderBridge.On));
-            AddPhysicsItems(m.AddMenu("Physics", "Preset, power, and switches for each part of the driving physics. The switches aren't saved: all are on when the game starts."));
+            AddPhysicsItems(m.AddMenu("Physics", "Preset, power, drift boost, and switches for each part of the driving physics. Switches from Slide power down aren't saved: all are on when the game starts."));
             if (config.Debug)
             {
                 AddDebugItems(m.AddMenu("Debug", "Logs, handling dumps and edits, and tests."));
@@ -619,6 +623,7 @@ namespace DriftPhysics
             AddAuraTestItems(m.AddMenu("Aura test", "Tests for drawing the aura. Not saved."));
             AddBackfireTestItems(m.AddMenu("Backfire test", "Tests for exhaust flames and their sounds. Not saved."));
             AddWeightTestItems(m.AddMenu("Weight test", "Tests for the Heavy preset and Realistic power. Not saved."));
+            AddDriftBoostTestItems(m.AddMenu("Drift boost test", "Tests for drift boost. Not saved."));
             m.AddAction(() => "Gearbox state", "Shows whether manual transmission's hold on the game's gearbox is active, and the game code it found.",
                 () => Notify(manual.Report()), false);
             m.AddAction(() => "Dump game code", "Writes the game executable's memory to a file.", DumpGameCode, false);
@@ -841,6 +846,14 @@ namespace DriftPhysics
                 () => Math.Max(0, Array.IndexOf(TestTurbos, weight.TestTurbo)), i => weight.TestTurbo = TestTurbos[i]);
         }
 
+        void AddDriftBoostTestItems(DriftMenu m)
+        {
+            m.AddChoice("Test torque", "Torque added after a full drift, in place of the car's setting.", TestBoostTorques.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestBoostTorques, driftBoost.TestTorque)), i => driftBoost.TestTorque = TestBoostTorques[i]);
+            m.AddChoice("Test pull", "Pull toward the nose while the car straightens, m/s2, in place of the car's setting.", TestPulls.Select(BlurChoice).ToArray(),
+                () => Math.Max(0, Array.IndexOf(TestPulls, driftBoost.TestPull)), i => driftBoost.TestPull = TestPulls[i]);
+        }
+
         /// <summary>The player's vehicle while they drive it; else null.</summary>
         static Vehicle PlayerCar()
         {
@@ -861,6 +874,9 @@ namespace DriftPhysics
         static readonly float[] TestBrakes = { float.NaN, 0.1f, 0.12f, 0.15f, 0.18f, 0.2f, 0.25f };
         static readonly float[] TestClutches = { float.NaN, 0.25f, 0.5f, 0.75f };
         static readonly float[] TestTurbos = { float.NaN, -1f, 0f, 0.5f, 1f };
+        /// <summary>Drift boost tests' values; NaN is off.</summary>
+        static readonly float[] TestBoostTorques = { float.NaN, 0f, 0.5f, 1f, 1.5f };
+        static readonly float[] TestPulls = { float.NaN, 0f, 5f, 10f };
 
         /// <summary>LookChoice's names in the menu.</summary>
         static readonly string[] LookNames = { "Off", "Palm City (Auto)", "Palm City (Clear day)", "Palm City (Rainy day)", "Palm City (Night)" };
@@ -888,6 +904,8 @@ namespace DriftPhysics
                 () => (int)weight.Preset, i => Save("Weight", "Preset", (weight.Preset = (WeightPreset)i).ToString()));
             m.AddChoice("Power", "Realistic: engines pull by revs, and turbos build boost.", new[] { "Normal", "Realistic" },
                 () => realisticPower.On ? 1 : 0, i => Save("Power", "Realistic", realisticPower.On = i == 1));
+            m.AddToggle("Drift boost", "Extra torque for a moment after a drift, and a quicker exit, with the throttle held. In Drift and Adaptive modes.",
+                () => driftBoost.On, on => Save("DriftBoost", "Enabled", driftBoost.On = on));
             m.AddToggle("Slide power", "Extra engine torque while sliding.", () => slidePower.On, SetSlidePower);
             m.AddToggle("Yaw assist", "Rotation damping and alignment toward the front wheels.", () => yawAssist.On, SetYawAssist);
             m.AddToggle("Steering assist", "Steering lock against speed, and countersteer lock.", () => steeringAssist.On, SetSteeringAssist);
@@ -1591,6 +1609,7 @@ namespace DriftPhysics
                     driftFx.StopTests();
                     auraFx.Test = auraFx.Readout = false;
                     testNitroFlame = backfireReadout = false;
+                    driftBoost.TestTorque = driftBoost.TestPull = float.NaN;
                 }
                 // The debug switch adds or removes menu items.
                 RebuildMenu();

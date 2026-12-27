@@ -70,11 +70,11 @@ namespace DriftPhysics
             gauge = new Gauge(audio);
         }
 
-        public void Update(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro, Config config, bool hasCar)
+        public void Update(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, DriftBoost boost, Nitro nitro, Config config, bool hasCar)
         {
             if (log != null && hasCar)
             {
-                WriteRow(s, power, yaw, steering, drift, air, stability, driftSet, nitro);
+                WriteRow(s, power, yaw, steering, drift, air, stability, driftSet, boost, nitro);
             }
             gauge.Probe();
             if (Overlay == OverlayMode.Gauge && gauge.Textures == GaugeTexturesState.Missing)
@@ -97,16 +97,16 @@ namespace DriftPhysics
                 hud.Scale = config.MinimalScale;
                 hud.Mph = config.SpeedMph;
                 // Realistic power's boost, else the game's.
-                float boost = !hasCar || !s.TurboInstalled ? float.NaN : power.Realistic ? power.Boost : s.Turbo;
-                hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar, boost);
+                float turbo = !hasCar || !s.TurboInstalled ? float.NaN : power.Realistic ? power.Boost : s.Turbo;
+                hud.Draw(s, ModeName, AdaptiveTrigger, nitro.Firing, hasCar, turbo);
             }
             else if (!Hidden && Overlay == OverlayMode.Full)
             {
-                DrawOverlay(s, power, yaw, steering, drift, air, stability, driftSet, nitro, config, hasCar);
+                DrawOverlay(s, power, yaw, steering, drift, air, stability, driftSet, boost, nitro, config, hasCar);
             }
         }
 
-        void DrawOverlay(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro, Config config, bool hasCar)
+        void DrawOverlay(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, DriftBoost boost, Nitro nitro, Config config, bool hasCar)
         {
             text.Clear();
             text.Add("DriftPhysicsV telemetry" + (log != null ? $"  ~r~REC~w~ mark {mark} {label}" : ""));
@@ -140,6 +140,8 @@ namespace DriftPhysics
                 text.Add((power.On ? "Slide power" : "Slide power ~y~off~w~")
                     + $"  angle {p.Angle:F1}  speed x{p.SpeedFactor:F2}  angle x{p.AngleFactor:F2}  = {p.Multiplier:F2}");
                 text.Add($"Torque  nitro {power.Nitro:F2}  total {power.Total:F2}");
+                DriftBoostResult db = boost.Player;
+                text.Add((boost.On ? "Drift boost" : "Drift boost ~y~off~w~") + $"  charge {db.Charge:F2}  torque +{db.Torque:F2}  pull {db.Pull:F1} m/s2");
                 if (nitro.Vehicle != null)
                 {
                     text.Add($"Nitro  level {nitro.Level:F2}"
@@ -260,7 +262,7 @@ namespace DriftPhysics
                 "cs_on", "cs_latch", "cs_counter", "cs_lock", "cs_base_lock", "cs_target", "cs_correction", "cs_front_slip", "cs_slip_cap",
                 "da_on", "da_active", "da_class", "da_grip_input", "da_grip_factor", "da_yaw_damp_rate", "da_momentum", "da_momentum_turn",
                 "air_on", "air_active", "air_removed_pitch", "air_removed_roll", "air_removed_yaw",
-                "mode", "drift_blend", "adaptive_trigger", "sa_active", "sa_pulse", "sa_grip_factor", "gb_front_factor", "edge_trim", "edge_limit", "edge_damp_rate", "edge_fade", "ds_active", "ds_drive_bias_front", "df_factor", "rain_level", "power", "power_boost", "police_bump_fix", "next_gear", "clutch", "manual_gear", "rev_cut", "rev_match", "engine_brake", "gear_top", "nitro_buttons", "nitro_pad", "pad_last", "aim_held", "aim_game", "driveby",
+                "mode", "drift_blend", "adaptive_trigger", "sa_active", "sa_pulse", "sa_grip_factor", "gb_front_factor", "edge_trim", "edge_limit", "edge_damp_rate", "edge_fade", "ds_active", "ds_drive_bias_front", "df_factor", "rain_level", "power", "power_boost", "police_bump_fix", "next_gear", "clutch", "manual_gear", "rev_cut", "rev_match", "engine_brake", "gear_top", "nitro_buttons", "nitro_pad", "pad_last", "aim_held", "aim_game", "driveby", "boost_charge", "boost_torque", "boost_pull",
             };
             foreach (string w in VehicleState.WheelNames)
             {
@@ -294,7 +296,7 @@ namespace DriftPhysics
         public int CurrentMark => mark;
         public string CurrentLabel => label;
 
-        void WriteRow(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, Nitro nitro)
+        void WriteRow(VehicleState s, SlidePower power, YawAssist yaw, SteeringAssist steering, DriftAssist drift, AirControl air, StabilityAssist stability, DriftSet driftSet, DriftBoost boost, Nitro nitro)
         {
             Vehicle v = s.Vehicle;
             GTA.Math.Vector3 pos = v.Position;
@@ -328,6 +330,8 @@ namespace DriftPhysics
             Add(ds.Active ? 1 : 0); Add(ds.DriveBiasFront); Add(ds.DownforceFactor); Add(Function.Call<float>((Hash)0x96695E368AD855F3)); // GET_RAIN_LEVEL
             Add(power.Power); Add(power.Boost); Add(PoliceBumpFix ? 1 : 0); Add(s.NextGear); Add(s.Clutch); Add(ManualGear); Add(RevCut ? 1 : 0); Add(RevMatch ? 1 : 0); Add(EngineBrake); Add(GearTop);
             Add(NitroButtons); Add(NitroPad ? 1 : 0); Add(PadLast ? 1 : 0); Add(AimHeld ? 1 : 0); Add(AimGame ? 1 : 0); Add(DriveBy ? 1 : 0);
+            DriftBoostResult db = boost.Player;
+            Add(db.Charge); Add(db.Torque); Add(db.Pull);
             foreach (WheelState w in s.Wheels)
             {
                 if (w.Exists)

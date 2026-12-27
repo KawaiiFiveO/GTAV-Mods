@@ -85,6 +85,16 @@ namespace DriftPhysics
             }
         }
 
+        /// <summary>Turns the direction of travel toward the nose by a sideways change of turn, m/s, then sets the speed, m/s.</summary>
+        public void TurnTravel(float turn, float speed)
+        {
+            // Up × velocity points to the left of travel, toward the nose while slip > 0. Scaled to the speed, so turning adds
+            // none.
+            Vector3 v = Velocity;
+            Vector3 turned = v + Vector3.Cross(Up, v) * (Math.Sign(SlipAngle) * turn / v.Length());
+            Velocity = turned * (speed / turned.Length());
+        }
+
         /// <summary>Velocity in the car's frame, m/s: X right, Y forward, Z up.</summary>
         public Vector3 LocalVelocity;
         public float Speed;
