@@ -36,6 +36,7 @@ namespace DriftPhysics
         readonly StabilityAssist stabilityAssist = new StabilityAssist();
         readonly DriftSet driftSet = new DriftSet();
         readonly DriftBoost driftBoost = new DriftBoost();
+        readonly DriftLamp driftLamp = new DriftLamp();
         readonly AdaptiveMode adaptiveMode = new AdaptiveMode();
         DriveMode mode = DriveMode.Adaptive;
         int modeVehicle;
@@ -192,6 +193,7 @@ namespace DriftPhysics
             adaptiveMode.Load(config.Ini);
             driftSet.Load(config.Ini);
             driftBoost.Load(config.Ini);
+            driftLamp.Load(config.Ini);
             driftDetector.Load(config.Ini);
             nearMissDetector.Load(config.Ini);
             airDetector.Load(config.Ini);
@@ -285,14 +287,15 @@ namespace DriftPhysics
             driftAssist.Blend = driftBlend;
             airControl.Update(state, physics);
             slidePower.Kick = mode == DriveMode.Adaptive ? adaptiveMode.KickTorque : 0f;
-            driftDetector.Update(state, hasCar, nitro.On || driftFx.On);
+            driftDetector.Update(state, hasCar, nitro.On || driftFx.On || driftLamp.On);
             nearMissDetector.Update((nitro.On && nitro.NearMissTrick) || driftFx.On);
             airDetector.Update(state, hasCar, ((nitro.On && nitro.AirTrick) || driftFx.On) && !replay.Scrubbing);
             nitro.Update(state, hasCar, driftDetector, nearMissDetector, airDetector, config);
             slidePower.NitroInput = nitro.Multiplier;
             slidePower.NitroInDrift = nitro.InDrift;
             realisticPower.Update(state, slidePower, physics && state.Vehicle.Driver == Game.Player.Character);
-            driftBoost.Update(state, physics && (mode == DriveMode.Drift || mode == DriveMode.Adaptive));
+            bool boostOn = driftBoost.On && (mode == DriveMode.Drift || mode == DriveMode.Adaptive);
+            driftBoost.Update(state, physics && boostOn);
             slidePower.DriftBoost = driftBoost.Player.Torque;
             slidePower.UpdatePlayer(state, physics);
             if (!physics && nitro.Firing)
@@ -366,6 +369,7 @@ namespace DriftPhysics
             bool overlayHidden = carCamera.HidesOverlay || curved;
             telemetry.Hidden = overlayHidden;
             nitroFx.Hidden = overlayHidden;
+            driftLamp.Hidden = overlayHidden;
             telemetry.ModeName = ModeName();
             telemetry.PoliceBumpFix = policeBumpFix.Active;
             telemetry.ManualGear = manual.Gear;
@@ -384,6 +388,7 @@ namespace DriftPhysics
             replay.UpdateLayerFx();
             UpdateNpcTrails();
             nitroFx.Update(nitro, telemetry.GaugeShown);
+            driftLamp.Update(hasCar && state.PlayerDrives && !telemetry.GaugeShown, driftDetector.Active, boostOn, driftBoost.Player);
             saver.Update();
             PostMessages();
             if (telemetry.GaugeTextures != menuGauge)
@@ -562,19 +567,7 @@ namespace DriftPhysics
             m.AddChoice("Transmission", "Auto: the game's gearbox. Manual: shift up and down on the shift keys.", new[] { "Auto", "Manual" },
                 () => manual.On && !manual.Unsupported && !manual.OtherFound ? 1 : 0, i => SetTransmission(i == 1));
             menuGauge = telemetry.GaugeTextures;
-            bool gauge = menuGauge == GaugeTexturesState.Installed;
-            // The gauge can be set in the INI without being installed.
-            OverlayMode[] overlays = OverlayChoices.All(gauge, config.Debug, telemetry.Overlay);
-            m.AddChoice("Overlay",
-                (gauge ? "Gauge: tachometer, speed, gear, nitro, and car health. " : "") + "Minimal: mode, speed, drift angle, and inputs."
-                + (config.Debug ? " Full: every measurement." : ""),
-                Array.ConvertAll(overlays, o => o.ToString()), () => Array.IndexOf(overlays, telemetry.Overlay), i => SetOverlay(overlays[i]));
-            if (gauge)
-            {
-                DriftMenu g = m.AddMenu("Gauge", "Gauge movement and rev beep.");
-                g.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, on => Save("Telemetry", "GaugeSway", config.GaugeSway = on));
-                g.AddToggle("Rev beep", "A buzzer near the rev limiter.", () => config.GaugeRevBeep, on => Save("Telemetry", "GaugeRevBeep", config.GaugeRevBeep = on));
-            }
+            AddOverlayItems(m.AddMenu("Overlay", "What shows on the screen while driving, and gauge options.", () => telemetry.Overlay.ToString()));
             AddNitroItems(m.AddMenu("Nitro", "Nitro on the Nitro key, its charges, screen effect, and bar.", () => nitro.On));
             AddDriftFxItems(m.AddMenu("Drift effects", "Cartoon smoke, accents, wheel circles, wings, and their colors; and the aura.", () => driftFx.On));
             AddLightItems(m.AddMenu("Lights", "Red light trails behind the taillights, taillight glow, coronas, and headlights.",
@@ -590,6 +583,24 @@ namespace DriftPhysics
             }
             m.AddAction(() => "Reload settings", "Reads DriftPhysicsV.ini again.", Reload, false);
             return m;
+        }
+
+        void AddOverlayItems(DriftMenu m)
+        {
+            bool gauge = menuGauge == GaugeTexturesState.Installed;
+            // The gauge can be set in the INI without being installed.
+            OverlayMode[] overlays = OverlayChoices.All(gauge, config.Debug, telemetry.Overlay);
+            m.AddChoice("Overlay",
+                (gauge ? "Gauge: tachometer, speed, gear, nitro, and car health. " : "") + "Minimal: mode, speed, drift angle, and inputs."
+                + (config.Debug ? " Full: every measurement." : ""),
+                Array.ConvertAll(overlays, o => o.ToString()), () => Array.IndexOf(overlays, telemetry.Overlay), i => SetOverlay(overlays[i]));
+            if (gauge)
+            {
+                m.AddToggle("Gauge movement", "The gauge moves slightly with the car's g-force.", () => config.GaugeSway, on => Save("Telemetry", "GaugeSway", config.GaugeSway = on));
+                m.AddToggle("Rev beep", "A buzzer near the rev limiter, with the gauge on.", () => config.GaugeRevBeep, on => Save("Telemetry", "GaugeRevBeep", config.GaugeRevBeep = on));
+            }
+            m.AddToggle("Drift lamp", "Blue while drifting and gold during drift boost, with a bar for the boost. Hidden while the gauge shows.",
+                () => driftLamp.On, on => Save("DriftLamp", "Enabled", driftLamp.On = on));
         }
 
         void AddDebugItems(DriftMenu m)

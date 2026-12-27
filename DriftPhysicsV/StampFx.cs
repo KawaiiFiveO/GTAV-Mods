@@ -218,7 +218,7 @@ namespace DriftPhysics
         }
 
         /// <summary>Text from its left edge and baseline, in shares of the screen, a cell for each character.</summary>
-        static void Text(string texture, string text, float left, float baseline, float capX, float capY, Color color)
+        internal static void Text(string texture, string text, float left, float baseline, float capX, float capY, Color color)
         {
             float w = T.StampCellWidth * capX, h = T.StampCellHeight * capY;
             float advance = T.StampAdvance * capX;

@@ -38,6 +38,8 @@ namespace DriftPhysics
         public float Torque;
         /// <summary>Sideways acceleration toward the nose, m/s²; unsigned.</summary>
         public float Pull;
+        /// <summary>Boost still to come at the drift's strength, 0 to 1, falling as it fades; 0 with no boost.</summary>
+        public float Left;
     }
 
     /// <summary>
@@ -141,7 +143,9 @@ namespace DriftPhysics
             if (boosted >= 0f)
             {
                 boosted = driving && boosted < s.BuildTime + s.HoldTime + s.FadeTime ? boosted + dt : -1f;
-                Player.Torque = (float.IsNaN(TestTorque) ? s.Torque : TestTorque) * strength * Share(s, boosted);
+                float most = float.IsNaN(TestTorque) ? s.Torque : TestTorque;
+                Player.Torque = most * strength * Share(s, boosted);
+                Player.Left = most <= 0f ? 0f : strength * (boosted >= 0f && boosted < s.BuildTime ? 1f : Share(s, boosted));
             }
             lastSlide = slide;
         }

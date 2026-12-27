@@ -65,6 +65,56 @@ namespace DriftPhysics
         }
 
         /// <summary>
+        /// Bar with round ends from left, length long and h thick, centered on cy: the dot's halves and its middle column. Square
+        /// ends without driftgauge.ytd.
+        /// </summary>
+        public void Capsule(float left, float cy, float length, float h, Color color)
+        {
+            if (length <= 0f)
+            {
+                return;
+            }
+            if (!IsLoaded())
+            {
+                Rect(left, cy, length, h, color);
+                return;
+            }
+            float cap = Math.Min(h, length) / 2f;
+            float middle = length - 2f * cap;
+            Sprite("dot", left + cap / 2f, cy, cap, h, color, 0f, 0f, 0f, 0.5f, 1f);
+            if (middle > 0f)
+            {
+                Sprite("dot", left + cap + middle / 2f, cy, middle, h, color, 0f, 0.5f, 0f, 0.5f, 1f);
+            }
+            Sprite("dot", left + length - cap / 2f, cy, cap, h, color, 0f, 0.5f, 0f, 1f, 1f);
+        }
+
+        /// <summary>Rectangle from left, centered on cy; needs no textures.</summary>
+        public void Rect(float left, float cy, float width, float h, Color color)
+        {
+            int a = (int)(color.A * Alpha);
+            if (width <= 0f || a <= 0)
+            {
+                return;
+            }
+            Function.Call(Hash.DRAW_RECT, (left + width / 2f) / Width, cy / Height, width / Width, h / Height,
+                (int)color.R, (int)color.G, (int)color.B, a, false);
+        }
+
+        public static Color Lerp(Color a, Color b, float t)
+        {
+            return Color.FromArgb(
+                (int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        /// <summary>The game's HUD is hidden, or a pause menu, cutscene, or black screen covers it.</summary>
+        public static bool IsHudHidden()
+        {
+            return Function.Call<bool>(Hash.IS_HUD_HIDDEN) || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE)
+                || Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING) || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT);
+        }
+
+        /// <summary>
         /// Arc of radius r around (cx, cy), width wide, from angle a0 to a1, as end-to-end pieces of the line texture.
         /// Each piece reaches the next at the arc's outer edge; on the inner edge they overlap by at most MaxOverlap.
         /// </summary>

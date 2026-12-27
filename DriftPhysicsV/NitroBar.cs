@@ -89,20 +89,14 @@ namespace DriftPhysics
             float k = Scale, length = Length * k, h = Thickness * k;
             float right = hud.Width - X, cy = HudDraw.Height - Y, left = right - length;
             Color baseColor = firing ? BlueFiring : Blue;
-            Color fill = Lerp(baseColor, Color.White, flash);
+            Color fill = HudDraw.Lerp(baseColor, Color.White, flash);
             float filled = length * Math.Max(0f, Math.Min(1f, ring));
 
+            hud.Capsule(left, cy, length, h, Track);
+            hud.Capsule(left, cy, filled, h, fill);
             if (!HudDraw.IsLoaded())
             {
-                // driftgauge.ytd not installed: square ends.
-                Rect(left, cy, length, h, Track);
-                Rect(left, cy, filled, h, fill);
                 return;
-            }
-            Capsule(left, cy, length, h, Track);
-            if (filled > 0f)
-            {
-                Capsule(left, cy, filled, h, fill);
             }
 
             // Bottle: navy, filled from the bottom to the level, as on the gauge; with charges, a smaller bottle for each.
@@ -115,46 +109,16 @@ namespace DriftPhysics
                 float rowWidth = charges * cw + (charges - 1) * space;
                 NitroBottles.Row(hud, left - Gap * k - rowWidth / 2f, cy + bh / 2f, cw, bh * ChargeBottleScale, space,
                     charges, ready, burn, refill, empty, WithAlpha(Blue, BottleAlpha), flashBottle,
-                    WithAlpha(Lerp(Blue, Color.White, bottleFlash), BottleAlpha), WithAlpha(BlueFiring, BottleAlpha));
+                    WithAlpha(HudDraw.Lerp(Blue, Color.White, bottleFlash), BottleAlpha), WithAlpha(BlueFiring, BottleAlpha));
             }
             else
             {
                 NitroBottles.Draw(hud, left - Gap * k - bw / 2f, cy, bw, bh, level, empty,
-                    WithAlpha(Lerp(baseColor, Color.White, bottleFlash), BottleAlpha));
+                    WithAlpha(HudDraw.Lerp(baseColor, Color.White, bottleFlash), BottleAlpha));
             }
-        }
-
-        /// <summary>Bar with round ends from left, length long and h thick, centered on cy: the dot's halves and its middle column.</summary>
-        void Capsule(float left, float cy, float length, float h, Color color)
-        {
-            float cap = Math.Min(h, length) / 2f;
-            float middle = length - 2f * cap;
-            hud.Sprite("dot", left + cap / 2f, cy, cap, h, color, 0f, 0f, 0f, 0.5f, 1f);
-            if (middle > 0f)
-            {
-                hud.Sprite("dot", left + cap + middle / 2f, cy, middle, h, color, 0f, 0.5f, 0f, 0.5f, 1f);
-            }
-            hud.Sprite("dot", left + length - cap / 2f, cy, cap, h, color, 0f, 0.5f, 0f, 1f, 1f);
-        }
-
-        void Rect(float left, float cy, float width, float h, Color color)
-        {
-            int a = (int)(color.A * visibility);
-            if (width <= 0f || a <= 0)
-            {
-                return;
-            }
-            Function.Call(Hash.DRAW_RECT, (left + width / 2f) / hud.Width, cy / HudDraw.Height, width / hud.Width, h / HudDraw.Height,
-                (int)color.R, (int)color.G, (int)color.B, a, false);
         }
 
         static Color WithAlpha(Color c, int alpha) => Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), c);
-
-        static Color Lerp(Color a, Color b, float t)
-        {
-            return Color.FromArgb(
-                (int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-        }
     }
 
     /// <summary>Nitro bottles from the bottle texture in driftgauge.ytd, for the gauge and the bar.</summary>

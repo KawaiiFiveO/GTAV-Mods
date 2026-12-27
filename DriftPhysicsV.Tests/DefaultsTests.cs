@@ -33,6 +33,7 @@ namespace DriftPhysics.Tests
             ["DriftBoost"] = c => Loaded(new DriftBoost(), m => m.Load(c.Ini)),
             ["DriftDetector"] = c => Loaded(new DriftDetector(), m => m.Load(c.Ini)),
             ["DriftFx"] = c => Loaded(new DriftFx(), m => m.Load(c.Ini)),
+            ["DriftLamp"] = c => Loaded(new DriftLamp(), m => m.Load(c.Ini)),
             ["DriftSet"] = c => Loaded(new DriftSet(), m => m.Load(c.Ini)),
             ["Headlights"] = c => Loaded(new Headlights(), m => m.Load(c.Ini)),
             ["ManualTransmission"] = c => Loaded(new ManualTransmission(), m => m.Load(c.Ini)),

@@ -158,7 +158,7 @@ namespace DriftPhysics
             }
             ClearSpeedo(v);
             bool speedo = v != null && SetSpeedoDecorators(v, nitro.Level);
-            bar.Update(Bar && !Hidden && v != null && !gaugeShown && !speedo && !IsHudHidden(), nitro);
+            bar.Update(Bar && !Hidden && v != null && !gaugeShown && !speedo && !HudDraw.IsHudHidden(), nitro);
         }
 
         static string EffectName(string text)
@@ -291,12 +291,6 @@ namespace DriftPhysics
                 Function.Call(Hash.DECOR_SET_INT, speedoVehicle, DecorSpeedoNos, 0);
             }
             speedoVehicle = null;
-        }
-
-        static bool IsHudHidden()
-        {
-            return Function.Call<bool>(Hash.IS_HUD_HIDDEN) || Function.Call<bool>(Hash.IS_PAUSE_MENU_ACTIVE)
-                || Function.Call<bool>(Hash.IS_CUTSCENE_PLAYING) || Function.Call<bool>(Hash.IS_SCREEN_FADED_OUT);
         }
 
         static float Clamp01(float x) => x < 0f ? 0f : x > 1f ? 1f : x;

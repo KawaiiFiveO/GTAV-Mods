@@ -109,6 +109,28 @@ namespace DriftPhysics.Tests
             Assert.Equal(0f, Hold(boost, car, 0f, 0.5f));
         }
 
+        [Fact]
+        public void BoostLeftStartsAtTheDriftsStrengthAndOnlyFalls()
+        {
+            DriftBoost boost = New();
+            VehicleState car = Car();
+            Hold(boost, car, 40f, Defaults.ChargeTime / 2f);
+            float strength = boost.Player.Charge, last = float.MaxValue;
+            Assert.Equal(0f, boost.Player.Left);
+            DrivenCar.Run(car, 0.2f + Length + 0.1f, () =>
+            {
+                DrivenCar.Move(car, 20f, 0f);
+                boost.Update(car, true);
+                if (boost.Player.Left > 0f)
+                {
+                    Assert.True(boost.Player.Left <= last && boost.Player.Left <= strength + 1e-4f, $"{boost.Player.Left} after {last}");
+                    last = boost.Player.Left;
+                }
+            });
+            Assert.True(last < 0.1f, $"{last}");
+            Assert.Equal(0f, boost.Player.Left);
+        }
+
         [Theory]
         [InlineData("lift")]
         [InlineData("brake")]
@@ -186,6 +208,16 @@ namespace DriftPhysics.Tests
                 Assert.Equal(0f, boost.Player.Pull);
                 Assert.Equal(before, car.Velocity);
             }
+        }
+
+        [Fact]
+        public void NothingIsLeftOfABoostWithNoTorque()
+        {
+            DriftBoost boost = New("[DriftBoost]\nEnabled = true\nTorque = 0\n");
+            VehicleState car = Car();
+            Hold(boost, car, 40f, 1f);
+            Hold(boost, car, 0f, 0.3f);
+            Assert.Equal(0f, boost.Player.Left);
         }
 
         [Fact]
