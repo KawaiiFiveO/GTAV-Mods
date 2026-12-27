@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -30,8 +31,10 @@ namespace
 {
     // Direct3D 11: the marker's texture, wrench in driftgauge.ytd. The gauge draws it too, after the marker.
     constexpr uint32_t MarkerSize = 48;
-    // Direct3D 12: the marker's color, 4 bytes with alpha last; and the most vertices of a sprite, and bytes of a vertex.
+    // Direct3D 12: the marker's color, 4 bytes with alpha last; how far its corners can be from the middle of the screen, as a
+    // share of it; and the most vertices of a sprite, and bytes of a vertex.
     constexpr uint32_t MarkerColor = 0x01FFFFFF;
+    constexpr float MarkerReach = 0.01f;
     constexpr uint32_t MostVertices = 6, MostStride = 128;
     // Shared memory with ReShadeMarker.cs, with the game's process ID after its name; ints: version while the add-on works in
     // this game, the script's mode, the count of frames with a marker, and the count of traces asked for.
@@ -424,9 +427,20 @@ namespace
         return size;
     }
 
-    // Every vertex has the marker's color, at the same place.
-    bool has_marker_color(const uint8_t *bytes, uint32_t size, uint32_t stride)
+    // Every vertex is in the middle of the screen, and has the marker's color, at the same place in its bytes. The aura's specks,
+    // and a white aura's haze, have the color too as they fade, with positions in the world.
+    bool is_marker(const uint8_t *bytes, uint32_t size, uint32_t stride)
     {
+        if (stride < 8)
+            return false;
+        for (uint32_t vertex = 0; vertex < size; vertex += stride)
+        {
+            float position[2];
+            std::memcpy(position, bytes + vertex, sizeof(position));
+            // Not a number is no marker either.
+            if (!(std::fabs(position[0] - 0.5f) < MarkerReach && std::fabs(position[1] - 0.5f) < MarkerReach))
+                return false;
+        }
         for (uint32_t at = 0; size != 0 && at + 4 <= stride; at += 4)
         {
             uint32_t same = 0;
@@ -522,7 +536,7 @@ namespace
             return;
         uint8_t bytes[MostVertices * MostStride];
         const uint32_t size = read_vertices(device, data.state, first, std::min(count, MostVertices), bytes);
-        const bool marker = count <= MostVertices && has_marker_color(bytes, size, size != 0 ? data.state.vertices[0].stride : 0);
+        const bool marker = count <= MostVertices && is_marker(bytes, size, size != 0 ? data.state.vertices[0].stride : 0);
         if (traced)
             frame_trace.draw(cmd_list, data.state, data.target_resource, back_buffer, first, count, bytes, size, marker);
         if (!marker || mode == mode_off)

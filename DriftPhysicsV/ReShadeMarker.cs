@@ -77,7 +77,7 @@ namespace DriftPhysics
         /// <summary>SET_SCRIPT_GFX_DRAW_ORDER layers.</summary>
         public const int DrawOrder = 0;
         const int DrawOrderDefault = 4;
-        /// <summary>On Direct3D 11, the add-on knows the marker by this texture's size, 48x48; on 12, by the sprite's color.</summary>
+        /// <summary>On Direct3D 11, the add-on knows the marker by this texture's size, 48x48; on 12, by the sprite's color and its place in the middle of the screen.</summary>
         const string Texture = "wrench";
         /// <summary>Texture's see-through corner, in UV; and the sprite's size, as a share of the screen.</summary>
         const float Corner = 0.02f, Size = 0.004f;
