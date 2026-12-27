@@ -203,7 +203,7 @@ Edits handling in memory after the game loads, by policy:
 | Profile | Values from the car's .ini section; example provided for Vsoreny's RX-7 FD |
 | None | Unchanged; default for add-on cars and Rockstar's drift tunes |
 
-The full overlay shows the class used for the current car, and for add-ons, invalid values and values unusual for vanilla cars.
+The full overlay (Debug enabled) shows the class used for the current car, and for add-ons, invalid values and values unusual for vanilla cars.
 
 ## Debug tools
 

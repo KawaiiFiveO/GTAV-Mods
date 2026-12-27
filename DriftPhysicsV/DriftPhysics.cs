@@ -173,7 +173,7 @@ namespace DriftPhysics
             config = Config.Load(iniPath);
             PadInput.Reset(config.PadComboOrder);
             saver.On = config.SaveChanges;
-            telemetry.Overlay = config.OverlayAtStart;
+            telemetry.Overlay = OverlayChoices.AtStart(config.OverlayAtStart, config.Debug);
             HandlingInfo.LoadNames(config);
             slidePower.Load(config.Ini);
             yawAssist.Load(config.Ini);
@@ -560,10 +560,10 @@ namespace DriftPhysics
             menuGauge = telemetry.GaugeTextures;
             bool gauge = menuGauge == GaugeTexturesState.Installed;
             // The gauge can be set in the INI without being installed.
-            OverlayMode[] overlays = ((OverlayMode[])Enum.GetValues(typeof(OverlayMode))).Where(o => o != OverlayMode.Gauge || gauge || telemetry.Overlay == o).ToArray();
+            OverlayMode[] overlays = OverlayChoices.All(gauge, config.Debug, telemetry.Overlay);
             m.AddChoice("Overlay",
-                (gauge ? "Off, Gauge: tachometer, speed, gear, nitro, and car health, " : "Off, ")
-                + "Minimal: mode, speed, drift angle, and inputs, or Full: every measurement.",
+                (gauge ? "Gauge: tachometer, speed, gear, nitro, and car health. " : "") + "Minimal: mode, speed, drift angle, and inputs."
+                + (config.Debug ? " Full: every measurement." : ""),
                 Array.ConvertAll(overlays, o => o.ToString()), () => Array.IndexOf(overlays, telemetry.Overlay), i => SetOverlay(overlays[i]));
             if (gauge)
             {
@@ -1250,13 +1250,10 @@ namespace DriftPhysics
                 : next == DriveMode.Vanilla ? "~c~vanilla" : "~b~grip") + "~w~ mode");
         }
 
-        /// <summary>Next overlay, skipping the gauge when driftgauge.ytd isn't installed.</summary>
         void NextOverlay()
         {
             bool gauge = telemetry.GaugeTextures == GaugeTexturesState.Installed;
-            SetOverlay(telemetry.Overlay == OverlayMode.Off ? (gauge ? OverlayMode.Gauge : OverlayMode.Minimal)
-                : telemetry.Overlay == OverlayMode.Gauge ? OverlayMode.Minimal
-                : telemetry.Overlay == OverlayMode.Minimal ? OverlayMode.Full : OverlayMode.Off);
+            SetOverlay(OverlayChoices.Next(gauge, config.Debug, telemetry.Overlay));
         }
 
         void SetOverlay(OverlayMode overlay) => Save("Telemetry", "OverlayAtStart", (telemetry.Overlay = overlay).ToString());

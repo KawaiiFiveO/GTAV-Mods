@@ -145,12 +145,9 @@ namespace DriftPhysics
                     text.Add($"Nitro  level {nitro.Level:F2}"
                         + (nitro.Charges > 0 ? $"  charges {nitro.Ready}/{nitro.Charges}  ring {nitro.Ring:F2}" : "")
                         + (nitro.Firing ? "  ~b~firing~w~" : "")
-                        + (config.Debug ? $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText() : ""));
+                        + $"  last trick {(nitro.LastTrick.Length > 0 ? nitro.LastTrick : "-")}" + PassText());
                 }
-                if (config.Debug)
-                {
-                    text.Add("Profile settings 300-310 " + ProfileSettings());
-                }
+                text.Add("Profile settings 300-310 " + ProfileSettings());
                 YawAssistResult ya = yaw.Player;
                 text.Add((yaw.On ? "Yaw assist" : "Yaw assist ~y~off~w~")
                     + $"  {(ya.State == 1 ? "on" : ya.State == 2 ? "damp" : "-")}  c {ya.C:F1}  damp {ya.YawDampRate:F1}/s  roll/pitch c {ya.RollPitchC:F1}  align {ya.AlignAccel:F0} deg/s2");
