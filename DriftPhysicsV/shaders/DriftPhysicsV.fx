@@ -409,6 +409,8 @@ namespace DriftPhysicsV
 #else
     static const float EnhancedMatch = 0.0;
 #endif
+    // The game's lens stretches the picture and not the depth buffer; measured with Sky debug, in the driving camera.
+    uniform float LensStretch < ui_type = "slider"; ui_min = -0.1; ui_max = 0.1; ui_step = 0.001; ui_category = "Horizon"; ui_label = "Lens"; ui_tooltip = "Lines the depth up with the picture, for no outlines around trees at the sides of the screen."; > = -0.05;
     uniform float ScreenDriftScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Drift at speed"; ui_tooltip = "How fast drops move outward as you drive fast."; > = 1.0;
     uniform float ScreenPushScale < ui_type = "slider"; ui_min = 0.0; ui_max = 2.0; ui_category = "Rain on screen"; ui_label = "Push in corners and slides"; ui_tooltip = "How fast drops move sideways."; > = 1.0;
     uniform float HudKeep < ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_category = "HUD"; ui_label = "Keep the HUD's colors"; ui_tooltip = "The HUD's text, lines, and solid panels are left out of the looks."; > = 1.0;
@@ -535,10 +537,17 @@ namespace DriftPhysicsV
     }
 
     // Frame with the bridge painted over by the row below it.
+    // Linearized depth at a place in the picture.
+    float SceneDepth(float2 uv)
+    {
+        float2 p = (uv - 0.5) * float2(1.0 / Aspect, 1.0);
+        return ReShade::GetLinearizedDepth(0.5 + (uv - 0.5) * (1.0 + LensStretch * dot(p, p)));
+    }
+
     // The sky is the only thing at the depth buffer's far end; terrain 10 km away still reads below it.
     bool IsSky(float2 uv)
     {
-        return ReShade::GetLinearizedDepth(uv) > 0.9999;
+        return SceneDepth(uv) > 0.9999;
     }
 
     // Sky's cover at a pixel, 0 to 1: its share over 5x5 pixels, sampled 2 px apart, doubled, so pixels next to the sky,
@@ -586,15 +595,16 @@ namespace DriftPhysicsV
     }
 
     // Whether a pixel of the sky, of this luma, is the moon or a star, 0 to 1. Moonlit clouds are dimmer than the moon,
-    // and next to a pixel of cloud is another as bright; only a star is brighter than the whole circle around it.
-    float SkyLight(sampler s, float2 uv, float luma)
+    // and next to a pixel of cloud is another as bright; only a star is brighter than the whole circle around it. The
+    // circle is all sky, as sky in a gap between leaves is brighter than them too. at is the pixel's place for its depth.
+    float SkyLight(sampler s, float2 uv, float2 at, float luma)
     {
         float around = 0.0;
         [unroll]
         for (int k = 0; k < 8; k++)
         {
             float2 offset = float2(cos(k * 0.785398), sin(k * 0.785398)) * StarRing / float2(Aspect, 1.0);
-            around = max(around, Matched(Luma(tex2Dlod(s, float4(uv + offset, 0.0, 0.0)).rgb)));
+            around = max(around, IsSky(at + offset) ? Matched(Luma(tex2Dlod(s, float4(uv + offset, 0.0, 0.0)).rgb)) : 1.0);
         }
         luma = Matched(luma);
         return max(smoothstep(MoonFrom, max(MoonTo, MoonFrom + 0.01), luma), smoothstep(StarFrom, StarTo, luma - around));
@@ -612,13 +622,13 @@ namespace DriftPhysicsV
             return DebugSky ? lerp(color, float3(1.0, 0.0, 0.0), 0.3) : color;
         }
         float cover = SkyCover(uv);
-        float far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), ReShade::GetLinearizedDepth(uv)) * (1.0 - cover);
+        float far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), SceneDepth(uv)) * (1.0 - cover);
         if (cover <= 0.0 && far <= 0.0)
         {
             return color;
         }
         float luma = Luma(color);
-        float sky = SkyDarken * cover * (1.0 - SkyLight(ReShade::BackBuffer, uv, luma));
+        float sky = SkyDarken * cover * (1.0 - SkyLight(ReShade::BackBuffer, uv, uv, luma));
         float hills = FarDarken * far * (1.0 - smoothstep(FarKeepFrom, FarKeepTo, luma));
         color *= 1.0 - (sky + hills) * Share(FieldNightLook) * (1.0 - PanelAt(uv));
         if (DebugSky)
@@ -2394,10 +2404,40 @@ namespace DriftPhysicsV
         return Finished(c * (1.0 - 0.08 * sky), uv, RainyCorners);
     }
 
+    // The frame's mean color in the sky beside a pixel that isn't sky, in the places SkyCover looks at, and 1; or 0 with none.
+    // at is the pixel's place for its depth.
+    float4 SkyBeside(float2 uv, float2 at)
+    {
+        float4 sum = 0.0;
+        if (IsSky(at))
+        {
+            return sum;
+        }
+        [unroll]
+        for (int y = -1; y <= 1; y++)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; x++)
+            {
+                float2 offset = float2(x, y) * 2.0 * BUFFER_PIXEL_SIZE;
+                sum += IsSky(at + offset) ? float4(tex2Dlod(Lens, float4(uv + offset, 0.0, 0.0)).rgb, 1.0) : 0.0;
+            }
+        }
+        return sum.a > 0.0 ? sum / sum.a : sum;
+    }
+
+    // Night's color with the sky's tint, by how much of the pixel is sky.
+    float3 NightTinted(Style st, float3 color, float sky, float clouds)
+    {
+        float3 c = Toned(st, color);
+        float luma = Luma(saturate(c));
+        return lerp(c, Tinted(lerp(float3(0.50, 1.08, 1.70), float3(0.65, 1.08, 1.25), clouds), luma), sky * NightSky * (1.0 - smoothstep(0.75, 0.98, luma)));
+    }
+
     // Night: orange light white, shadows blue-violet, and lit roads cyan-white. The sky is teal under rain clouds and near
     // black without, aside from the moon and stars; far hills are darkened with it, aside from their lights. own is the
-    // frame's own brightness there.
-    float3 NightTime(float3 color, float own, float2 uv, float sky, float far)
+    // frame's own brightness there, at its place for its depth, and beside is SkyBeside's.
+    float3 NightTime(float3 color, float own, float2 uv, float2 at, float sky, float far, float4 beside)
     {
         float clouds = Share(FieldNightClouds);
         Style st;
@@ -2413,17 +2453,22 @@ namespace DriftPhysicsV
         st.shadow = lerp(float3(0.004, -0.005, 0.042), float3(0.007, -0.005, 0.030), clouds);
         st.mid = lerp(float3(-0.034, 0.004, 0.062), float3(-0.030, 0.004, 0.046), clouds);
         st.high = lerp(float3(-0.052, 0.009, 0.070), float3(-0.050, 0.011, 0.045), clouds);
-        float3 c = Toned(st, color);
-        float luma = Luma(saturate(c));
-        c = lerp(c, Tinted(lerp(float3(0.50, 1.08, 1.70), float3(0.65, 1.08, 1.25), clouds), luma), sky * NightSky * (1.0 - smoothstep(0.75, 0.98, luma)));
+        float3 c = NightTinted(st, color, sky, clouds);
         float before = Luma(color);
         float dark = 0.0;
         if (sky > 0.0 && clouds < 1.0)
         {
-            dark = NightSkyDark * sky * (1.0 - SkyLight(Lens, uv, own));
+            dark = NightSkyDark * sky * (1.0 - SkyLight(Lens, uv, at, own));
         }
         dark += NightHillsDark * far * (1.0 - smoothstep(FarKeepFrom, FarKeepTo, before));
-        return Finished(c * (1.0 - dark * (1.0 - clouds)), uv, NightCorners);
+        float left = 1.0 - dark * (1.0 - clouds);
+        if (beside.a > 0.0)
+        {
+            // Darkened only down to the sky beside it: a leaf's edge is dark already, and would be a line around the tree.
+            float level = Luma(saturate(NightTinted(st, Matched(beside.rgb), 1.0, clouds))) * (1.0 - NightSkyDark * (1.0 - clouds));
+            left = max(left, min(1.0, level / max(Luma(saturate(c)), 0.0001)));
+        }
+        return Finished(c * left, uv, NightCorners);
     }
 
     // The frame in the looks showing, each by its strength.
@@ -2453,7 +2498,7 @@ namespace DriftPhysicsV
             // Vivid parts over the sky, such as the HUD's bars and neon, are left out.
             float plain = 1.0 - smoothstep(0.55, 0.75, HueSaturation(color).y) * smoothstep(0.18, 0.32, max(color.r, max(color.g, color.b)));
             float cover = SkyCover(at);
-            float depth = ReShade::GetLinearizedDepth(at);
+            float depth = SceneDepth(at);
             float haze = smoothstep(HazeFrom, max(HazeTo, HazeFrom + 0.001), depth);
             sky = max(cover, haze) * plain;
             far = smoothstep(FarFrom, max(FarTo, FarFrom + 0.001), depth) * (1.0 - max(cover, haze)) * plain;
@@ -2483,7 +2528,12 @@ namespace DriftPhysicsV
         }
         if (share.z > 0.0)
         {
-            looked += NightTime(matched, Luma(color), uv, sky, far) * share.z;
+            float4 beside = 0.0;
+            if (sky > 0.0)
+            {
+                beside = SkyBeside(uv, at);
+            }
+            looked += NightTime(matched, Luma(color), uv, at, sky, far, beside) * share.z;
         }
         if ((Field(FieldLookFlags) & LookFadedBlacks) != 0)
         {
