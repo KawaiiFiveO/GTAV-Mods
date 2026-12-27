@@ -12,7 +12,7 @@ Requirements
 - ScriptHookV, with ASI loader
 - ScriptHookVDotNet 3.7.0 nightly 206 or later; 3.6.0 won't work
 - OpenIV with OpenIV.asi (optional, for NFS Heat Gauge/DriftFX/surface grip/visual settings)
-- ReShade DX10/11/12 full (optional, for Realistic Dashcam shaders, Palm City looks, and rain on the screen)
+- ReShade DX10/11/12 full (optional, for Realistic Dashcam/custom shaders/rain on screen)
 
 Not compatible: Drive V, InversePower, RealisticNitro, ikt's ManualTransmission, other mods that change handling. Uninstall them first.
 
@@ -45,9 +45,13 @@ Handling rules apply to vanilla road cars, SUVs, and emergency vehicles. Add-on 
 has an override section for it; Vsoreny's RX-7 FD add-on (fd) has one as an example.
 
 Red light trails for the tail lights are off by default; turn them on in the DriftPhysicsV menu, under Lights.
+Keep headlights, in the same menu, keeps your headlight setting day and night, in every car.
 
 Manual Transmission allows you to shift gears manually; off by default. D-pad up/down to shift up/down.
 Rebind the shift buttons in scripts/DriftPhysicsV.ini.
+
+Drift boost gives extra torque for a moment after a drift, with the throttle held; longer drifts give more. Off by default;
+turn it on in the DriftPhysicsV menu, under Physics.
 
 
 Optional: surface grip
@@ -74,8 +78,10 @@ To install, in OpenIV, add Optional/Gauge/driftgauge.ytd to:
 
 mods/update/update.rpf/x64/textures/script_txds.rpf/
 
-Enable it in the DriftPhysicsV menu, under Overlay. The Gauge menu has gauge movement, which moves the gauge slightly with the
-car's g-force, and a rev beep.
+Enable it in the DriftPhysicsV menu, under Overlay. Gauge movement, which moves the gauge slightly with the car's g-force, and
+rev beep are set there too.
+
+Drift lamp, in the same menu: shows blue while drifting, and gold during drift boost.
 
 
 Optional: DriftFX
@@ -141,14 +147,17 @@ Fisheye lens, raindrops on the glass, and wipers. Overexposed tail lights, darke
 To install both:
 
 1. Run ReShade's installer (full add-on support). Select GTA5.exe, DirectX 10/11/12, and Standard effects.
-2. Copy Optional/ReShade/DashCam.fx to reshade-shaders/Shaders/, next to GTA5.exe.
-3. In game, press Home (optionally, rebind the key) to open ReShade. Enable DriftPhysicsV, and move it to the top of the list.
+2. Copy Optional/ReShade/DriftPhysicsV.fx to reshade-shaders/Shaders/, next to GTA5.exe.
+3. Copy Optional/ReShade/DriftPhysicsV.addon64 next to GTA5.exe.
+4. Add driftgauge.ytd, as in NFS Heat Gauge above.
+5. In game, press Home (optionally, rebind the key) to open ReShade. Enable DriftPhysicsV, and move it to the top of the list.
    If ReShade doesn't open, rename dxgi.dll, next to GTA5.exe, to dxgi.asi.
 
-Off by default; turn on ReShade effects in the DriftPhysicsV menu, under ReShade. Lens, rain, glass, and wipers are set
-there, under Dash cam.
+Off by default; turn on ReShade effects in the DriftPhysicsV menu, under ReShade. Then select a Look, and Rain on screen,
+there. Lens, rain on the glass, and wipers are set under Dash cam.
 
-When updating, replace DashCam.fx along with DriftPhysicsV.dll.
+When updating, replace DriftPhysicsV.fx and DriftPhysicsV.addon64 along with DriftPhysicsV.dll.
+When updating from 1.9.0 or earlier, delete DashCam.fx from reshade-shaders/Shaders/ before proceeding with step 5.
 
 Night look: darker nights with lights kept bright, and an option to hide the glow around lights (coronas).
 
@@ -171,6 +180,8 @@ To install, in OpenIV, replace:
 mods/update/update.rpf/common/data/visualsettings.dat
 
 with Optional/Brake lights/visualsettings.dat.
+
+To turn off the game's motion blur too, use Optional/Brake lights, no motion blur/visualsettings.dat instead.
 
 Stamp: speed, label, and date and time along the bottom of the picture.
 
@@ -204,11 +215,11 @@ Uninstallation
 To uninstall, delete the files listed above, and the scripts/DriftPhysics/ folder (contains replays and logs).
 To remove surface grip, restore the backed-up materials.dat file.
 To remove the gauge or DriftFX, delete driftgauge.ytd or driftfx.ytd from script_txds.rpf.
-To remove the ReShade shaders, turn off ReShade effects in the DriftPhysicsV menu, then delete DashCam.fx from
-reshade-shaders/Shaders/.
+To remove the ReShade shaders, turn off ReShade effects in the DriftPhysicsV menu, then delete DriftPhysicsV.fx from
+reshade-shaders/Shaders/, and DriftPhysicsV.addon64, next to GTA5.exe.
 To remove the night look, delete the dlcpacks:/driftphysicsv/ line from dlclist.xml, then the
 mods/update/x64/dlcpacks/driftphysicsv/ folder.
-To remove the brake lights, restore the backed-up visualsettings.dat file.
+To remove the brake lights or no motion blur, restore the backed-up visualsettings.dat file.
 
 RealisticNitro from earlier versions is removed by deleting scripts/RealisticNitro.dll and scripts/RealisticNitro.ini.
 

@@ -45,7 +45,9 @@ Legacy: To install, in OpenIV, add `gauge/driftgauge.ytd` to `mods/update/update
 
 Enhanced: To install, in your RPF editor, add `gauge/enhanced/driftgauge.ytd` to `mods/update/update.rpf/x64/textures/script_txds.rpf`.
 
-Enable it in the DriftPhysicsV menu, under `Overlay`. Gauge movement and rev beep can be set in the `Gauge` menu.
+Enable it in the DriftPhysicsV menu, under `Overlay`. Gauge movement and rev beep can be set there too.
+
+`Drift lamp`, in the same menu: shows blue while drifting, and gold during drift boost.
 
 To rebuild the textures, run `gauge/build_gauge_textures.py`; usage is in its docstring.
 
@@ -107,14 +109,18 @@ Optional ReShade shaders to change the appearance of the game, by the hour and t
 To install both:
 
 1. Install ReShade with full add-on support.
-2. Copy `Optional/ReShade/DashCam.fx` to `reshade-shaders/Shaders/`, next to the game exe.
-3. In game, press Home (optionally, rebind the key to prevent conflicts) to open ReShade. Enable `DriftPhysicsV`, and move it to the top of the list.
+2. Copy `Optional/ReShade/DriftPhysicsV.fx` to `reshade-shaders/Shaders/`, next to the game exe.
+3. Copy `Optional/ReShade/DriftPhysicsV.addon64` next to the game exe.
+4. Add `driftgauge.ytd`, as in NFS Heat Gauge above.
+5. In game, press Home (optionally, rebind the key to prevent conflicts) to open ReShade. Enable `DriftPhysicsV`, and move it to the top of the list.
 
 If ReShade doesn't open, rename `dxgi.dll` to `dxgi.asi`.
 
-Turn on ReShade effects in the DriftPhysicsV menu, under `ReShade`. Lens, rain, glass, and wipers are set there, under `Dash cam`.
+Turn on ReShade effects in the DriftPhysicsV menu, under `ReShade`. Then select a `Look`, and `Rain on screen`, there. Lens, rain on the glass, and wipers are set under `Dash cam`.
 
-When updating, replace `DashCam.fx` along with `DriftPhysicsV.dll`.
+When updating, replace `DriftPhysicsV.fx` and `DriftPhysicsV.addon64` along with `DriftPhysicsV.dll`. When updating from 1.9.0 or earlier, delete `DashCam.fx` from `reshade-shaders/Shaders/`, and repeat step 5.
+
+To build the add-on from source, run `reshade-addon/build.py`; usage is in its docstring. `Deploy` then copies it to the game.
 
 **Night look:** darker nights with lights kept bright, and an option to hide the glow around lights (coronas).
 
@@ -131,6 +137,8 @@ Select a Night look in the DriftPhysicsV menu, under `Car Camera > Shot settings
 **Warning:** The install overwrites the game's `visualsettings.dat` and other mods' changes to it. Back up the file first.
 
 To install, in OpenIV, replace `mods/update/update.rpf/common/data/visualsettings.dat` with `Optional/Brake lights/visualsettings.dat`.
+
+To turn off the game's motion blur too, use `Optional/Brake lights, no motion blur/visualsettings.dat` instead.
 
 **Stamp:** speed, label, and date and time along the bottom of the picture.
 
@@ -190,6 +198,7 @@ SaveChanges = false
 | Drift assist | Drift | Rear grip and yaw damping of NFSU2's drift events |
 | Drift set | Drift | RWD cars send 15% of drive to the front, FWD cars to the rear |
 | Air control limit | Both | Limits rotating the car in the air |
+| Drift boost | Drift | Extra torque for a moment after a drift, and a quicker exit; off by default |
 
 Grip, steering lock, and drive bias changes apply to every car with the player's handling (including NPC traffic).
 
