@@ -9,7 +9,7 @@ Run from the repo root after building:
 
 Writes DriftPhysicsV-<version>.zip for Legacy and DriftPhysicsV-Enhanced-<version>.zip, with the same DriftPhysicsV, INI,
 LemonUI, sounds in scripts/DriftPhysics/sounds/, surface grip, dlcpack, ReShade shader and add-on, and licenses. Each has its edition's
-install guide, and gauge textures, DriftFX textures, and brake lights, when present. {version} in the guide is replaced with the version.
+install guide, and gauge textures, DriftFX textures, and brake lights, with and without motion blur, when present. {version} in the guide is replaced with the version.
 """
 import argparse
 import glob
@@ -29,6 +29,7 @@ EDITION_FILES = [
     ("Optional/Gauge/", "DriftPhysicsV/gauge/", "driftgauge.ytd"),
     ("Optional/DriftFX/", "DriftPhysicsV/driftfx/", "driftfx.ytd"),
     ("Optional/Brake lights/", "DriftPhysicsV/visualsettings/", "visualsettings.dat"),
+    ("Optional/Brake lights, no motion blur/", "DriftPhysicsV/visualsettings/no-motion-blur/", "visualsettings.dat"),
 ]
 
 
